@@ -1,0 +1,226 @@
+"""Tests for HookedModel hook registration and teardown.
+
+Uses small synthetic PyTorch models only — no HuggingFace dependencies.
+"""
+
+import pyro.poutine as poutine
+import pytest
+import torch
+import torch.nn as nn
+
+from hydra.utils.wrapper import HookedModel, UnsupportedOutputTypeError, as_pyro_model
+from tests.wrapper.models import TwoLayerModel
+
+
+def test_site_names(model: TwoLayerModel) -> None:
+    assert as_pyro_model(model, sites=["layer_a", "layer_b"]).site_names == ["layer_a", "layer_b"]
+    assert as_pyro_model(model, sites=["layer_b"]).site_names == ["layer_b"]
+
+
+def test_unknown_site_raises(model: TwoLayerModel) -> None:
+    with pytest.raises(KeyError, match="layer_c"):
+        as_pyro_model(model, sites=["layer_c"])
+
+
+def test_output_unchanged_no_handler(model: TwoLayerModel, x: torch.Tensor) -> None:
+    torch.testing.assert_close(as_pyro_model(model, sites=["layer_a", "layer_b"])(x), model(x))
+
+
+def test_trace_excludes_unrequested_sites(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=["layer_b"])
+    with poutine.trace() as tr:
+        pm(x)
+    assert "layer_b" in tr.trace.nodes
+    assert "layer_a" not in tr.trace.nodes
+
+
+def test_traced_values_match_module_output(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=["layer_a", "layer_b"])
+    with poutine.trace() as tr:
+        pm(x)
+    torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
+    torch.testing.assert_close(tr.trace.nodes["layer_b"]["value"], model.layer_b(model.layer_a(x)))
+
+
+def test_traced_values_correct_on_repeated_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=["layer_a"])
+    for _ in range(2):
+        with poutine.trace() as tr:
+            pm(x)
+        torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
+
+
+def test_no_hooks_persist_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
+    as_pyro_model(model, sites=["layer_a", "layer_b"])(x)
+    assert len(model.layer_a._forward_hooks) == 0
+    assert len(model.layer_b._forward_hooks) == 0
+
+
+def test_no_hooks_persist_after_exception() -> None:
+    class BoomLayer(nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            raise RuntimeError("boom")
+
+    model = nn.Sequential()
+    model.add_module("linear", nn.Linear(4, 4))
+    model.add_module("boom", BoomLayer())
+
+    pm = as_pyro_model(model, sites=["linear"])
+    with pytest.raises(RuntimeError, match="boom"):
+        pm(torch.randn(2, 4))
+    assert len(model._modules["linear"]._forward_hooks) == 0
+
+
+def test_tuple_output_site(x: torch.Tensor) -> None:
+    class AttnLayer(nn.Module):
+        """Returns (hidden_state, kv_cache), mimicking GPT-2 attention."""
+
+        def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            return x * 2.0, x * 3.0
+
+    class Model(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attn = AttnLayer()
+            self.proj = nn.Linear(4, 4)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out, _cache = self.attn(x)
+            return self.proj(out)
+
+    pm = as_pyro_model(Model(), sites=["attn"])
+    with poutine.trace() as tr:
+        pm(x)
+    torch.testing.assert_close(tr.trace.nodes["attn"]["value"], x * 2.0)
+
+
+def test_remove_false_persists_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
+    pm(x)
+    assert len(model.layer_a._forward_hooks) == 1  # hook stays installed
+    pm.remove_hooks()
+    assert len(model.layer_a._forward_hooks) == 0
+
+
+def test_remove_false_installs_hooks_only_once(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a), ("layer_b", model.layer_b)], remove=False)
+    pm(x)
+    handles_after_first = list(pm._handles)
+    pm(x)
+    pm(x)
+    # Same handle objects and same count → hooks were not re-registered.
+    assert pm._handles == handles_after_first
+    assert len(pm._handles) == 2
+    assert len(model.layer_a._forward_hooks) == 1
+    assert len(model.layer_b._forward_hooks) == 1
+
+
+def test_remove_false_does_not_reinstall_when_present(
+    model: TwoLayerModel, x: torch.Tensor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
+    pm(x)  # first call installs
+    install_calls: list[int] = []
+    monkeypatch.setattr(pm, "_install_hooks", lambda: install_calls.append(1))
+    pm(x)
+    pm(x)
+    assert install_calls == []  # never reinstalled while hooks are present
+
+
+def test_remove_false_reinstalls_after_remove_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
+    pm(x)
+    pm.remove_hooks()
+    assert pm._handles == []
+    pm(x)  # hooks were removed → reinstall
+    assert len(pm._handles) == 1
+    assert len(model.layer_a._forward_hooks) == 1
+
+
+def test_remove_false_traced_values_correct_on_repeated_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
+    for _ in range(3):
+        with poutine.trace() as tr:
+            pm(x)
+        torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
+        assert "layer_a.1" not in tr.trace.nodes  # counter resets each call; no name drift
+
+
+def test_remove_true_removes_and_reinstalls_each_call(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=True)
+    pm(x)
+    assert pm._handles == []  # removed after the call
+    with poutine.trace() as tr:
+        pm(x)  # reinstalled for this call
+    assert "layer_a" in tr.trace.nodes
+    assert pm._handles == []
+
+
+def test_as_pyro_model_defaults_to_remove_true(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=["layer_a"])
+    assert pm._remove is True
+    pm(x)
+    assert pm._handles == []  # removed after the call
+    assert len(model.layer_a._forward_hooks) == 0
+
+
+def test_as_pyro_model_threads_remove_false(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=["layer_a"], remove=False)
+    assert pm._remove is False
+    pm(x)
+    assert len(pm._handles) == 1  # hook persists after the call
+    assert len(model.layer_a._forward_hooks) == 1
+    pm.remove_hooks()  # explicit teardown
+    assert pm._handles == []
+    assert len(model.layer_a._forward_hooks) == 0
+
+
+# ChiRho counterfactual interventions prepend "world" dimensions to the left of
+# a site's value, producing shapes like [World, 1, 1, batch, event] (and several
+# stacked world dims when multiple sites are intervened on).  This PR only checks
+# that such shapes *broadcast* correctly with the toy model;
+# the tensors are hand-made rather than
+# produced by a real ChiRho intervention (that lands in a later PR).
+# Note also that this does not generalize to GPT-2 architecture
+# which in fact hard codes tensor rank. The solution is to modify
+# that model code in a few lines that matter, but that's a separate PR.
+WORLD_SHAPES = [
+    pytest.param((2, 4), id="plain"),
+    pytest.param((3, 1, 1, 2, 4), id="single_world"),
+    pytest.param((3, 1, 5, 1, 2, 4), id="multi_world"),
+]
+
+
+@pytest.mark.parametrize("shape", WORLD_SHAPES)
+def test_world_dims_broadcast(model: TwoLayerModel, shape: tuple[int, ...]) -> None:
+    x = torch.randn(*shape)
+    raw_out = model(x)  # the "raw" unwrapped model
+    pm = as_pyro_model(model, sites=["layer_a", "layer_b"])
+    with poutine.trace() as tr:
+        wrapped_out = pm(x)
+
+    # Wrapping must not change the model's broadcasting behaviour.
+    torch.testing.assert_close(wrapped_out, raw_out)
+    assert wrapped_out.shape == torch.Size(shape)
+
+    # The broadcasted, world-dimensioned values live in the traced sites.
+    layer_a_val = tr.trace.nodes["layer_a"]["value"]
+    layer_b_val = tr.trace.nodes["layer_b"]["value"]
+    assert isinstance(layer_a_val, torch.Tensor)
+    assert isinstance(layer_b_val, torch.Tensor)
+    assert layer_a_val.shape == torch.Size(shape)
+    assert layer_b_val.shape == torch.Size(shape)
+    torch.testing.assert_close(layer_a_val, model.layer_a(x))
+    torch.testing.assert_close(layer_b_val, model.layer_b(model.layer_a(x)))
+
+
+def test_unsupported_output_raises(x: torch.Tensor) -> None:
+    class DictLayer(nn.Module):
+        def forward(self, x: torch.Tensor) -> dict:
+            return {"out": x}
+
+    model = nn.Sequential()
+    model.add_module("bad", DictLayer())
+    pm = as_pyro_model(model, sites=["bad"])
+    with pytest.raises(UnsupportedOutputTypeError, match="dict"):
+        pm(x)

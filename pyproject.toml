@@ -28,8 +28,11 @@ dev = [
 [tool.mypy]
 ignore_missing_imports = true
 warn_unused_ignores = true
-exclude = ["build"]
+exclude = ["build", ".*/conftest\\.py"]
 files = ["hydra/", "tests/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
