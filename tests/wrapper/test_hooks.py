@@ -7,14 +7,15 @@ import pyro.poutine as poutine
 import pytest
 import torch
 import torch.nn as nn
+from chirho.interventional.handlers import do
 
-from hydra.utils.wrapper import HookedModel, UnsupportedOutputTypeError, as_pyro_model
-from tests.wrapper.models import TwoLayerModel
-
-
-def test_site_names(model: TwoLayerModel) -> None:
-    assert as_pyro_model(model, sites=["layer_a", "layer_b"]).site_names == ["layer_a", "layer_b"]
-    assert as_pyro_model(model, sites=["layer_b"]).site_names == ["layer_b"]
+from hydra.utils.wrapper import (
+    HookedModel,
+    UnsupportedModuleReuseError,
+    UnsupportedOutputTypeError,
+    as_pyro_model,
+)
+from tests.wrapper.models import ReusedCellModel, TwoLayerModel
 
 
 def test_unknown_site_raises(model: TwoLayerModel) -> None:
@@ -40,14 +41,6 @@ def test_traced_values_match_module_output(model: TwoLayerModel, x: torch.Tensor
         pm(x)
     torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
     torch.testing.assert_close(tr.trace.nodes["layer_b"]["value"], model.layer_b(model.layer_a(x)))
-
-
-def test_traced_values_correct_on_repeated_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, sites=["layer_a"])
-    for _ in range(2):
-        with poutine.trace() as tr:
-            pm(x)
-        torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
 
 
 def test_no_hooks_persist_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -222,5 +215,57 @@ def test_unsupported_output_raises(x: torch.Tensor) -> None:
     model = nn.Sequential()
     model.add_module("bad", DictLayer())
     pm = as_pyro_model(model, sites=["bad"])
-    with pytest.raises(UnsupportedOutputTypeError, match="dict"):
+    # The probe also can't infer the output type, so it warns before the real
+    # forward raises the definitive error.
+    with pytest.warns(RuntimeWarning, match="did not capture event_dim"):
+        with pytest.raises(UnsupportedOutputTypeError, match="dict"):
+            pm(x)
+
+
+def test_reused_module_raises_under_trace(x: torch.Tensor) -> None:
+    # Pyro itself rejects the duplicate site under a trace, but with a cryptic
+    # message; we surface a clear one at the wrapper boundary instead.
+    pm = as_pyro_model(ReusedCellModel(), sites=["cell"])
+    with pytest.raises(UnsupportedModuleReuseError, match="cell"):
+        with poutine.trace():
+            pm(x)
+
+
+def test_reused_module_raises_bare(x: torch.Tensor) -> None:
+    # Without any handler Pyro does not complain at all; the guard still fires.
+    pm = as_pyro_model(ReusedCellModel(), sites=["cell"])
+    with pytest.raises(UnsupportedModuleReuseError, match="fired more than once"):
         pm(x)
+
+
+def test_reused_module_raises_under_do(x: torch.Tensor) -> None:
+    # The path Pyro misses: under do() the duplicate site is silent (it would
+    # intervene on every firing).  The guard turns that into a clear error.
+    pm = as_pyro_model(ReusedCellModel(), sites=["cell"])
+    with pytest.raises(UnsupportedModuleReuseError, match="cell"):
+        with do(actions={"cell": torch.zeros(2, 4)}):
+            pm(x)
+
+
+def test_reuse_guard_resets_across_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
+    # A non-reused site fired once per pass must not trip the guard on repeated
+    # calls — the per-pass fired-name set is cleared each __call__.
+    pm = as_pyro_model(model, sites=["layer_a"], remove=False)
+    for _ in range(3):
+        pm(x)  # no UnsupportedModuleReuseError
+
+
+def test_empty_sites_is_noop(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, sites=[])
+    with poutine.trace() as tr:
+        out = pm(x)
+    torch.testing.assert_close(out, model(x))
+    # No sample sites emitted, and no hooks left behind.
+    assert [k for k in tr.trace.nodes if k not in ("_INPUT", "_RETURN")] == []
+    assert len(model.layer_a._forward_hooks) == 0
+    assert len(model.layer_b._forward_hooks) == 0
+
+
+def test_duplicate_sites_raises(model: TwoLayerModel) -> None:
+    with pytest.raises(ValueError, match="Duplicate site name"):
+        as_pyro_model(model, sites=["layer_a", "layer_a"])

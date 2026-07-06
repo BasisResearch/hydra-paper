@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 2
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -305,7 +305,7 @@ wheels = [
 [[package]]
 name = "chirho"
 version = "0.3.0"
-source = { git = "https://github.com/BasisResearch/chirho.git?rev=ru-batched-intervention#fa7b6b5372d64ef1b8cdf51ebc968a8202d03b48" }
+source = { git = "https://github.com/BasisResearch/chirho.git?rev=ru-batched-intervention-split#78bbf12520135666e0910a9b31d0ba4840ae14b2" }
 dependencies = [
     { name = "pyro-ppl" },
 ]
@@ -601,7 +601,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chirho", git = "https://github.com/BasisResearch/chirho.git?rev=ru-batched-intervention" },
+    { name = "chirho", git = "https://github.com/BasisResearch/chirho.git?rev=ru-batched-intervention-split" },
     { name = "einops", specifier = ">=0.6" },
     { name = "networkx", specifier = ">=3.0" },
     { name = "pyro-ppl", specifier = ">=1.9" },
