@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+uv run python -m pytest -s --cov --cov-report=term-missing --cov-report=html "${@-}"
+
+TOTAL=$(uv run python -m coverage report | tail -1 | awk '{print $NF}')
+HTML="file://$(realpath tests/coverage/index.html)"
+
+echo
+echo "================================ Coverage ================================"
+echo "Overall coverage: ${TOTAL}"
+echo "HTML report:      ${HTML}"
+echo "=========================================================================="

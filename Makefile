@@ -7,7 +7,12 @@ format:
 	uv run ruff check --fix-only .
 	uv run ruff format .
 
-test:
-	uv run pytest || [ $$? -eq 5 ]
+test: FORCE
+	./scripts/test_modules.sh
 
-.PHONY: lint format test
+coverage: FORCE
+	xdg-open tests/coverage/index.html
+
+FORCE:
+
+.PHONY: lint format test coverage

@@ -22,6 +22,8 @@ dev = [
     "mypy>=1.0",
     "nnsight>=0.7",
     "pytest>=8.0",
+    "pytest-cov",
+    "pytest-xdist",
     "ruff>=0.9",
 ]
 
@@ -32,7 +34,19 @@ exclude = ["build", ".*/conftest\\.py"]
 files = ["hydra/", "tests/"]
 
 [tool.pytest.ini_options]
+addopts = "--doctest-modules --durations=10 -n auto"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["hydra", "tests"]
+
+[tool.coverage.report]
+show_missing = true
+precision = 1
+skip_covered = false
+
+[tool.coverage.html]
+directory = "tests/coverage"
 
 [tool.ruff]
 line-length = 120

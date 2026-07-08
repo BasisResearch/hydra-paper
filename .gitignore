@@ -17,6 +17,12 @@ reference/
 .ruff_cache/
 .mypy_cache/
 
+# Testing / coverage
+.coverage
+.coverage.*
+htmlcov/
+tests/coverage/
+
 # Python packaging / build artifacts
 *.egg-info/
 *.egg
