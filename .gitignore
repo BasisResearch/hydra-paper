@@ -30,6 +30,7 @@ build/
 dist/
 memory/
 models/
+!hydra/models/
 plots/
 experiments/
 

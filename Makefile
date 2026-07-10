@@ -10,9 +10,12 @@ format:
 test: FORCE
 	./scripts/test_modules.sh
 
+test_notebooks: FORCE
+	./scripts/test_notebooks.sh
+
 coverage: FORCE
 	xdg-open tests/coverage/index.html
 
 FORCE:
 
-.PHONY: lint format test coverage
+.PHONY: lint format test test_notebooks coverage

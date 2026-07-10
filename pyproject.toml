@@ -8,7 +8,7 @@ version = "0.0.0"
 description = "Causal analysis of transformer activations"
 requires-python = ">=3.11"
 dependencies = [
-    "chirho @ git+https://github.com/BasisResearch/chirho.git@ru-batched-intervention-split",
+    "chirho @ git+https://github.com/BasisResearch/chirho.git",
     "pyro-ppl>=1.9",
     "torch>=2.0",
     "transformers>=4.40",
@@ -20,6 +20,7 @@ dependencies = [
 dev = [
     "ipykernel>=6.29",
     "mypy>=1.0",
+    "nbval>=0.11",
     "nnsight>=0.7",
     "pytest>=8.0",
     "pytest-cov",

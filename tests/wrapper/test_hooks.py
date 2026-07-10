@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 from chirho.interventional.handlers import do
 
+from hydra.utils.heads import HeadSpec
 from hydra.utils.wrapper import (
     HookedModel,
     UnsupportedModuleReuseError,
@@ -16,6 +17,29 @@ from hydra.utils.wrapper import (
     as_pyro_model,
 )
 from tests.wrapper.models import ReusedCellModel, TwoLayerModel
+
+# hidden=4 read as 2 heads of head_dim=2 for the head-splitting hook tests.
+_TWO_HEAD = HeadSpec(n_heads=2, head_dim=2)
+
+
+def test_head_sites_emitted_alongside_whole(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
+    with poutine.trace() as tr:
+        pm(x)
+    assert {"layer_a:out", "layer_a:out:head0", "layer_a:out:head1"} <= set(tr.trace.nodes)
+
+
+def test_head_sites_are_noop_without_intervention(model: TwoLayerModel, x: torch.Tensor) -> None:
+    # Emitting head sites must not perturb the output when nothing intervenes
+    # (each head sample aliases its slice, so reconstruct_fn is never called).
+    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
+    torch.testing.assert_close(pm(x), model(x))
+
+
+def test_head_split_hooks_removed_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
+    pm(x)
+    assert pm._handles == []  # remove=True default tears the (single) module hook down
 
 
 def test_unknown_site_raises(model: TwoLayerModel) -> None:

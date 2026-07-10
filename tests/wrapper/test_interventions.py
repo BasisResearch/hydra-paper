@@ -13,8 +13,39 @@ from chirho.counterfactual.handlers.counterfactual import BatchedAction, Batched
 from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 
+from hydra.utils.heads import HeadSpec
 from hydra.utils.wrapper import as_pyro_model
 from tests.wrapper.models import FakeUnsafeModel, TwoLayerModel
+
+# hidden=4 read as 2 heads of head_dim=2 for the per-head intervention cases.
+_TWO_HEAD = HeadSpec(n_heads=2, head_dim=2)
+
+
+def test_do_on_head_site(model: TwoLayerModel, x: torch.Tensor) -> None:
+    # Patching one head site replaces only its columns and propagates through layer_b.
+    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
+    rep = torch.ones(2, 2)
+    with do(actions={"layer_a:out:head0": rep}):
+        out = pm(x)
+    expected = model.layer_a(x).clone()
+    expected[:, :2] = rep
+    torch.testing.assert_close(out, model.layer_b(expected))
+
+
+def test_batched_world_counterfactual_on_head_site(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
+    rep_1, rep_2 = torch.ones(2, 2), -torch.ones(2, 2)
+    with BatchedWorldCounterfactual():
+        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]))}):
+            out = pm(x)
+        factual = gather(out, IndexSet(batched_interventions={0}), event_dim=2).squeeze()
+        world_1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
+
+    torch.testing.assert_close(factual, model(x))
+    expected = model.layer_a(x).clone()
+    expected[:, :2] = rep_1
+    torch.testing.assert_close(world_1, model.layer_b(expected))
+
 
 # On TwoLayerModel (layer_b(layer_a(x))) the tensor layer_a produces is exactly
 # the tensor layer_b consumes, so "layer_a:out" (post-hook) and "layer_b:in"
