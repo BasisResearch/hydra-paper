@@ -26,6 +26,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
+      - name: Cache HuggingFace hub models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-hub-gpt2-v1
+
       - name: Run notebook tests
         env:
           MKL_NUM_THREADS: 1

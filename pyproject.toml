@@ -35,8 +35,11 @@ exclude = ["build", ".*/conftest\\.py"]
 files = ["hydra/", "tests/"]
 
 [tool.pytest.ini_options]
-addopts = "--doctest-modules --durations=10 -n auto"
+addopts = "--doctest-modules --durations=10 -n auto --dist=loadgroup"
 testpaths = ["tests"]
+markers = [
+    "gpt2: exercises the real pretrained GPT-2 checkpoint (downloads on first run, then reads from the local HuggingFace cache); deselect with -m \"not gpt2\" in network-constrained environments.",
+]
 
 [tool.coverage.run]
 source = ["hydra", "tests"]
