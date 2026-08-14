@@ -2,9 +2,9 @@ name: Test notebooks
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging, "staging-*"]
   pull_request:
-    branches: [main]
+    branches: [main, staging, "staging-*"]
   workflow_dispatch:
 
 jobs:

@@ -142,6 +142,22 @@ def test_resolve_gqa_head_counts() -> None:
     assert resolve_head_spec(m, "o_proj", "in") == HeadSpec(4, 8)
 
 
+def test_resolve_head_spec_returns_none_for_incomplete_registry_lookup() -> None:
+    class WeirdAttn:
+        pass
+
+    register_arch(
+        "WeirdAttn",
+        ArchSpec(
+            n_heads=lambda m: None,
+            n_kv_heads=lambda m: None,
+            head_dim=lambda m: 2,
+            projections={"proj": ProjRole(side="in", layout="contiguous", heads="q")},
+        ),
+    )
+    assert resolve_head_spec(WeirdAttn(), "proj", "in") is None
+
+
 def test_builtin_registry_has_gpt2_and_llama() -> None:
     assert "GPT2Attention" in ARCH_REGISTRY
     assert "LlamaAttention" in ARCH_REGISTRY
@@ -223,6 +239,18 @@ def test_split_heads_none_disables(gpt: ToyGPT, xg: torch.Tensor) -> None:
 def test_split_heads_unmatched_key_raises(gpt: ToyGPT, xg: torch.Tensor) -> None:
     pm = as_pyro_model(gpt, input_sites=["blocks.0.attn.c_proj"], split_heads={"blocks.0.attn.c_proj:out": [1]})
     with pytest.raises(ValueError, match="match no hooked site"):
+        pm(xg)
+
+
+def test_split_heads_out_of_range_index_raises(gpt: ToyGPT, xg: torch.Tensor) -> None:
+    pm = as_pyro_model(gpt, input_sites=["blocks.0.attn.c_proj"], split_heads={"blocks.0.attn.c_proj:in": [99]})
+    with pytest.raises(ValueError, match="c_proj:in"):
+        pm(xg)
+
+
+def test_split_heads_wrong_side_explicit_key_raises_in_wrapper(gpt: ToyGPT, xg: torch.Tensor) -> None:
+    pm = as_pyro_model(gpt, output_sites=["blocks.0.attn.c_proj"], split_heads={"blocks.0.attn.c_proj:out": [0]})
+    with pytest.raises(ValueError, match="c_proj:out"):
         pm(xg)
 
 
@@ -319,7 +347,7 @@ def test_bwc_head_factual_and_scenarios(model: TwoLayerModel, x: torch.Tensor) -
     rep_1, rep_2 = torch.ones(2, 2), -torch.ones(2, 2)
     pm = _pm_two(model)
     with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]))}):
+        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]), event_dim=2)}):
             out = pm(x)
         factual = gather(out, IndexSet(batched_interventions={0}), event_dim=2).squeeze()
         s1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
@@ -337,7 +365,7 @@ def test_bwc_head_mask_false_passes_through(model: TwoLayerModel, x: torch.Tenso
     act = torch.stack([rep, torch.zeros(2, 2)])  # scenario 1 patched, scenario 2 masked out
     pm = _pm_two(model)
     with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(act, mask=torch.tensor([True, False]))}):
+        with do(actions={"layer_a:out:head0": BatchedAction(act, mask=torch.tensor([True, False]), event_dim=2)}):
             out = pm(x)
         s1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
         s2 = gather(out, IndexSet(batched_interventions={2}), event_dim=2).squeeze()
@@ -352,7 +380,7 @@ def test_bwc_head_3d_activations(model: TwoLayerModel, x_3d: torch.Tensor) -> No
     rep_1, rep_2 = torch.ones(2, 3, 2), -torch.ones(2, 3, 2)
     pm = _pm_two(model)
     with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]))}):
+        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]), event_dim=3)}):
             out = pm(x_3d)
         factual = gather(out, IndexSet(batched_interventions={0}), event_dim=3).squeeze()
         s1 = gather(out, IndexSet(batched_interventions={1}), event_dim=3).squeeze()
@@ -370,7 +398,7 @@ def test_single_scenario_batched_matches_do(model: TwoLayerModel, x: torch.Tenso
         expected = pm(x)
 
     with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head1": BatchedAction(rep.unsqueeze(0))}):
+        with do(actions={"layer_a:out:head1": BatchedAction(rep.unsqueeze(0), event_dim=2)}):
             out = pm(x)
         actual = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
     torch.testing.assert_close(actual, expected)
@@ -389,8 +417,8 @@ def test_two_head_sites_share_plate(model: TwoLayerModel, x: torch.Tensor) -> No
     with BatchedWorldCounterfactual():
         with do(
             actions={
-                "layer_a:out:head0": BatchedAction(torch.stack([rep_a1, rep_a2])),
-                "layer_b:out:head0": BatchedAction(torch.stack([rep_b1, rep_b2])),
+                "layer_a:out:head0": BatchedAction(torch.stack([rep_a1, rep_a2]), event_dim=2),
+                "layer_b:out:head0": BatchedAction(torch.stack([rep_b1, rep_b2]), event_dim=2),
             }
         ):
             out = pm(x)
@@ -505,7 +533,7 @@ def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
     act = torch.randn(3, 2, 5, 8)
     down = "blocks.2.attn.c_proj:in"
     with BatchedWorldCounterfactual():
-        with do(actions={"blocks.1.attn.c_proj:in:head2": BatchedAction(act)}), poutine.trace() as tr:
+        with do(actions={"blocks.1.attn.c_proj:in:head2": BatchedAction(act, event_dim=3)}), poutine.trace() as tr:
             pm(xg)
         d = tr.trace.nodes[down]["value"]
         factual = gather(d, IndexSet(batched_interventions={0}), event_dim=3).squeeze()
@@ -527,17 +555,23 @@ def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
 _USE_CASES = ["sweep", "masked", "scenarios", "pci"]
 
 
-def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor):
+def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, event_dim: int):
     """Return ``(actions, per_world)`` for one use case; ``per_world[k]`` is
     world k's intervention value, or ``None`` for a factual / masked-out world."""
     if use_case == "sweep":  # N values, no mask
-        return {site: BatchedAction(torch.stack([v0, v1]))}, [None, v0, v1]
+        return {site: BatchedAction(torch.stack([v0, v1]), event_dim=event_dim)}, [None, v0, v1]
     if use_case == "masked":  # scenario 2 masked out -> factual
-        return {site: BatchedAction(torch.stack([v0, v1]), mask=torch.tensor([True, False]))}, [None, v0, None]
+        return {site: BatchedAction(torch.stack([v0, v1]), mask=torch.tensor([True, False]), event_dim=event_dim)}, [
+            None,
+            v0,
+            None,
+        ]
     if use_case == "scenarios":  # absence infers mask=False for scenario 2
         return batch_scenarios({site: v0}, {}), [None, v0, None]
     # pci: sufficiency + necessity stacked on one axis
-    return {site: BatchedAction(torch.cat([v0[None], v1[None]]), mask=torch.tensor([True, True]))}, [None, v0, v1]
+    return {
+        site: BatchedAction(torch.cat([v0[None], v1[None]]), mask=torch.tensor([True, True]), event_dim=event_dim)
+    }, [None, v0, v1]
 
 
 _BATCHED_CONFIGS = [
@@ -607,7 +641,7 @@ def test_batched_use_cases(make, site, lead, width, event_dim, kw, use_case) -> 
     pm = as_pyro_model(model, **kw)
     torch.manual_seed(7)
     v0, v1 = torch.randn(*lead, width), torch.randn(*lead, width)
-    actions, per_world = _batched_case(use_case, site, v0, v1)
+    actions, per_world = _batched_case(use_case, site, v0, v1, event_dim)
 
     def reference(value):
         if value is None:

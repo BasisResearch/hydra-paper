@@ -8,12 +8,14 @@ run on CPU in seconds — no downloaded weights.  Importing this module register
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import torch
 import torch.nn as nn
 
-from hydra.utils.heads import ArchSpec, ProjRole, register_arch
+from hydra.utils.heads import ArchSpec, ProjRole, register_arch, register_base_site, register_rank_agnostic
 
-__all__ = ["ToyAttention", "ToyMLP", "ToyGPTBlock", "ToyGPT"]
+__all__ = ["ToyAttention", "ToyMLP", "ToyGPTBlock", "ToyGPT", "ToyTokenizer", "ToyLM"]
 
 
 class ToyAttention(nn.Module):
@@ -112,3 +114,104 @@ register_arch(
         },
     ),
 )
+
+# See hydra.utils.heads.register_base_site: blocks.0's :in hook is ToyGPT's
+# raw input x, its only source of context.
+register_base_site("ToyGPT", "blocks.0:in")
+
+
+class ToyTokenizer:
+    """Whitespace-split tokenizer over a vocabulary fixed from a training
+    corpus -- one id per distinct word, no subword splitting. Deliberately
+    "identity"-simple: just enough of the HuggingFace tokenizer contract
+    (callable with padding, ``pad_token``, ``convert_tokens_to_ids``,
+    ``decode``) for :class:`~hydra.samplers.prompts.PromptEncoder` and
+    :class:`~hydra.samplers.llm.LLMSampler` to work against :class:`ToyLM`,
+    with no real tokenization logic to get in the way of exercising the
+    pipeline itself.
+
+    :param corpus: Every string :class:`ToyLM` will ever be asked to encode --
+        fixes the vocabulary once, up front, the same way a real tokenizer's
+        vocabulary is fixed at training time.
+    """
+
+    def __init__(self, corpus: Sequence[str]) -> None:
+        self.pad_token = "<pad>"
+        seen: dict[str, None] = {self.pad_token: None}
+        for text in corpus:
+            for word in text.split():
+                seen.setdefault(word, None)
+        self._id_to_token = list(seen)
+        self._token_to_id = {tok: i for i, tok in enumerate(self._id_to_token)}
+
+    @property
+    def pad_token_id(self) -> int:
+        return self._token_to_id[self.pad_token]
+
+    @property
+    def vocab_size(self) -> int:
+        return len(self._id_to_token)
+
+    def __call__(
+        self, texts: Sequence[str], padding: bool = True, return_tensors: str = "pt"
+    ) -> dict[str, torch.Tensor]:
+        rows = [[self._token_to_id[w] for w in text.split()] for text in texts]
+        length = max(len(row) for row in rows)
+        input_ids = torch.full((len(rows), length), self.pad_token_id, dtype=torch.long)
+        attention_mask = torch.zeros((len(rows), length), dtype=torch.long)
+        for i, row in enumerate(rows):
+            input_ids[i, : len(row)] = torch.tensor(row, dtype=torch.long)
+            attention_mask[i, : len(row)] = 1
+        return {"input_ids": input_ids, "attention_mask": attention_mask}
+
+    def convert_tokens_to_ids(self, tokens: Sequence[str]) -> list[int]:
+        return [self._token_to_id[t] for t in tokens]
+
+    def decode(self, ids: Sequence[int] | torch.Tensor) -> str:
+        if isinstance(ids, torch.Tensor):
+            ids = ids.tolist()
+        return " ".join(self._id_to_token[i] for i in ids)
+
+
+class ToyLM(nn.Module):
+    """:class:`ToyGPT` plus an embedding and an LM head, so it accepts
+    ``(input_ids, attention_mask)`` like a real HuggingFace causal LM --
+    the interface :class:`~hydra.samplers.prompts.PromptEncoder` and
+    :class:`~hydra.samplers.llm.LLMSampler` require, and
+    :class:`~hydra.pci.PCI` builds on. Bidirectional attention, no causal
+    masking, ``attention_mask`` unused (:class:`ToyAttention` never
+    references it): a plumbing fixture for exercising the tokenize -> harvest
+    -> intervene -> read-logits pipeline weight-free, not a real language
+    model.
+
+    Blocks are addressable as ``transformer.blocks.{i}.attn.c_proj`` -- the
+    ``transformer.`` prefix mirrors ``GPT2LMHeadModel``'s naming, so the same
+    site-name grammar (and the same ``"lm_head:out"`` logits site) works for
+    both.
+    """
+
+    def __init__(
+        self, vocab_size: int, embed_dim: int = 32, num_heads: int = 4, num_layers: int = 2, mlp_hidden: int = 64
+    ) -> None:
+        super().__init__()
+        self.embed = nn.Embedding(vocab_size, embed_dim)
+        self.transformer = ToyGPT(
+            embed_dim=embed_dim, num_heads=num_heads, num_layers=num_layers, mlp_hidden=mlp_hidden
+        )
+        self.lm_head = nn.Linear(embed_dim, vocab_size, bias=False)
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor | None = None) -> torch.Tensor:
+        return self.lm_head(self.transformer(self.embed(input_ids)))
+
+
+# nn.Embedding/nn.Linear broadcast arbitrary leading dims for free, and
+# ToyAttention is already written rank-agnostically (see its own docstring) --
+# unlike real GPT-2/Llama, ToyLM needs no patching at all under a ChiRho world
+# dimension. Registered explicitly (a no-op) rather than left unregistered, so
+# PCI's rank-agnostic step stays required-and-authoritative for every model
+# instead of silently skippable.
+register_rank_agnostic("ToyLM", lambda m: m)
+
+# See hydra.utils.heads.register_base_site: transformer.blocks.0's :in hook is
+# the point every upstream embedding contribution has already merged into.
+register_base_site("ToyLM", "transformer.blocks.0:in")

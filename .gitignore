@@ -32,7 +32,9 @@ memory/
 models/
 !hydra/models/
 plots/
-experiments/
+experiments/rafal/nie/*_cache.json
+experiments/rafal/nie/*_cache*/
+docs/source/*_cache*/
 
 .worktrees/
 

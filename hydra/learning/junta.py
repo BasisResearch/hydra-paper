@@ -1,0 +1,725 @@
+"""Cardinality-annealed junta discovery on top of :class:`~hydra.pci.PCI`.
+
+Most of GPT-2's 144 attention heads do nothing for any given task. A few carry
+the effect. That few is the *junta*, and this module goes looking for it.
+
+The search starts broad and narrows. It switches on many heads at once, watches
+how much the objective moves, and learns one inclusion logit per head. Then it
+lowers ``k``, the number of heads switched on together, and learns again. Heads
+that stop earning their place fall away.
+
+``k`` drops in steps. It sits at one value long enough to learn something, then
+moves to the next. The sequence of values is the ladder. One value is a
+rung. The training done on a rung is a stage. So
+``k_ladder=(32, 19, 10, 5, 3)`` runs five stages and ends with a junta of 3.
+"""
+
+import contextlib
+import dataclasses
+import random
+from collections.abc import Callable, Sequence
+from typing import Literal
+
+import torch
+from loguru import logger
+from pyro.optim.clipped_adam import ClippedAdam
+
+from hydra.pci import PCI
+from hydra.utils.io import SampleResult
+
+E_MIN = 20  # evaluations a stage needs before its transition trigger means anything
+MIN_STAGE_STEPS = 3  # shortest stage the trigger can read at all: its first step has no overlap
+MIN_STAGES = 3
+MAX_STAGES = 6  # past this, stages are too short to trigger and all end on the timeout
+CLEAN_FRAC = 1.0  # fraction of epochs that are score-driven; 1.0 while regrowth stays deferred
+OVERLAP_WINDOW = 10  # smallest top-n the stability signal is measured on
+
+
+RngState = tuple[torch.Tensor, list[torch.Tensor] | None, torch.Tensor | None]
+
+
+def _read_rng_state() -> RngState:
+    """Torch's CPU state, plus every CUDA device's if CUDA is already up, plus
+    mps's if the machine has it.
+
+    Reading CUDA state on an uninitialized context would start one, so a
+    CPU-only run pays nothing for that branch. mps has no equivalent
+    initialized/uninitialized distinction to check.
+    """
+    cuda = torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else None
+    mps = torch.mps.get_rng_state() if torch.backends.mps.is_available() else None
+    return torch.random.get_rng_state(), cuda, mps
+
+
+def _write_rng_state(state: RngState) -> None:
+    cpu, cuda, mps = state
+    torch.random.set_rng_state(cpu)
+    if cuda is not None:
+        torch.cuda.set_rng_state_all(cuda)
+    if mps is not None:
+        torch.mps.set_rng_state(mps)
+
+
+def _seeded_rng_state(seed: int) -> RngState:
+    """A fresh stream at ``seed``, taken without disturbing the ambient one."""
+    outer = _read_rng_state()
+    try:
+        torch.manual_seed(seed)
+        return _read_rng_state()
+    finally:
+        _write_rng_state(outer)
+
+
+def _snapshot(t: torch.Tensor) -> torch.Tensor:
+    """Store a tensor without storing what produced it.
+
+    ``logits.grad`` is overwritten next step, and indicators carry a
+    straight-through gradient, so a stored reference would pin its whole graph.
+    Two hundred of those is the machine.
+    """
+    return t.detach().cpu().clone()
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class StepRecord:
+    """What one step did. A run is ~200 steps with two silent failure modes,
+    and this is how we see which one fired.
+
+    The per-candidate fields all run over ``pci.candidates`` in order.
+    """
+
+    step_index: int
+    stage_index: int
+    k: int
+    loss: float
+    objective_mean: float
+    logit_grad_norm: float
+    set_overlap: float  # Jaccard against the previous step's top-k; nan on the first
+    separation_margin: float  # k-th to (k+1)-th logit gap, over the active set's spread
+    selection_mask: torch.Tensor  # (n_subsets, n_candidates), 1 where the candidate was active
+    subset_score: torch.Tensor  # (n_subsets,) the raw measurement; everything else here derives from it
+    objective: torch.Tensor  # (n_candidates,) mean over the subsets it was in, nan if none
+    selection_log_prob: torch.Tensor  # (n_candidates,) after the update
+    logit_grad: torch.Tensor  # (n_candidates,) before the update
+    # Set on the one record a stage ended on, None elsewhere. Not derivable
+    # from step counts: the last stage runs to the budget however it ended, a
+    # stage earned on its ceiling step looks like a timeout, and a manual
+    # advance leaves no trace in the counts at all.
+    stage_end_reason: Literal["earned", "ceiling", "budget", "manual"] | None = None
+
+    @property
+    def draws(self) -> torch.Tensor:
+        """How many of this step's subsets each candidate appeared in.
+
+        The denominator behind :attr:`objective`. One draw and six look alike
+        without it."""
+        return self.selection_mask.sum(dim=0)
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class JuntaTrace:
+    """Records stacked on a time axis, so a candidate's history is a column.
+
+    Built from records once the run is done, so the data has one owner and a
+    37-step run gives a 37-row trace.
+    """
+
+    step_index: torch.Tensor  # (n_steps,)
+    stage_index: torch.Tensor
+    k: torch.Tensor
+    loss: torch.Tensor
+    objective_mean: torch.Tensor
+    logit_grad_norm: torch.Tensor
+    set_overlap: torch.Tensor  # the transition trigger's stability signal
+    separation_margin: torch.Tensor  # its separation signal
+    selection_mask: torch.Tensor  # (n_steps, n_subsets, n_candidates)
+    subset_score: torch.Tensor  # (n_steps, n_subsets)
+    objective: torch.Tensor  # (n_steps, n_candidates)
+    selection_log_prob: torch.Tensor
+    logit_grad: torch.Tensor
+    stage_end_reason: tuple[str | None, ...]  # strings do not stack into a tensor
+
+    @property
+    def draws(self) -> torch.Tensor:
+        """``(n_steps, n_candidates)``. Cumulative-sum it for evidence per
+        candidate so far."""
+        return self.selection_mask.sum(dim=1)
+
+    @property
+    def coverage(self) -> torch.Tensor:
+        """``(n_steps,)`` candidates drawn at least once by each step.
+
+        The context for every ranking metric. Candidates nothing has drawn keep
+        their starting logit, so they are tied with each other and any ordering
+        among them comes from how the sort breaks ties."""
+        return (self.draws.cumsum(0) > 0).sum(dim=1)
+
+    @classmethod
+    def from_records(cls, records: Sequence[StepRecord]) -> "JuntaTrace":
+        if not records:
+            raise ValueError("no records to stack")
+        scalars = (
+            "step_index",
+            "stage_index",
+            "k",
+            "loss",
+            "objective_mean",
+            "logit_grad_norm",
+            "set_overlap",
+            "separation_margin",
+        )
+        vectors = ("selection_mask", "subset_score", "objective", "selection_log_prob", "logit_grad")
+        return cls(
+            **{name: torch.tensor([getattr(r, name) for r in records]) for name in scalars},
+            **{name: torch.stack([getattr(r, name) for r in records]) for name in vectors},
+            stage_end_reason=tuple(r.stage_end_reason for r in records),
+        )
+
+
+class JuntaLearner:
+    """Trains ``pci``'s per-candidate inclusion logits, annealing ``k`` down the
+    ladder.
+
+    ``objective`` scores a :class:`~hydra.utils.io.SampleResult`, one number per
+    candidate subset, and is **maximized**. What it measures is the caller's
+    business.
+    """
+
+    def __init__(
+        self,
+        pci: PCI,
+        objective: Callable[[SampleResult], torch.Tensor],
+        *,
+        total_steps: int,
+        k_ladder: Sequence[int],
+        candidate_subsets_per_step: int = 8,
+        prompts_per_step: int = 10,
+        subset_chunk_size: int | None = None,
+        clip_norm: float = 10.0,
+        seed: int | None = None,
+    ) -> None:
+        """:param total_steps: The step budget ``T``. The stage count derives
+            from it, so changing it leaves the curriculum calibrated.
+        :param k_ladder: Cardinalities to visit, highest first. Consecutive
+            duplicates are dropped. The first rung must equal ``pci``'s ``k``,
+            which is fixed at its construction.
+        :param candidate_subsets_per_step: How many candidate subsets each step
+            draws, each a set of ``k`` sites (``PCI``'s ``n_worlds``). Prefer
+            8-16 with more steps over a large value with few.
+        :param prompts_per_step: ``(i_s, i_n)`` pairs scored each step, shared
+            by every subset in it. Sharing is deliberate: scoring subsets on
+            common prompts keeps prompt variance out of the comparison.
+            Successive steps take successive slices of one shuffled pass through
+            the harvested pool, so over a pass every pair is scored equally
+            often; drawing each step's pairs independently would leave some
+            unseen and repeat others, which lands unevenly on a pool whose
+            per-pair error is itself uneven.
+        :param subset_chunk_size: How many of the step's subsets to score
+            before running ``backward()`` on them. ``None`` (the default)
+            scores them all at once. Peak memory goes with this number rather
+            than with ``candidate_subsets_per_step``, so it is what lets a step
+            be wider than the device can hold in one graph: the gradient
+            accumulates into the same logits either way, and the update at the
+            end of the step is the one the unchunked version would have made.
+            The cost is wall clock, roughly linear in the chunk count.
+        :param clip_norm: Bound on each gradient element, applied by
+            :class:`~pyro.optim.clipped_adam.ClippedAdam` before the update.
+            The name comes from pyro; the operation is an element-wise clamp to
+            ``[-clip_norm, clip_norm]``, so it bounds no vector norm.
+            :attr:`StepRecord.logit_grad` is captured before the clamp, which is
+            the distribution to calibrate this against.
+        :param seed: Fixes the whole run: the prompt schedule, and the stream
+            the Gumbel noise behind each subset draw comes off. Two learners
+            built with one seed and stepped the same number of times see the
+            same prompts and draw the same subsets, which is what lets two
+            configurations be compared on one set of draws instead of on the
+            difference between two. The stream is the learner's own, so
+            whatever else the caller draws from the ambient RNG neither
+            perturbs a run nor is perturbed by one.
+        """
+        k_ladder = _dedupe(k_ladder)
+        fitted = fit_ladder_to_budget(k_ladder, total_steps)
+        if fitted != k_ladder:
+            logger.warning(
+                "k_ladder {} needs {} steps to give every rung the {} it takes to read a transition; "
+                "at total_steps={} it runs as {}",
+                k_ladder,
+                len(k_ladder) * MIN_STAGE_STEPS,
+                MIN_STAGE_STEPS,
+                total_steps,
+                fitted,
+            )
+        k_ladder = fitted
+        check_config(pci, total_steps, k_ladder)
+        n_pairs = pci.llm_sampler.n_pairs
+        if not 1 <= prompts_per_step <= n_pairs:
+            raise ValueError(f"prompts_per_step ({prompts_per_step}) must be between 1 and n_pairs ({n_pairs})")
+        if subset_chunk_size is not None and not 1 <= subset_chunk_size <= candidate_subsets_per_step:
+            raise ValueError(
+                f"subset_chunk_size ({subset_chunk_size}) must be between 1 and "
+                f"candidate_subsets_per_step ({candidate_subsets_per_step})"
+            )
+        self.pci = pci
+        self.objective = objective
+        self.total_steps = total_steps
+        self.candidate_subsets_per_step = candidate_subsets_per_step
+        self.prompts_per_step = prompts_per_step
+        self.subset_chunk_size = subset_chunk_size or candidate_subsets_per_step
+        self.seed = seed
+        self._k_ladder = k_ladder
+        self._stage = 0
+        self._step = 0
+        self._previous_support: list[int] | None = None
+        self._pair_rng = torch.Generator()
+        # A fresh Generator's default seed is a constant, so seed=None would
+        # otherwise repeat one prompt order across runs. The fallback comes from
+        # `random`, since drawing from torch would leave construction visible in
+        # the ambient RNG.
+        resolved_seed = seed if seed is not None else random.getrandbits(63)
+        self._pair_rng.manual_seed(resolved_seed)
+        # Offset so the subsets do not run off the same stream as the prompts.
+        self._subset_rng = _seeded_rng_state(resolved_seed + 1)
+        self._pair_schedule: list[int] = []
+        beta_1, beta_2 = derive_betas(total_steps)
+        self.optimizer = ClippedAdam(
+            [self.logits],
+            lr=derive_lr(total_steps),
+            betas=(beta_1, beta_2),
+            clip_norm=clip_norm,
+        )
+
+    @classmethod
+    def annealed(
+        cls,
+        pci: PCI,
+        objective: Callable[[SampleResult], torch.Tensor],
+        *,
+        total_steps: int,
+        k_init: int,
+        k_final: int,
+        candidate_subsets_per_step: int = 8,
+        prompts_per_step: int = 10,
+        subset_chunk_size: int | None = None,
+        clip_norm: float = 10.0,
+        seed: int | None = None,
+    ) -> "JuntaLearner":
+        """Derive the ladder from its endpoints and the step budget, then build.
+
+        The stage count and the decay shape both come from ``total_steps``. To
+        choose the shape yourself, pass ``k_ladder`` to :class:`JuntaLearner`.
+        """
+        return cls(
+            pci,
+            objective,
+            total_steps=total_steps,
+            k_ladder=derive_k_ladder(k_init, k_final, derive_n_stages(total_steps)),
+            candidate_subsets_per_step=candidate_subsets_per_step,
+            prompts_per_step=prompts_per_step,
+            subset_chunk_size=subset_chunk_size,
+            clip_norm=clip_norm,
+            seed=seed,
+        )
+
+    @property
+    def k_ladder(self) -> tuple[int, ...]:
+        """The whole schedule. Stages advance by moving :attr:`stage`, so this
+        never changes."""
+        return self._k_ladder
+
+    @property
+    def n_stages(self) -> int:
+        return len(self._k_ladder)
+
+    @property
+    def stage(self) -> int:
+        return self._stage
+
+    @property
+    def k(self) -> int:
+        """Cardinality of the current stage."""
+        return self._k_ladder[self._stage]
+
+    @property
+    def stage_ceiling(self) -> int:
+        """Most steps a stage may run before it advances regardless.
+
+        A stage that settles earlier ends earlier, and the last rung absorbs
+        whatever the earlier ones left behind.
+        """
+        return self.total_steps // self.n_stages
+
+    @property
+    def candidates(self) -> list[str]:
+        return list(self.pci.candidates)
+
+    @property
+    def logits(self) -> torch.nn.Parameter:
+        """``pci``'s causal candidate inclusion logits"""
+        return self.pci.cand_sampler.logits
+
+    def support(self, k: int | None = None) -> list[str]:
+        """The ``k`` candidates with the highest inclusion logits, best first.
+
+        Logits are continuous. The junta is a set. This is the readout between
+        them. ``k`` defaults to the current stage's cardinality, giving the set
+        the sampler draws from now.
+        """
+        names = self.candidates
+        k = self.k if k is None else k
+        if not 1 <= k <= len(names):
+            raise ValueError(f"k ({k}) out of range for {len(names)} candidates")
+        return [names[i] for i in torch.topk(self.logits.detach(), k).indices.tolist()]
+
+    def _next_pairs(self) -> list[int]:
+        """The next ``prompts_per_step`` pairs off a shuffled pass through the
+        pool, refilled with a fresh permutation once the pass runs out.
+
+        A step straddles two passes when the pool does not divide evenly, which
+        keeps every pair's count equal within a pass, so no remainder is
+        stranded.
+        """
+        while len(self._pair_schedule) < self.prompts_per_step:
+            self._pair_schedule.extend(torch.randperm(self.pci.llm_sampler.n_pairs, generator=self._pair_rng).tolist())
+        taken = self._pair_schedule[: self.prompts_per_step]
+        del self._pair_schedule[: self.prompts_per_step]
+        return taken
+
+    @contextlib.contextmanager
+    def _own_rng(self):
+        """Draw on the learner's stream, then leave the ambient one as found.
+
+        The advanced state is what gets stored back, so successive steps draw
+        successive subsets. Restoring the entry state instead would pin every
+        step to one draw, which is the failure ``reseed=False`` exists to avoid.
+        """
+        outer = _read_rng_state()
+        _write_rng_state(self._subset_rng)
+        try:
+            yield
+        finally:
+            self._subset_rng = _read_rng_state()
+            _write_rng_state(outer)
+
+    def step(self) -> StepRecord:
+        """Draw subsets, score them, and move the logits once.
+
+        ``reseed=False`` because ``pci``'s seed would otherwise redraw the same
+        subsets every step, and the run would learn from one draw repeated.
+        :attr:`_subset_rng` carries the stream forward instead, so the draws
+        differ step to step and repeat run to run.
+
+        Every chunk scores the same pairs, so which subset a chunk landed in
+        never enters the comparison between them.
+        """
+        pairs = self._next_pairs()
+        self.optimizer.zero_grad(set_to_none=True)
+
+        chunk_masks: list[torch.Tensor] = []
+        chunk_scores: list[torch.Tensor] = []
+        drawn = 0
+        while drawn < self.candidate_subsets_per_step:
+            n_worlds = min(self.subset_chunk_size, self.candidate_subsets_per_step - drawn)
+            with self._own_rng():
+                result = self.pci.sample(
+                    n_worlds=n_worlds,
+                    world_batch_size=n_worlds,
+                    pair_indices=pairs,
+                    base="factual",
+                    reseed=False,
+                    enable_grad=True,
+                )
+            scores = self.objective(result)
+            # Summed and divided by the whole step's count, so the chunks add
+            # up to the mean over every subset at any mix of chunk sizes.
+            (-scores.sum() / self.candidate_subsets_per_step).backward()
+            chunk_masks.append(
+                _snapshot(torch.stack([result.candidate_indicators[name] for name in self.candidates], dim=-1))
+            )
+            chunk_scores.append(_snapshot(scores))
+            drawn += n_worlds
+
+        logit_grad = _snapshot(self.logits.grad) if self.logits.grad is not None else torch.zeros_like(self.logits)
+        self.optimizer.step()
+        self._step += 1
+
+        # Overlap on at least 10, whatever k is. At k=1 a one-element set makes
+        # Jaccard binary, which reports whether the leader moved and nothing
+        # about whether the ranking has settled.
+        window = max(self.k, min(OVERLAP_WINDOW, len(self.candidates)))
+        current_support = torch.topk(self.logits.detach(), window).indices.tolist()
+        set_overlap = jaccard_overlap(current_support, self._previous_support)
+        self._previous_support = current_support
+
+        selection_mask = torch.cat(chunk_masks)
+        subset_score = torch.cat(chunk_scores)
+        return StepRecord(
+            step_index=self._step,
+            stage_index=self._stage,
+            k=self.k,
+            loss=-subset_score.mean().item(),
+            objective_mean=subset_score.mean().item(),
+            logit_grad_norm=logit_grad.norm().item(),
+            set_overlap=set_overlap,
+            separation_margin=separation_margin(self.logits.detach(), self.k),
+            selection_mask=selection_mask,
+            subset_score=subset_score,
+            objective=self._attribute(selection_mask, subset_score),
+            selection_log_prob=_snapshot(torch.log_softmax(self.logits, dim=-1)),
+            logit_grad=logit_grad,
+        )
+
+    def advance_stage(self, reason: str = "manual") -> int | None:
+        """Move to the next rung. Returns the new ``k``, or None at the end of
+        the ladder."""
+        if self._stage + 1 >= self.n_stages:
+            return None
+        self._stage += 1
+        self.pci.cand_sampler.k = self.k
+        # Jaccard across the boundary would compare sets of different size and
+        # read as instability, so the next step starts fresh.
+        self._previous_support = None
+        return self.k
+
+    def fit(self) -> list[StepRecord]:
+        """Run the whole budget, advancing when a stage settles.
+
+        The last rung is never asked whether it has settled: it runs until the
+        budget is gone, which is what absorbs the slack the earlier stages left.
+        """
+        records: list[StepRecord] = []
+        while self._step < self.total_steps:
+            record = self.step()
+            if self._stage + 1 < self.n_stages:
+                current = [r for r in records if r.stage_index == self._stage] + [record]
+                verdict = stage_should_end(current, ceiling=self.stage_ceiling)
+                if verdict is not None:
+                    record = dataclasses.replace(record, stage_end_reason=verdict)
+                    self.advance_stage(verdict)
+            records.append(record)
+        if records and records[-1].stage_end_reason is None:
+            records[-1] = dataclasses.replace(records[-1], stage_end_reason="budget")
+        return records
+
+    @staticmethod
+    def _attribute(selection_mask: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
+        """Spread each subset's score over the candidates in it, then average.
+
+        A subset scores as a set, so above ``k=1`` its number is shared by all
+        ``k`` members and nothing here can say which one earned it. That is what
+        set-valued NIE is for. The 0/0 on an undrawn candidate is left as nan on
+        purpose, to keep it out of any mean taken downstream.
+        """
+        return (selection_mask.T @ scores) / selection_mask.sum(dim=0)
+
+
+def derive_n_stages(total_steps: int) -> int:
+    """How many cardinalities the curriculum visits, given the step budget.
+
+    A stage needs ~``E_MIN`` evaluations before its transition trigger means
+    anything, which caps the count at a fixed budget.
+
+    ``MIN_STAGE_STEPS`` is the harder bound and the one small budgets hit. Below
+    it a stage ends on its ceiling before an overlap has been measured, so the
+    floor of ``MIN_STAGES`` would hand back a curriculum whose transitions can
+    never fire: at ``total_steps=7`` it asked for three stages of two steps
+    each. What the budget can afford wins over what the floor asks for.
+    """
+    affordable = total_steps // MIN_STAGE_STEPS
+    wanted = max(MIN_STAGES, round(CLEAN_FRAC * total_steps / E_MIN))
+    return max(2, min(MAX_STAGES, wanted, affordable))
+
+
+def fit_ladder_to_budget(k_ladder: Sequence[int], total_steps: int) -> tuple[int, ...]:
+    """Thin ``k_ladder`` until every stage can run ``MIN_STAGE_STEPS`` steps.
+
+    A ladder longer than the budget supports is not a curriculum, it is a fixed
+    schedule: each rung ends on its ceiling on the step it starts, and the
+    logits never learn anything at any ``k``. Both endpoints survive the
+    thinning, so the run still starts as broad and ends as narrow as asked.
+    """
+    affordable = max(1, total_steps // MIN_STAGE_STEPS)
+    if len(k_ladder) <= affordable:
+        return tuple(k_ladder)
+    if affordable == 1:
+        # The survivor has to be the first rung: ``k`` is fixed when ``PCI`` is
+        # built, and only :meth:`JuntaLearner.advance_stage` may move it.
+        return (k_ladder[0],)
+    last = len(k_ladder) - 1
+    return _dedupe([k_ladder[round(i * last / (affordable - 1))] for i in range(affordable)])
+
+
+def stage_should_end(
+    records: Sequence[StepRecord],
+    *,
+    ceiling: int,
+    overlap_threshold: float = 0.9,
+    oscillation_tolerance: float = 0.1,
+) -> Literal["earned", "ceiling"] | None:
+    """Whether the stage these records belong to is done, and why.
+
+    Pure, so calibrating the thresholds means replaying recorded runs rather
+    than training anything. Pass only the current stage's records.
+
+    A stage is earned when its top-k set has settled and the winners are still
+    pulling away: the overlap EMA clears ``overlap_threshold``, no single recent
+    step dips more than ``oscillation_tolerance`` below it, and the separation
+    margin is no smaller than it was at the start of the same span. The dip
+    guard is what stops an oscillation from passing by averaging out, since
+    [1.0, 0.6, 1.0, 0.6] and [0.9, 0.9, 0.9, 0.9] have the same mean and only
+    one of them is settled. The margin condition is what stops a set that has
+    merely gone dormant from reading as resolved.
+    """
+    if not records:
+        return None
+    if _has_earned(records, ceiling, overlap_threshold, oscillation_tolerance):
+        return "earned"
+    return "ceiling" if len(records) >= ceiling else None
+
+
+def _has_earned(
+    records: Sequence[StepRecord], ceiling: int, overlap_threshold: float, oscillation_tolerance: float
+) -> bool:
+    """The three conditions, read on a window proportional to the stage.
+
+    ``alpha`` is capped at 1 so a short stage degrades to reading its last
+    overlap, with no divisor smaller than the memory it asks for. Asked before
+    the ceiling, so a stage that settles on the same step its budget runs out is
+    recorded as having settled.
+    """
+    alpha = min(1.0, 3 / max(1, ceiling))  # EMA memory about a third of a stage
+    span = max(2, round(1 / alpha))
+    overlaps = [r.set_overlap for r in records if r.set_overlap == r.set_overlap]
+    if len(overlaps) < span:
+        return False
+
+    ema = overlaps[0]
+    for value in overlaps[1:]:
+        ema = alpha * value + (1 - alpha) * ema
+    if ema < overlap_threshold or min(overlaps[-span:]) < overlap_threshold - oscillation_tolerance:
+        return False
+
+    margins = [r.separation_margin for r in records[-span:]]
+    return not any(m != m for m in margins) and margins[-1] >= margins[0]
+
+
+def jaccard_overlap(current: Sequence[int], previous: Sequence[int] | None) -> float:
+    """Overlap of two top-k index sets, 1.0 when identical.
+
+    The stage-transition trigger's stability signal. ``nan`` when there is no
+    previous set, which keeps the first step out of any mean taken over it.
+    """
+    if previous is None:
+        return float("nan")
+    a, b = set(current), set(previous)
+    return len(a & b) / len(a | b)
+
+
+def separation_margin(logits: torch.Tensor, k: int, top_fraction: float = 0.2) -> float:
+    """How far the k-th candidate sits above the (k+1)-th, on the scale of the
+    active set's spread.
+
+    Normalized by a spread because logits are defined only up to an additive
+    constant: a divisor that moved with a uniform shift would report a
+    different margin for identical behavior. ``nan`` while
+    the logits are still flat, since no separation exists to measure.
+    """
+    if k >= logits.numel():
+        return float("nan")
+    ordered = logits.sort(descending=True).values
+    top = ordered[: max(1, round(top_fraction * ordered.numel()))]
+    spread = (top.median() - ordered.median()).item()
+    if spread <= 0:
+        return float("nan")
+    return (ordered[k - 1] - ordered[k]).item() / spread
+
+
+def derive_lr(total_steps: int, target_displacement: float = 3.0) -> float:
+    """Learning rate that lets a logit travel about ``target_displacement`` over
+    the whole run.
+
+    Adam's update is scale-invariant, so a candidate drawn at every step moves
+    about ``lr`` per step and ``total_steps * lr`` in all. Bounding that keeps
+    the softmax off its rails: a spread of 3 separates candidates by a factor of
+    about 20 in probability while leaving every one of them reachable.
+
+    An earlier version divided by ``sqrt(mean(k/n))`` to compensate rarely drawn
+    candidates for their missing gradients. That compensation cannot work. At
+    ``k=1`` over 144 candidates it would need a rate 12 times larger, and the
+    winner, drawn nearly every step once it starts winning, then travels 12
+    times too far and saturates the softmax within a few steps. Measured on a
+    25-step run: 21 logits of travel against a target of 3, all draws collapsed
+    onto one candidate by step 11, and 117 candidates never sampled at all.
+    Rare candidates need to be drawn, which is the sampler's job.
+    """
+    return target_displacement / total_steps
+
+
+def derive_betas(total_steps: int) -> tuple[float, float]:
+    """Adam's momentum terms as fractions of the run.
+
+    ``beta_1`` coasts for at most 2.5% of the run, so momentum cannot carry a
+    logit through a whole stage. ``beta_2`` resolves its bias correction inside
+    the first 15%.
+    """
+    coast = 0.025 * total_steps
+    return coast / (1 + coast), 0.05 ** (1 / (0.15 * total_steps))
+
+
+def _dedupe(rungs: Sequence[int]) -> tuple[int, ...]:
+    out: list[int] = []
+    for k in rungs:
+        if not out or k != out[-1]:
+            out.append(k)
+    return tuple(out)
+
+
+def derive_k_ladder(k_init: int, k_final: int, n_stages: int, exponent: int = 2) -> tuple[int, ...]:
+    """The ladder: ``k`` decaying from ``k_init`` to ``k_final`` as a power of
+    the stage index, one rung per stage.
+
+    The index is the stage, so a stage can run long or short while the shape of
+    the decay stays put.
+
+    Rounding flattens the tail, more so at higher exponents, so consecutive
+    duplicates get dropped and the ladder can come back shorter than
+    ``n_stages``. At ``k_init=32, k_final=3, n_stages=5``, exponent 3 gives
+    ``(32, 15, 7, 3, 3)``. That last stage would change nothing, so it goes,
+    leaving four.
+
+    Count stages with ``len()`` on the result, never from the ``n_stages`` you
+    asked for. ``E = T/S`` sets both the stage ceiling and the EMA alpha, and a
+    stale ``S`` puts both quietly out of calibration.
+    """
+    if not 1 <= k_final <= k_init:
+        raise ValueError(f"need 1 <= k_final ({k_final}) <= k_init ({k_init})")
+    if n_stages < 2:
+        raise ValueError(f"n_stages ({n_stages}) must be at least 2")
+    span = k_init - k_final
+    return _dedupe([k_final + round(span * (1 - s / (n_stages - 1)) ** exponent) for s in range(n_stages)])
+
+
+def check_config(pci: PCI, total_steps: int, k_ladder: Sequence[int]) -> None:
+    """Raise if this configuration cannot run. Free of side effects, so a
+    caller can vet a config before building anything."""
+    if total_steps < 1:
+        raise ValueError(f"total_steps ({total_steps}) must be positive")
+    if not k_ladder:
+        raise ValueError("k_ladder is empty")
+    if pci.cand_sampler.k != k_ladder[0]:
+        raise ValueError(
+            f"pci was built with k={pci.cand_sampler.k} but the ladder starts at {k_ladder[0]}; "
+            f"k is fixed at PCI construction, so it must agree with the first rung"
+        )
+    pool = len(pci.candidates)
+    if not all(1 <= k <= pool for k in k_ladder):
+        raise ValueError(f"every rung must satisfy 1 <= k <= {pool}, got {tuple(k_ladder)}")
+    if any(earlier < later for earlier, later in zip(k_ladder, k_ladder[1:])):
+        raise ValueError(f"k_ladder must not increase, got {tuple(k_ladder)}")
+    if len(k_ladder) < MIN_STAGES:
+        logger.warning(
+            "k_ladder has {} stages ({}), under the floor of {}. E = T/S is calibrated off this "
+            "length, not the requested one",
+            len(k_ladder),
+            tuple(k_ladder),
+            MIN_STAGES,
+        )

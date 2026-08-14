@@ -40,7 +40,7 @@ import torch
 import torch.nn as nn
 from torch._subclasses.fake_tensor import FakeTensorMode
 
-from hydra.utils.heads import HeadSpec, resolve_head_spec
+from hydra.utils.heads import HeadSpec, resolve_head_override, resolve_head_spec
 
 __all__ = [
     "as_pyro_model",
@@ -461,24 +461,25 @@ class HookedModel:
         if override is None:
             return None  # explicitly disabled → whole-matrix site only
 
-        subset: set[int] | None = None
-        spec: HeadSpec | None
-        if isinstance(override, HeadSpec):
-            spec = override
-        elif isinstance(override, tuple) and len(override) == 2 and isinstance(override[0], HeadSpec):
-            spec, indices = override  # (HeadSpec, [head indices])
-            subset = set(indices)
-        else:
-            if isinstance(override, (list, set)):
-                subset = set(override)  # head-index subset, registry geometry
+        def _default_spec() -> HeadSpec | None:
             if "." in module_path:
                 parent_path, proj_name = module_path.rsplit(".", 1)
                 parent = by_path.get(parent_path)
             else:
                 proj_name, parent = module_path, self._model
-            spec = resolve_head_spec(parent, proj_name, hook_type) if parent is not None else None
+            return resolve_head_spec(parent, proj_name, hook_type) if parent is not None else None
+
+        explicit = override is not _MISSING
+        spec, subset = resolve_head_override(override, _default_spec)
 
         if spec is None:
+            if explicit:
+                raise ValueError(
+                    f"split_heads key '{base}' does not resolve to a head-separable site (no "
+                    f"registered geometry for '{module_path}' on the '{hook_type}' side, and no "
+                    f"explicit HeadSpec was given). This usually means the wrong side was named "
+                    f"-- e.g. an output projection is often separable on ':in', not ':out'."
+                )
             return None
 
         width = self._width_cache.get(key)
@@ -492,6 +493,13 @@ class HookedModel:
                 f"the registered/explicit geometry is wrong."
             )
         sites = spec.column_sites(base, heads=subset)
+        if not sites and explicit:
+            requested = sorted(subset) if subset is not None else "all"
+            raise ValueError(
+                f"split_heads override for '{base}' requested head indices {requested}, but "
+                f"the site has {spec.n_heads} heads (valid indices: 0..{spec.n_heads - 1}); no "
+                "head sites were produced."
+            )
         # _sample_tree reads every head from the parent tensor and writes all
         # patches into a single clone, so overlapping slices would silently
         # clobber an earlier patch with a later one.

@@ -36,7 +36,7 @@ def test_batched_world_counterfactual_on_head_site(model: TwoLayerModel, x: torc
     pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
     rep_1, rep_2 = torch.ones(2, 2), -torch.ones(2, 2)
     with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]))}):
+        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]), event_dim=2)}):
             out = pm(x)
         factual = gather(out, IndexSet(batched_interventions={0}), event_dim=2).squeeze()
         world_1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
@@ -335,13 +335,13 @@ def test_batched_world_counterfactual(model: TwoLayerModel, x: torch.Tensor, hoo
     rep_1 = torch.zeros_like(model.layer_a(x))
     rep_2 = torch.ones_like(model.layer_a(x))
 
-    actions = {
-        site: BatchedAction(torch.stack([rep_1, rep_2])),
-    }
-
     # event_dim is the number of data dimensions in the activation tensor;
     # gather must happen inside the context while world dimensions are live.
     event_dim = x.ndim
+    actions = {
+        site: BatchedAction(torch.stack([rep_1, rep_2]), event_dim=event_dim),
+    }
+
     with BatchedWorldCounterfactual():
         with do(actions=actions):
             out = pm(x)
@@ -361,12 +361,12 @@ def test_batched_world_counterfactual_two_sites(model: TwoLayerModel, x: torch.T
     rep_a1, rep_a2 = torch.zeros_like(layer_a_out), torch.ones_like(layer_a_out)
     rep_b1, rep_b2 = torch.ones_like(layer_b_out), torch.zeros_like(layer_b_out)
 
+    event_dim = x.ndim
     actions = {
-        "layer_a:out": BatchedAction(torch.stack([rep_a1, rep_a2])),
-        "layer_b:out": BatchedAction(torch.stack([rep_b1, rep_b2])),
+        "layer_a:out": BatchedAction(torch.stack([rep_a1, rep_a2]), event_dim=event_dim),
+        "layer_b:out": BatchedAction(torch.stack([rep_b1, rep_b2]), event_dim=event_dim),
     }
 
-    event_dim = x.ndim
     with BatchedWorldCounterfactual():
         with do(actions=actions):
             out = pm(x)
@@ -391,18 +391,20 @@ def test_batched_world_counterfactual_heterogeneous_mask(model: TwoLayerModel, x
     rep_a1 = torch.zeros_like(layer_a_out)
     rep_b2 = torch.ones_like(layer_b_out)
 
+    event_dim = x.ndim
     actions = {
         "layer_a:out": BatchedAction(
             act=torch.stack([rep_a1, torch.zeros_like(layer_a_out)]),
             mask=torch.tensor([True, False]),
+            event_dim=event_dim,
         ),
         "layer_b:out": BatchedAction(
             act=torch.stack([torch.zeros_like(layer_b_out), rep_b2]),
             mask=torch.tensor([False, True]),
+            event_dim=event_dim,
         ),
     }
 
-    event_dim = x.ndim
     with BatchedWorldCounterfactual():
         with do(actions=actions):
             out = pm(x)
@@ -438,7 +440,7 @@ def test_probe_failure_is_visible_under_counterfactual(x: torch.Tensor) -> None:
     model = FakeUnsafeModel()
     pm = as_pyro_model(model, output_sites=["layer_a", "layer_b"])
     a_out = model.layer_a(x)
-    actions = {"layer_a:out": BatchedAction(torch.stack([torch.zeros_like(a_out)]))}
+    actions = {"layer_a:out": BatchedAction(torch.stack([torch.zeros_like(a_out)]), event_dim=a_out.ndim)}
     with pytest.warns(RuntimeWarning, match="counterfactual"):
         with BatchedWorldCounterfactual():
             with do(actions=actions):
@@ -503,8 +505,8 @@ def test_downstream_site_reuses_world_axis(
     pm = as_pyro_model(model, **hook_kwargs)
     a_out = model.layer_a(x)
     rep_1, rep_2 = torch.zeros_like(a_out), torch.ones_like(a_out)
-    actions = {intervene_site: BatchedAction(torch.stack([rep_1, rep_2]))}
     event_dim = x.ndim
+    actions = {intervene_site: BatchedAction(torch.stack([rep_1, rep_2]), event_dim=event_dim)}
 
     with BatchedWorldCounterfactual():
         with do(actions=actions):
@@ -574,6 +576,7 @@ def test_grad_flows_through_masked_batched_action(
         site: BatchedAction(
             act=torch.stack([z * 3.0, torch.zeros_like(a_out)]),
             mask=torch.tensor([True, False]),
+            event_dim=a_out.ndim,
         ),
     }
 

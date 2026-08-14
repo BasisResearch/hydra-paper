@@ -1,0 +1,7 @@
+#!/bin/bash
+# Runs the same checks as the Lint CI job before a push, so a lint failure
+# is caught locally instead of after opening/updating a PR.
+set -euo pipefail
+
+echo "pre-push: running make lint..."
+make lint

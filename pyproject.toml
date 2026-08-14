@@ -8,24 +8,29 @@ version = "0.0.0"
 description = "Causal analysis of transformer activations"
 requires-python = ">=3.11"
 dependencies = [
-    "chirho @ git+https://github.com/BasisResearch/chirho.git",
+    "chirho @ git+https://github.com/BasisResearch/chirho.git@master",
     "pyro-ppl>=1.9",
     "torch>=2.0",
     "transformers>=4.40",
     "einops>=0.6",
     "networkx>=3.0",
+    "loguru>=0.7",
 ]
 
 [dependency-groups]
 dev = [
     "ipykernel>=6.29",
+    "matplotlib>=3.8",
     "mypy>=1.0",
+    "nbconvert>=7.16",
     "nbval>=0.11",
     "nnsight>=0.7",
+    "psutil>=5.9",
     "pytest>=8.0",
     "pytest-cov",
     "pytest-xdist",
     "ruff>=0.9",
+    "scipy>=1.11",
 ]
 
 [tool.mypy]

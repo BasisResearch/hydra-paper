@@ -1,0 +1,74 @@
+"""Fixtures shared across the whole test tree.
+
+The real pretrained GPT-2 checkpoint is expensive to load (and, once patched,
+to deepcopy) -- ``stock_gpt2``/``gpt2_tokenizer``/``rank_agnostic_gpt2`` are
+session-scoped so it happens once per worker process rather than once per
+test module. That "once" is only real if every consuming module also pins
+itself to the same xdist group, since ``--dist=loadgroup`` (see
+pyproject.toml) otherwise lets an unmarked module's tests scatter across
+workers, each rebuilding these fixtures from scratch::
+
+    pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
+
+``stock_gpt2`` is shared read-only; any test that mutates a model in place
+(e.g. ``make_rank_agnostic``, or :class:`~hydra.pci.PCI`'s internal patch)
+must ``copy.deepcopy`` it first, the way ``rank_agnostic_gpt2`` below does.
+"""
+
+import copy
+
+import pytest
+import torch
+from transformers import GPT2LMHeadModel, GPT2TokenizerFast  # type: ignore[attr-defined]
+
+from hydra.models.gpt2 import make_rank_agnostic
+from tests.wrapper.models import TwoLayerModel
+
+DEVICES = (
+    ["cpu"] + (["cuda"] if torch.cuda.is_available() else []) + (["mps"] if torch.backends.mps.is_available() else [])
+)
+
+# CI runs on a machine with no card, so a GPU test skips there rather than
+# failing. Anything behind this marker must also be covered on CPU somewhere:
+# it guards a device, never a behaviour.
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device on this machine")
+requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device on this machine")
+
+
+@pytest.fixture(params=DEVICES)
+def device(request: pytest.FixtureRequest) -> str:
+    """Every device this machine has: one param on CI, more on a box with a card."""
+    return request.param
+
+
+@pytest.fixture(scope="session")
+def gpt2_tokenizer() -> GPT2TokenizerFast:
+    tok = GPT2TokenizerFast.from_pretrained("gpt2")
+    tok.pad_token = tok.eos_token
+    return tok
+
+
+@pytest.fixture(scope="session")
+def stock_gpt2() -> GPT2LMHeadModel:
+    model = GPT2LMHeadModel.from_pretrained("gpt2")
+    model.eval()
+    return model
+
+
+@pytest.fixture(scope="session")
+def rank_agnostic_gpt2(stock_gpt2: GPT2LMHeadModel) -> GPT2LMHeadModel:
+    model = copy.deepcopy(stock_gpt2)
+    make_rank_agnostic(model)
+    return model
+
+
+@pytest.fixture
+def model() -> TwoLayerModel:
+    torch.manual_seed(0)
+    return TwoLayerModel()
+
+
+@pytest.fixture
+def x() -> torch.Tensor:
+    torch.manual_seed(1)
+    return torch.randn(2, 4)

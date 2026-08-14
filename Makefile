@@ -16,6 +16,9 @@ test_notebooks: FORCE
 coverage: FORCE
 	xdg-open tests/coverage/index.html
 
+install-hooks:
+	git config core.hooksPath .githooks
+
 FORCE:
 
-.PHONY: lint format test test_notebooks coverage
+.PHONY: lint format test test_notebooks coverage install-hooks

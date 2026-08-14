@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Callable
+from typing import Literal
 
 __all__ = [
     "HeadSpec",
@@ -27,7 +28,16 @@ __all__ = [
     "ArchSpec",
     "register_arch",
     "resolve_head_spec",
+    "resolve_head_override",
     "ARCH_REGISTRY",
+    "register_base_site",
+    "resolve_base_site",
+    "BASE_SITE_REGISTRY",
+    "register_rank_agnostic",
+    "resolve_rank_agnostic",
+    "RANK_AGNOSTIC_REGISTRY",
+    "SiteName",
+    "parse_site_name",
 ]
 
 
@@ -138,6 +148,88 @@ def register_arch(class_name: str, spec: ArchSpec) -> None:
     ARCH_REGISTRY[class_name] = spec
 
 
+BASE_SITE_REGISTRY: dict[str, str] = {}
+
+
+def register_base_site(class_name: str, site: str) -> None:
+    """Register ``site`` as ``class_name``'s whole-context entry point.
+
+    A model's "base site" is the one pyro site name where swapping the
+    traced activation is equivalent to swapping its entire input context
+    (e.g. the factual prompt for a counterfactual alternative) -- by
+    convention, the ``:in`` hook of the first block in the model's stack of
+    repeated blocks, since that is the single point every upstream
+    embedding/positional contribution has already merged into before any
+    block-level computation happens.
+
+    Unlike :func:`register_arch`, which is keyed by the *attention
+    submodule's* class name (a per-attention-block fact), this is keyed by
+    the *top-level model's* class name, since the base site is a
+    whole-model fact.
+
+    :param class_name: The top-level model's ``type(model).__name__``.
+    :param site: The pyro site name, e.g. ``"transformer.h.0:in"``.
+    """
+    BASE_SITE_REGISTRY[class_name] = site
+
+
+def resolve_base_site(model: object) -> str:
+    """Look up ``model``'s registered base site.
+
+    :param model: A model instance, keyed by ``type(model).__name__``.
+    :returns: The registered site name.
+    :raises ValueError: If ``type(model).__name__`` has no registered base
+        site -- pass one explicitly rather than guessing.
+    """
+    class_name = type(model).__name__
+    try:
+        return BASE_SITE_REGISTRY[class_name]
+    except KeyError:
+        raise ValueError(
+            f"no base site registered for {class_name!r}. Register one with "
+            "register_base_site(), or pass base_site explicitly."
+        ) from None
+
+
+RANK_AGNOSTIC_REGISTRY: dict[str, Callable[..., object]] = {}
+
+
+def register_rank_agnostic(class_name: str, patch_fn: Callable[..., object]) -> None:
+    """Register ``patch_fn`` as ``class_name``'s rank-agnostic patch.
+
+    A model's "rank-agnostic patch" makes it tolerate the leading world
+    dimension chirho's counterfactual handlers prepend to a site's value
+    (e.g. :func:`~hydra.models.gpt2.make_rank_agnostic` for GPT-2) --
+    in-place, weight-preserving, a no-op on ordinary rank-3 input.
+
+    Keyed by the *top-level model's* class name, like
+    :func:`register_base_site` -- the patch is a whole-model fact, not a
+    per-submodule one.
+
+    :param class_name: The top-level model's ``type(model).__name__``.
+    :param patch_fn: Callable that patches a model instance in place and
+        returns it.
+    """
+    RANK_AGNOSTIC_REGISTRY[class_name] = patch_fn
+
+
+def resolve_rank_agnostic(model: object) -> Callable[..., object]:
+    """Look up ``model``'s registered rank-agnostic patch function.
+
+    :param model: A model instance, keyed by ``type(model).__name__``.
+    :returns: The registered patch function.
+    :raises ValueError: If ``type(model).__name__`` has no registered patch --
+        pass one explicitly rather than guessing.
+    """
+    class_name = type(model).__name__
+    try:
+        return RANK_AGNOSTIC_REGISTRY[class_name]
+    except KeyError:
+        raise ValueError(
+            f"no rank-agnostic patch registered for {class_name!r}. Register one with register_rank_agnostic()."
+        ) from None
+
+
 def resolve_head_spec(attn_module: object, proj_name: str, hook_type: str) -> HeadSpec | None:
     """Resolve head geometry for one projection site, or ``None`` if not separable.
 
@@ -158,8 +250,45 @@ def resolve_head_spec(attn_module: object, proj_name: str, hook_type: str) -> He
     role = arch.projections.get(proj_name)
     if role is None or role.side != hook_type:
         return None
-    n = arch.n_heads(attn_module) if role.heads == "q" else arch.n_kv_heads(attn_module)
-    return HeadSpec(n_heads=int(n), head_dim=int(arch.head_dim(attn_module)), layout=role.layout)
+    n_heads = arch.n_heads(attn_module) if role.heads == "q" else arch.n_kv_heads(attn_module)
+    head_dim = arch.head_dim(attn_module)
+    if n_heads is None or head_dim is None:
+        return None
+    return HeadSpec(n_heads=int(n_heads), head_dim=int(head_dim), layout=role.layout)
+
+
+def resolve_head_override(
+    override: object, resolve_default: Callable[[], HeadSpec | None]
+) -> tuple[HeadSpec | None, set[int] | None]:
+    """Resolve one ``split_heads`` entry against a site's registry-resolved default.
+
+    Shared by :func:`~hydra.graph.expand_heads` and
+    :class:`~hydra.utils.wrapper.HookedModel`, which apply the exact same
+    override shape but derive their default geometry differently (a
+    precomputed value on a graph node, vs. a live registry lookup per forward
+    call) -- hence a callable rather than a plain value, so a caller whose
+    default is expensive to compute doesn't pay for it when ``override``
+    already supplies its own geometry.
+
+    :param override: A non-``None``, non-absent ``split_heads`` value: a
+        :class:`HeadSpec`, a ``(HeadSpec, indices)`` pair, a list/set of head
+        indices, or the caller's "no override" sentinel (treated the same as
+        a bare registry lookup with no index subset).
+    :param resolve_default: Zero-argument callable returning the
+        registry-resolved geometry for this site, or ``None`` if it isn't
+        head-separable; called only when ``override`` doesn't supply its own
+        geometry.
+    :returns: ``(spec, subset)`` -- ``spec`` is ``None`` if the site isn't
+        head-separable under either the override or the registry; ``subset``
+        is ``None`` to mean "all heads".
+    """
+    if isinstance(override, HeadSpec):
+        return override, None
+    if isinstance(override, tuple) and len(override) == 2 and isinstance(override[0], HeadSpec):
+        spec, indices = override
+        return spec, set(indices)
+    subset = set(override) if isinstance(override, (list, set)) else None
+    return resolve_default(), subset
 
 
 def _cfg(module: object, *names: str, default: object = None) -> object:
@@ -204,3 +333,70 @@ register_arch(
         },
     ),
 )
+
+# The first block's :in hook is every upstream embedding/positional
+# contribution's confluence point -- swapping there is equivalent to
+# swapping the model's entire input context. See register_base_site's
+# docstring; hydra.models.toy registers ToyGPT's the same way.
+register_base_site("GPT2LMHeadModel", "transformer.h.0:in")
+register_base_site("LlamaModel", "layers.0:in")
+
+
+@dataclasses.dataclass(frozen=True)
+class SiteName:
+    """Parsed components of a pyro site name produced by :func:`~hydra.graph.expand_heads` /
+    :func:`~hydra.graph.expand_positions`: ``<module_path>:<in|out>[:head<N>[:<q|k|v>]][:pos<label>]``.
+
+    :param module_path: The module's dotted path.
+    :param hook: ``"in"`` or ``"out"`` — which hook side the site is on.
+    :param head: The head index if this is a head-separable site, else ``None``.
+    :param qkv: Which of ``"q"``, ``"k"``, ``"v"`` this site is, only set for a
+        qkv-layout head site, else ``None``.
+    :param position_label: The ``:pos<label>`` refinement if this site has been
+        position-expanded, else ``None``.
+    """
+
+    module_path: str
+    hook: Literal["in", "out"]
+    head: int | None = None
+    qkv: Literal["q", "k", "v"] | None = None
+    position_label: str | None = None
+
+
+def parse_site_name(site: str) -> SiteName | None:
+    """Parse a pyro site name into its structural components.
+
+    Lenient by design: a bare module path (no ``:in``/``:out`` suffix) or any
+    other non-matching string returns ``None`` rather than raising, since
+    callers that scan every node in a graph -- plain ones included -- need
+    this to be safe to call on anything.
+
+    :param site: A site name, e.g. produced by :func:`~hydra.graph.expand_heads`
+        or :func:`~hydra.graph.expand_positions`, or a bare ``"<module>:<in|out>"``.
+    :returns: The parsed :class:`SiteName`, or ``None`` if ``site`` doesn't
+        match the grammar.
+    """
+    parts = site.split(":")
+    if len(parts) < 2 or parts[1] not in ("in", "out"):
+        return None
+    module_path, hook = parts[0], parts[1]
+    rest = parts[2:]
+
+    head: int | None = None
+    qkv: Literal["q", "k", "v"] | None = None
+    if rest and rest[0].startswith("head") and rest[0][4:].isdigit():
+        head = int(rest[0][4:])
+        rest = rest[1:]
+        if rest and rest[0] in ("q", "k", "v"):
+            qkv = rest[0]  # type: ignore[assignment]
+            rest = rest[1:]
+
+    position_label: str | None = None
+    if rest and rest[0].startswith("pos"):
+        position_label = rest[0][3:]
+        rest = rest[1:]
+
+    if rest:
+        return None  # trailing junk that doesn't match the grammar
+
+    return SiteName(module_path=module_path, hook=hook, head=head, qkv=qkv, position_label=position_label)  # type: ignore[arg-type]

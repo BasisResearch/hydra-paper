@@ -31,11 +31,30 @@ The four axis fixes vs. ``transformers`` ``modeling_gpt2.py``:
   whole batch; a batch with mismatched padding raises ``ValueError`` rather
   than silently applying one prompt's mask to the rest (see
   :func:`_world_safe_create_causal_mask`).
-* **#5** (model level) ``GPT2Model.forward``'s final ``view`` still collapses the
-  world plate into the batch dim; *not* fixed here.  Read counterfactual results
-  from traced site activations (which keep an intact plate) rather than the
-  returned ``last_hidden_state``, or patch that reshape separately if you need
-  world dims on the returned tensor.
+* **#5** (model level) ``output_shape = (-1,) + input_shape[1:] + (hidden.size(-1),)``
+  then ``hidden_states.view(output_shape)``: the ``-1`` infers batch size from
+  the total element count, so under a world dim it silently folds the world
+  count into "batch" instead of leaving batch at 1 — the *returned*
+  ``last_hidden_state`` comes back wrong-shaped instead of raising.
+  :func:`make_rank_agnostic` installs a world-safe ``GPT2Model.forward`` (see
+  :func:`_install_world_safe_forward`) that captures ``self.ln_f``'s own output
+  (read before this view) and substitutes it back in as ``last_hidden_state``
+  when it carries a world dim.  No-op on ordinary rank-3 input.
+* **#6** (model level) ``GPT2LMHeadModel.forward`` slices ``hidden_states[:,
+  slice_indices, :]`` before ``self.lm_head`` — an absolute-position index that,
+  under a world dim, targets world/plate axes instead of batch/seq. Even though
+  ``slice_indices`` is normally a semantic no-op (``logits_to_keep=0`` ->
+  ``slice(0, None)``), this indexing drops ChiRho's index tracking on the
+  tensor before ``lm_head`` ever sees it, breaking any downstream ``gather`` on
+  the traced ``lm_head:out`` site (unlike, e.g., ``ln_f:out``, read one step
+  earlier, which is unaffected — and only unaffected once #5 above is also
+  fixed). :func:`make_rank_agnostic` installs a world-safe
+  ``GPT2LMHeadModel.forward`` (see :func:`_install_world_safe_lm_head_forward`)
+  that slices ``hidden_states[..., slice_indices, :]`` instead —
+  ellipsis-relative, like ``_sample_tree``'s own slicing — a no-op on ordinary
+  rank-3 input.  With both #5 and #6 fixed, ``gather``/``indices_of`` work
+  correctly even reading straight off the returned ``.logits``, no trace
+  required.
 
 Usage::
 
@@ -56,9 +75,9 @@ import torch.nn as nn
 import transformers.models.gpt2.modeling_gpt2 as _gpt2
 from transformers.cache_utils import Cache, EncoderDecoderCache
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
-from transformers.models.gpt2.modeling_gpt2 import GPT2Attention, GPT2Model
+from transformers.models.gpt2.modeling_gpt2 import GPT2Attention, GPT2LMHeadModel, GPT2Model
 
-from hydra.utils.heads import ARCH_REGISTRY, register_arch
+from hydra.utils.heads import ARCH_REGISTRY, register_arch, register_rank_agnostic
 
 __all__ = ["RankAgnosticGPT2Attention", "eager_attention_forward", "make_rank_agnostic"]
 
@@ -270,7 +289,7 @@ def _world_safe_create_causal_mask(orig: Callable) -> Callable:
 def _install_world_safe_forward(gpt2: GPT2Model) -> None:
     """Make a ``GPT2Model`` instance's ``forward`` tolerate leading world dims.
 
-    Two model-level computations assume a rank-3 ``[B, S, H]`` layout and break
+    Three model-level computations assume a rank-3 ``[B, S, H]`` layout and break
     once an intervention upstream of the blocks (e.g. on the token embeddings)
     injects a world dim:
 
@@ -279,12 +298,47 @@ def _install_world_safe_forward(gpt2: GPT2Model) -> None:
       would get position 0's embedding.  We derive the length from ``input_ids``
       (or ``inputs_embeds``'s ``-2`` axis), both world-free.
     * ``create_causal_mask`` (see :func:`_world_safe_create_causal_mask`).
+    * ``output_shape = (-1,) + input_shape[1:] + (hidden_states.size(-1),)``
+      followed by ``hidden_states.view(output_shape)``: the ``-1`` infers the
+      batch size from the *total* element count, so under a world dim it
+      silently folds the world count into "batch" instead of leaving batch at
+      1 — the returned ``last_hidden_state`` comes back with the wrong shape
+      instead of raising.  We capture ``self.ln_f``'s own output (read before
+      this view) and, when it carries a world dim, substitute it back in as
+      ``last_hidden_state`` after the original ``forward`` returns — the
+      corrupted intermediate ``.view()`` still happens internally, but nothing
+      downstream in *this* call depends on it, so overwriting the returned
+      attribute is sufficient (contrast :func:`_install_world_safe_lm_head_forward`,
+      where the corrupted tensor is consumed by a further computation later in
+      the same call, and so has to be fixed before that computation runs, not
+      after).
+
+    The ``ln_f`` capture hook must stay registered once, here, for the
+    model's lifetime -- not registered/removed fresh on every call.
+    Registering a new hook on this submodule while a forward runs inside a
+    ``do()``-nested, ``BatchedWorldCounterfactual``-wrapped call (as
+    :meth:`~hydra.samplers.llm.LLMSampler.sample` makes) silently zeroes
+    candidate-mask gradients -- reproducible, though the root cause is not
+    fully isolated beyond that trigger. Notably, the sibling function
+    :func:`_install_world_safe_lm_head_forward` registers *and* removes two
+    hooks per call inside this exact same kind of context and is unaffected
+    -- the two functions' hooks are observed to behave differently here, not
+    theorized to; this is not evidence one of them must be wrong. Not
+    leaving a full activation tensor pinned between calls instead comes from
+    ``captured.pop(...)`` clearing the one entry immediately after each
+    read, so nothing outlives the call that populated it.
 
     Idempotent: a model already wrapped is left alone.
     """
     if getattr(gpt2, "_hydra_world_safe", False):
         return
     orig_forward = gpt2.forward
+    captured: dict[str, object] = {}
+
+    def _capture_ln_f(_module: object, _inputs: object, out: object) -> None:
+        captured["ln_f_out"] = out
+
+    gpt2.ln_f.register_forward_hook(_capture_ln_f)
 
     def forward(*args: object, **kwargs: object) -> object:
         if kwargs.get("position_ids") is None:
@@ -302,12 +356,98 @@ def _install_world_safe_forward(gpt2: GPT2Model) -> None:
         prev_mask = _gpt2.create_causal_mask
         _gpt2.create_causal_mask = _world_safe_create_causal_mask(prev_mask)
         try:
-            return orig_forward(*args, **kwargs)
+            result = orig_forward(*args, **kwargs)
         finally:
             _gpt2.create_causal_mask = prev_mask
+        ln_f_out = captured.pop("ln_f_out", None)
+        if isinstance(ln_f_out, torch.Tensor) and ln_f_out.ndim > 3:
+            result.last_hidden_state = ln_f_out
+        return result
 
     gpt2.forward = forward
     gpt2._hydra_world_safe = True  # type: ignore[assignment]
+
+
+def _install_world_safe_lm_head_forward(lm_head_model: GPT2LMHeadModel) -> None:
+    """Make a ``GPT2LMHeadModel`` instance's ``forward`` tolerate leading world dims
+    reaching its ``lm_head`` computation.
+
+    Stock ``forward`` slices ``hidden_states[:, slice_indices, :]`` before
+    ``self.lm_head`` — an absolute-position index that, under a ChiRho world dim,
+    targets world/plate axes instead of batch/seq.  Even though ``slice_indices``
+    is normally a semantic no-op (``logits_to_keep=0`` -> ``slice(0, None)``),
+    this indexing drops ChiRho's index tracking on the tensor before ``lm_head``
+    ever sees it, breaking any downstream ``gather`` on the traced ``lm_head:out``
+    site.
+
+    Patching ``forward``'s *return value* isn't enough: ``HookedModel`` traces
+    ``lm_head:out`` via its own forward hook on ``self.lm_head``, which fires
+    *inside* the original ``forward`` — on the already-broken sliced tensor,
+    before any post-hoc fix to the return value could run.  So instead of
+    reimplementing ``forward`` (risking drift from ``transformers`` internals
+    like loss computation and cache handling), this fixes the *input*
+    ``self.lm_head`` actually computes on: for the duration of one ``forward``
+    call, a hook on ``lm_head_model.transformer`` captures its
+    ``last_hidden_state`` — already world-safe thanks to
+    :func:`_install_world_safe_forward`'s own fix for design issue #5, so no
+    separate ``ln_f`` hook is needed here — and a forward-pre-hook on
+    ``lm_head_model.lm_head`` replaces its incoming (already sliced,
+    tracking-dropped) argument with a fresh ``hidden_states[..., slice_indices,
+    :]`` slice (ellipsis-relative, like ``_sample_tree``'s own slicing) — only
+    when the captured hidden states carry a world dim (``ndim > 3``).  Both
+    hooks are registered fresh and removed again in a ``finally`` (the same
+    scoping ``_install_world_safe_forward`` uses for its ``create_causal_mask``
+    swap), rather than left permanently installed with shared mutable state —
+    ``lm_head_model`` is typically a session-scoped test fixture, and a
+    persistent hook pair communicating through one dict would leak state
+    across unrelated calls.  ``lm_head`` then computes on the corrected input,
+    so both the traced ``lm_head:out`` site and the returned ``logits`` come
+    out right, with no separate patch-up needed.  A no-op on ordinary rank-3
+    input.
+
+    Requires :func:`_install_world_safe_forward` to already be installed on
+    ``lm_head_model.transformer`` (``make_rank_agnostic`` always does both).
+
+    Idempotent: a model already wrapped is left alone.
+    """
+    if getattr(lm_head_model, "_hydra_world_safe_lm_head", False):
+        return
+    orig_forward = lm_head_model.forward
+
+    def forward(*args: object, **kwargs: object) -> object:
+        logits_to_keep = kwargs.get("logits_to_keep", 0)
+        captured: dict[str, object] = {}
+
+        def _capture_hidden(_module: object, _inputs: object, out: object) -> None:
+            captured["hidden_states"] = getattr(out, "last_hidden_state", None)
+
+        def _fix_lm_head_input(_module: object, call_args: tuple, call_kwargs: dict) -> tuple[tuple, dict] | None:
+            hidden_states = captured.get("hidden_states")
+            if not (isinstance(hidden_states, torch.Tensor) and hidden_states.ndim > 3):
+                return None
+            slice_indices: slice | torch.Tensor
+            if isinstance(logits_to_keep, int):
+                slice_indices = slice(-logits_to_keep, None)
+            else:
+                assert isinstance(logits_to_keep, torch.Tensor)
+                slice_indices = logits_to_keep
+            fixed = hidden_states[..., slice_indices, :]
+            if call_args:
+                return (fixed, *call_args[1:]), call_kwargs
+            call_kwargs = dict(call_kwargs)
+            call_kwargs["input"] = fixed
+            return call_args, call_kwargs
+
+        h1 = lm_head_model.transformer.register_forward_hook(_capture_hidden)
+        h2 = lm_head_model.lm_head.register_forward_pre_hook(_fix_lm_head_input, with_kwargs=True)
+        try:
+            return orig_forward(*args, **kwargs)
+        finally:
+            h1.remove()
+            h2.remove()
+
+    lm_head_model.forward = forward
+    lm_head_model._hydra_world_safe_lm_head = True  # type: ignore[assignment]
 
 
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
@@ -327,16 +467,15 @@ def make_rank_agnostic(model: nn.Module) -> nn.Module:
     mask the kernel expects, and the result matches stock GPT-2 to kernel noise.
 
     Every ``GPT2Model`` inside ``model`` also gets a world-safe ``forward`` (see
-    :func:`_install_world_safe_forward`) so that ``position_ids`` and the causal
-    mask stay correct when an intervention *upstream of the blocks* (e.g. on the
-    token embeddings) injects a world dim.  Both patches are no-ops on ordinary
-    rank-3 input, so normal forwards, padding masks, and generation are unchanged.
-
-    .. note::
-        ``GPT2Model.forward`` still flattens leading dims in its final ``view``
-        (design issue #4), so read counterfactual results from traced site
-        activations rather than the returned ``last_hidden_state`` — or patch that
-        reshape separately if you need world dims on the returned tensor.
+    :func:`_install_world_safe_forward`) so that ``position_ids``, the causal
+    mask, and the returned ``last_hidden_state`` (design issue #5) all stay
+    correct when an intervention *upstream of the blocks* (e.g. on the token
+    embeddings) injects a world dim.  Every ``GPT2LMHeadModel`` also gets a
+    world-safe ``forward`` (see :func:`_install_world_safe_lm_head_forward`,
+    design issue #6) so that both the traced ``lm_head:out`` site and the
+    returned ``.logits`` work under a world dim.  All patches are no-ops on
+    ordinary rank-3 input, so normal forwards, padding masks, and generation
+    are unchanged.
 
     .. note::
         Under a world dimension, the causal-mask patch assumes every prompt in
@@ -359,6 +498,8 @@ def make_rank_agnostic(model: nn.Module) -> nn.Module:
     for module in model.modules():
         if isinstance(module, GPT2Model):
             _install_world_safe_forward(module)
+        if isinstance(module, GPT2LMHeadModel):
+            _install_world_safe_lm_head_forward(module)
         for name, child in list(module.named_children()):
             if isinstance(child, GPT2Attention) and not isinstance(child, RankAgnosticGPT2Attention):
                 new = RankAgnosticGPT2Attention(
@@ -371,3 +512,6 @@ def make_rank_agnostic(model: nn.Module) -> nn.Module:
                 new.train(child.training)
                 setattr(module, name, new)
     return model
+
+
+register_rank_agnostic("GPT2LMHeadModel", make_rank_agnostic)

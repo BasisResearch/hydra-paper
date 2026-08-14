@@ -270,7 +270,7 @@ def test_bwc_position_sweep(gpt: ToyGPT, xg: torch.Tensor) -> None:
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
     sweep = torch.stack([torch.full((2, 1, 8), v) for v in (-1.0, 0.0, 1.0)])  # (3, 2, 1, 8)
     with BatchedWorldCounterfactual():
-        with do(actions={f"{site}:head2:posEND": BatchedAction(act=sweep)}):
+        with do(actions={f"{site}:head2:posEND": BatchedAction(act=sweep, event_dim=3)}):
             out = pm(xg)
         worlds = [gather(out, IndexSet(batched_interventions={w}), event_dim=3).squeeze() for w in range(4)]
     torch.testing.assert_close(worlds[0], gpt(xg))  # world 0 factual
@@ -284,8 +284,8 @@ def test_bwc_position_under_head_split_world(model, x_3d) -> None:
     with BatchedWorldCounterfactual():
         with do(
             actions={
-                f"{site}:head0": BatchedAction(torch.zeros(2, 2, 3, 2)),  # 2 scenarios, whole head 0
-                f"{site}:head1:posT0": BatchedAction(torch.ones(2, 2, 1, 2)),  # 2 scenarios, head1 token 0
+                f"{site}:head0": BatchedAction(torch.zeros(2, 2, 3, 2), event_dim=3),  # 2 scenarios, whole head 0
+                f"{site}:head1:posT0": BatchedAction(torch.ones(2, 2, 1, 2), event_dim=3),  # 2 scenarios, head1 token 0
             }
         ):
             out = pm(x_3d)
@@ -314,7 +314,7 @@ def test_batch_scenarios_positions(gpt: ToyGPT, xg: torch.Tensor) -> None:
 def test_bwc_position_mask_false_passes_through(gpt: ToyGPT, xg: torch.Tensor) -> None:
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
-    act = BatchedAction(torch.zeros(1, 2, 1, 8), mask=torch.tensor([False]))  # one scenario, masked off
+    act = BatchedAction(torch.zeros(1, 2, 1, 8), mask=torch.tensor([False]), event_dim=3)  # one scenario, masked off
     with BatchedWorldCounterfactual():
         with do(actions={f"{site}:head2:posEND": act}):
             out = pm(xg)

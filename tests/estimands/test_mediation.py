@@ -1,0 +1,472 @@
+import inspect
+
+import pyro
+import pyro.poutine as poutine
+import pytest
+import torch
+from chirho.interventional.handlers import do
+
+from hydra.estimands import mediation
+from hydra.estimands.mediation import natural_indirect_effect, pure_indirect_effect
+from hydra.pci import PCI
+from hydra.utils.io import Query, SampleResult
+from tests.estimands.conftest import HEADS, build_toy_pci
+
+# Enough draws to keep the convergence checks off the flaky edge: a few
+# thousand over a 2-candidate, 6-pair pool leaves each candidate several
+# hundred observations.
+_MC_KWARGS = {"n_worlds": 2000, "world_batch_size": 50, "data_batch_size": 3}
+
+
+def _logit_diff(target_logits: torch.Tensor) -> torch.Tensor:
+    return target_logits[..., 0] - target_logits[..., 1]
+
+
+def _forced_target_logits(llm_sampler, actions: dict, encoding: dict) -> torch.Tensor:
+    """Ground truth for every check below: force ``actions`` with a plain
+    chirho do(), run ``encoding`` through the model, and read the target logits
+    off the trace. Independent of LLMSampler's base=/world-batching machinery,
+    which is what makes it worth comparing against."""
+    with torch.no_grad(), do(actions=actions):
+        with poutine.trace() as tr:
+            llm_sampler.pm(**encoding)
+    logits = tr.trace.nodes[llm_sampler.logits_site]["value"]
+    assert logits is not None, f"{llm_sampler.logits_site} carried no value in the trace"
+    return logits.squeeze(1).gather(1, llm_sampler.target_ids)
+
+
+def _select(result, candidate: str) -> torch.Tensor:
+    """This candidate's rows out of an EffectSample's full (n_worlds,
+    data_batch_size) values, the grouping every test here does by hand,
+    exactly as a real caller would. ``active`` is (n_worlds, n_candidates), so
+    a column of it selects the worlds that candidate was in."""
+    return result.values[result.active[:, result.candidate_names.index(candidate)]]
+
+
+def _nie(pci: PCI, metric, *, n_worlds: int, world_batch_size: int, data_batch_size: int, **sample_kwargs):
+    """Two-step helper mirroring the intended real usage: draw a factual
+    SampleResult via pci.sample(), then reduce it with natural_indirect_effect --
+    which never samples anything itself."""
+    result = pci.sample(
+        n_worlds=n_worlds,
+        world_batch_size=world_batch_size,
+        batch_size=data_batch_size,
+        base="factual",
+        **sample_kwargs,
+    )
+    return natural_indirect_effect(result, pci.llm_sampler.clean()["target_logits"], metric)
+
+
+def _pie(pci: PCI, metric, *, n_worlds: int, world_batch_size: int, data_batch_size: int, **sample_kwargs):
+    result = pci.sample(
+        n_worlds=n_worlds,
+        world_batch_size=world_batch_size,
+        batch_size=data_batch_size,
+        base="alternative",
+        **sample_kwargs,
+    )
+    return pure_indirect_effect(result, pci.llm_sampler.alternative()["target_logits"], metric)
+
+
+def test_mediation_module_has_no_dependency_on_pci() -> None:
+    """The SampleResult-in, EffectSample-out design means the estimands never
+    call pci.sample(), touch a model, or draw a random number. Checked at the
+    source level: a behavioral check cannot tell "does not need PCI" from
+    "happens not to use it this call"."""
+    source = inspect.getsource(mediation)
+    assert "hydra.pci" not in source
+    assert "PCI" not in source
+
+
+def test_works_on_a_hand_built_sample_result_with_no_pci_involved() -> None:
+    """Any SampleResult works, including one nothing in this codebase
+    produced. This one is built by hand: no PCI, no LLMSampler, no model."""
+    query = Query(
+        i_s=["a", "b"],
+        i_n=["c", "d"],
+        candidates=["site.a", "site.b"],
+        witnesses=[],
+        target_tokens=[["t0", "t1"], ["t0", "t1"]],
+    )
+    n_worlds = 4
+    result = SampleResult(
+        query=query,
+        candidate_indicators={
+            "site.a": torch.tensor([1.0, 0.0, 1.0, 0.0]),
+            "site.b": torch.tensor([0.0, 1.0, 0.0, 1.0]),
+        },
+        witness_indicators={},
+        logits=torch.zeros(n_worlds, 2, 5),
+        target_logits=torch.tensor(
+            [[[1.0, 0.0], [1.0, 0.0]], [[2.0, 0.0], [2.0, 0.0]], [[3.0, 0.0], [3.0, 0.0]], [[4.0, 0.0], [4.0, 0.0]]]
+        ),
+    )
+    baseline_target_logits = torch.zeros(2, 2)  # both pairs' unpatched (io, s) logits
+    result_effect = natural_indirect_effect(result, baseline_target_logits, _logit_diff)
+    assert result_effect.candidate_names == ["site.a", "site.b"]
+    assert result_effect.active.tolist() == [[True, False], [False, True], [True, False], [False, True]]
+    torch.testing.assert_close(
+        result_effect.values, torch.tensor([[-1.0, -1.0], [-2.0, -2.0], [-3.0, -3.0], [-4.0, -4.0]])
+    )
+
+
+def test_natural_indirect_effect_matches_hand_rolled_do(toy_pci):
+    """NIE for one candidate must match forcing that site to its own
+    alternative activation on the factual encoding. The do() names no witness
+    action, so agreement also proves no witness is silently active in the
+    sampled result, even though toy_pci carries a real pool (k_drop=2, default
+    witnesses=None). NIE is baseline minus patched, Pearl's TE=NDE+NIE
+    convention, so the sign is opposite the raw do() difference."""
+    assert toy_pci.witness_sampler is not None
+    candidate = toy_pci.candidates[0]
+    llm_sampler = toy_pci.llm_sampler
+    clean_vals, alternative_vals = llm_sampler.clean(), llm_sampler.alternative()
+
+    forced = _forced_target_logits(llm_sampler, {candidate: alternative_vals[candidate]}, llm_sampler._enc_s)
+    expected = _logit_diff(clean_vals["target_logits"]) - _logit_diff(forced)
+    result = _nie(toy_pci, _logit_diff, **_MC_KWARGS)
+    actual = _select(result, candidate)
+    torch.testing.assert_close(actual.mean(), expected.mean(), atol=0.01, rtol=0.1)
+
+
+def test_pure_indirect_effect_matches_hand_rolled_do(toy_pci):
+    """The mirror image of the NIE check above: force the site to its CLEAN
+    activation on the ALTERNATIVE encoding. PIE is patched minus baseline
+    (Robins & Greenland's pure indirect effect), so it matches the raw do()
+    difference directly."""
+    candidate = toy_pci.candidates[0]
+    llm_sampler = toy_pci.llm_sampler
+    clean_vals, alternative_vals = llm_sampler.clean(), llm_sampler.alternative()
+
+    forced = _forced_target_logits(llm_sampler, {candidate: clean_vals[candidate]}, llm_sampler._enc_n)
+    expected = _logit_diff(forced) - _logit_diff(alternative_vals["target_logits"])
+    result = _pie(toy_pci, _logit_diff, **_MC_KWARGS)
+    actual = _select(result, candidate)
+    torch.testing.assert_close(actual.mean(), expected.mean(), atol=0.01, rtol=0.1)
+
+
+def test_result_is_one_full_row_per_world_no_gaps(toy_pci):
+    """EffectSample groups and filters nothing internally. One complete
+    (n_worlds, data_batch_size) grid, every requested world present, candidate
+    identity carried as a label."""
+    n_worlds, data_batch_size = 200, 3
+    result = _nie(toy_pci, _logit_diff, n_worlds=n_worlds, world_batch_size=50, data_batch_size=data_batch_size)
+    assert result.active.shape[0] == n_worlds
+    assert result.values.shape == (n_worlds, data_batch_size)
+    assert result.pair_indices.shape == (n_worlds, data_batch_size)
+    assert set(result.candidate_names) <= set(toy_pci.candidates)
+
+
+def test_pair_indices_are_broadcast_to_one_row_per_world_even_when_shared(toy_pci):
+    """An unchunked sample (no world_batch_size) draws one shared pair
+    subsample for the whole call, so the SampleResult's pair_indices is 1D.
+    EffectSample still owes its caller (n_worlds, batch_size), so the shared
+    row broadcasts out."""
+    n_worlds, data_batch_size = 10, 3
+    result_sr = toy_pci.sample(n_worlds=n_worlds, batch_size=data_batch_size, base="factual")
+    assert result_sr.pair_indices is not None
+    assert not isinstance(result_sr.pair_indices, torch.Tensor) or result_sr.pair_indices.ndim == 1
+
+    effect = natural_indirect_effect(result_sr, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
+    assert effect.pair_indices.shape == (n_worlds, data_batch_size)
+    # One shared subsample, so every row of the broadcast pair_indices matches.
+    assert (effect.pair_indices == effect.pair_indices[0]).all()
+
+
+def test_base_both_measures_nie_and_pie_on_the_same_worlds(toy_pci):
+    """base="both" draws candidates, witnesses and pairs once and scores both
+    directions in one forward pass. That is what makes NIE and PIE comparable
+    by construction."""
+    factual, alternative = toy_pci.sample(n_worlds=100, world_batch_size=20, batch_size=3, base="both")
+    nie_result = natural_indirect_effect(factual, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
+    pie_result = pure_indirect_effect(alternative, toy_pci.llm_sampler.alternative()["target_logits"], _logit_diff)
+    assert nie_result.candidate_names == pie_result.candidate_names
+    assert torch.equal(nie_result.active, pie_result.active)
+    torch.testing.assert_close(nie_result.pair_indices, pie_result.pair_indices)
+
+
+def test_seeded_pci_gives_reproducible_results(toy_pci):
+    """seed=0 makes the whole sample()+nie() pipeline reproducible: two calls
+    draw identical worlds and pairs in the same order, via pci.sample()'s
+    per-call reseeding (reseed=True by default)."""
+    assert toy_pci.seed == 0
+    first = _nie(toy_pci, _logit_diff, n_worlds=100, world_batch_size=20, data_batch_size=3)
+    assert toy_pci.seed == 0
+    second = _nie(toy_pci, _logit_diff, n_worlds=100, world_batch_size=20, data_batch_size=3)
+    assert first.candidate_names == second.candidate_names
+    assert torch.equal(first.active, second.active)
+    torch.testing.assert_close(first.pair_indices, second.pair_indices)
+    torch.testing.assert_close(first.values, second.values)
+
+
+def _single_target(target_logits: torch.Tensor) -> torch.Tensor:
+    return target_logits[..., 0]
+
+
+def test_metric_receives_target_logits_generically(toy_pci):
+    """metric is a caller-supplied reduction, so a single-target one works the
+    same as a logit-diff."""
+    result = _nie(toy_pci, _single_target, **_MC_KWARGS)
+    assert result.values.numel() > 0
+
+
+def test_results_carry_no_gradient_when_sampled_under_no_grad(toy_pci):
+    """NIE and PIE add nothing beyond a subtraction, so drawing the
+    SampleResult under torch.no_grad() is enough to keep the returned tensors
+    detached. The caller owns that choice, since pci.sample() stays
+    differentiable for training."""
+    with torch.no_grad():
+        factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    nie_result = natural_indirect_effect(factual, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
+    pie_result = pure_indirect_effect(alternative, toy_pci.llm_sampler.alternative()["target_logits"], _logit_diff)
+    for result in (nie_result, pie_result):
+        assert result.values.grad_fn is None
+        assert not result.values.requires_grad
+
+
+def test_results_carry_gradient_when_sampled_with_enable_grad(toy_pci):
+    """The flip side of the check above. Under enable_grad a loss on an NIE
+    value reaches the learnable candidate sampler's logits. The estimands are
+    tensor arithmetic and pass the gradient straight through."""
+    result = toy_pci.sample(n_worlds=10, batch_size=3, base="factual", enable_grad=True)
+    nie_result = natural_indirect_effect(result, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
+    assert nie_result.values.requires_grad
+    nie_result.values.sum().backward()
+    assert toy_pci.cand_sampler.logits.grad is not None
+    assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
+    toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
+
+
+def test_active_is_a_label_and_carries_no_gradient():
+    """Indicators are float and differentiable so the mask stays on the graph.
+    Copying that into the record would pin the graph to every stored result."""
+    query = Query(i_s=["a"], i_n=["c"], candidates=["site.a", "site.b"], witnesses=[], target_tokens=[["t0", "t1"]])
+    logits = torch.nn.Parameter(torch.zeros(2))
+    result = SampleResult(
+        query=query,
+        # Both the mask and the outcome hang off the same parameter, the way a
+        # grad-enabled sample() produces them.
+        candidate_indicators={"site.a": logits[:1] + 1.0, "site.b": logits[1:]},
+        witness_indicators={},
+        logits=torch.zeros(1, 1, 5),
+        target_logits=torch.tensor([[[1.0, 0.0]]]) + logits.sum(),
+    )
+    effect = natural_indirect_effect(result, torch.zeros(1, 2), _logit_diff)
+    assert effect.active.dtype is torch.bool
+    assert not effect.active.requires_grad
+    assert effect.values.requires_grad  # the values still carry it
+
+
+def test_a_multi_candidate_world_is_measured_as_a_set():
+    """Above k=1 a world's value is the effect of its whole active set. The
+    row records which candidates that was, and nothing claims to say which of
+    them earned the number."""
+    pci = build_toy_pci(n_pairs=2, k=2, k_drop=0, seed=0, witnesses=[])
+    result = pci.sample(4, batch_size=1, base="factual")
+    effect = natural_indirect_effect(result, pci.llm_sampler.clean()["target_logits"], _logit_diff)
+
+    assert effect.candidate_names == HEADS
+    assert effect.active.shape == (4, 2)
+    assert effect.active.sum(dim=-1).tolist() == [2, 2, 2, 2]
+    assert effect.values.shape[0] == 4
+
+
+def test_pair_indices_identify_the_exact_row_each_observation_came_from():
+    """Every observation must be traceable to the (i_s, i_n) row that produced
+    it, checked by recomputing an independent do() for that exact row and
+    requiring a bit-for-bit match. That traceability is what returning
+    pair_indices buys: a caller can verify one observation against ground
+    truth computed another way, e.g. an nnsight patch of that single pair.
+
+    Builds its own unseeded PCI. pci.seed reseeds pyro at the start of every
+    sample() call, which would override the seed this test picks to steer
+    clear of toy_pci's seed=0. That one is a degenerate draw for a
+    2-candidate, k=1 sampler, where every world in a batch lands on the same
+    candidate, confirmed directly against CausalCandidateSampler."""
+    pci = build_toy_pci(n_pairs=3, k_drop=0, witnesses=[])
+    candidate = HEADS[0]
+    llm_sampler = pci.llm_sampler
+    clean_vals, alternative_vals = llm_sampler.clean(), llm_sampler.alternative()
+
+    pyro.set_rng_seed(1)
+    # sweep_pairs=False: this pool (3 pairs) doesn't divide evenly by
+    # data_batch_size=2, and this test cares about per-observation ground
+    # truth, not sweep coverage.
+    result = _nie(pci, _logit_diff, n_worlds=50, world_batch_size=10, data_batch_size=2, sweep_pairs=False)
+    rows = result.active[:, result.candidate_names.index(candidate)]
+    values, pair_indices = result.values[rows], result.pair_indices[rows]
+    assert pair_indices.shape == values.shape
+
+    forced = _forced_target_logits(llm_sampler, {candidate: alternative_vals[candidate]}, llm_sampler._enc_s)
+    expected_per_row = _logit_diff(clean_vals["target_logits"]) - _logit_diff(forced)
+
+    for value, pair_index in zip(values.reshape(-1), pair_indices.reshape(-1)):
+        torch.testing.assert_close(value, expected_per_row[pair_index], atol=1e-5, rtol=1e-4)
+
+
+def test_sweep_pairs_default_gives_disjoint_batches_covering_every_pair(toy_pci):
+    """With sweep_pairs=True (the default) a full pass covers every pair
+    exactly once. Checked on pair_indices directly."""
+    data_batch_size = 2
+    n_pairs = len(toy_pci.query.i_s)
+    assert n_pairs % data_batch_size == 0, "test needs the pool to divide evenly by data_batch_size"
+    n_chunks = n_pairs // data_batch_size
+    result = _nie(toy_pci, _logit_diff, n_worlds=n_chunks, world_batch_size=1, data_batch_size=data_batch_size)
+    seen: set[int] = set()
+    for row in result.pair_indices:
+        seen.update(row.tolist())
+    assert seen == set(range(n_pairs))
+
+
+def test_sweep_pairs_false_still_supports_independent_redraws_per_batch(toy_pci):
+    """The pre-chunking default's behavior is still available on request:
+    sweep_pairs=False makes each batch independently redraw its own fresh
+    data_batch_size-sized sample of prompt pairs."""
+    data_batch_size = 2
+    assert data_batch_size < len(toy_pci.query.i_s), "test needs n_pairs > data_batch_size to be meaningful"
+    result = _nie(
+        toy_pci, _logit_diff, n_worlds=200, world_batch_size=10, data_batch_size=data_batch_size, sweep_pairs=False
+    )
+    distinct_pair_draws = {tuple(row.tolist()) for row in result.pair_indices}
+    assert len(distinct_pair_draws) > 1, "every batch drew the exact same prompt pairs"
+
+
+def _witness_pci(k_drop: int, **kwargs) -> PCI:
+    """A one-candidate pool, so k=1 makes it active in every world and its
+    downstream reach is the whole eligible witness set. Nothing is stochastic
+    on the candidate axis, which is what lets a pinning count be asserted
+    exactly."""
+    return build_toy_pci(candidates=HEADS[:1], k_drop=k_drop, seed=0, **kwargs)
+
+
+def _witness_effect(pci: PCI, n_worlds: int = 6):
+    baseline = pci.llm_sampler.clean()["target_logits"]
+    return natural_indirect_effect(pci.sample(n_worlds=n_worlds, reseed=True), baseline, _logit_diff)
+
+
+# Every path out of the candidate head runs through c_proj:out, so pinning it
+# alone severs the whole downstream reach. The block-1 sites each sit on one
+# branch of it, leaving the residual stream free.
+_OUTLET = "transformer.blocks.0.attn.c_proj:out"
+_BRANCHES = ["transformer.blocks.1.attn.c_proj:in:head0", "transformer.blocks.1.attn.c_proj:in:head1"]
+_MLP = "transformer.blocks.1.mlp.c_proj:out"
+
+
+def test_pinning_the_candidate_s_only_outlet_zeroes_the_effect():
+    """Pinning has to move the number, or `witness_active` records something
+    that never mattered. Held at its clean value, c_proj:out leaves the
+    candidate's alternative value nowhere to propagate."""
+    free = _witness_effect(_witness_pci(0, witnesses=[]))
+    severed = _witness_effect(_witness_pci(0, witnesses=[_OUTLET]))
+
+    assert free.values.abs().max() > 1e-3
+    torch.testing.assert_close(severed.values, torch.zeros_like(severed.values))
+
+
+@pytest.mark.parametrize("pool", [[_BRANCHES[0]], _BRANCHES, [_MLP]], ids=["one_head", "two_heads", "mlp"])
+def test_pinning_a_witness_pool_moves_the_effect(pool):
+    """Same worlds, same candidate, a different part of the reach held at its
+    clean value. Each pool measures its own conditioned NIE. All three leave
+    the residual stream open, so the effect moves without collapsing."""
+    unpinned = _witness_effect(_witness_pci(0, witnesses=[]))
+    effect = _witness_effect(_witness_pci(0, witnesses=pool))
+
+    assert effect.witness_active.sum(dim=-1).tolist() == [len(pool)] * effect.witness_active.shape[0]
+    assert effect.values.abs().max() > 1e-3
+    assert not torch.allclose(effect.values, unpinned.values)
+
+
+def test_releasing_more_witnesses_lets_more_effect_through():
+    """The extremes are severed (every witness pinned, effect zero) and free
+    (none pinned). Partway between, each rung of the ladder releases part of
+    the candidate's reach and more of its effect survives to the readout. The
+    measured size grows with k_drop and lands on the unpinned value.
+
+    Averaged over 200 worlds because which witnesses a world drops is a
+    Gumbel draw: the mean is what the trend lives in, and a single world can
+    sit anywhere.
+    """
+    ladder = [0, 5, 13, 20, 25]
+    sizes = [_witness_effect(_witness_pci(k_drop), n_worlds=200).values.abs().mean().item() for k_drop in ladder]
+    unpinned = _witness_effect(_witness_pci(0, witnesses=[]), n_worlds=200).values.abs().mean().item()
+
+    # Theoretically exactly zero (every reachable site pinned); float32 leaves a residual near 1e-7.
+    assert sizes[0] < 1e-6
+    # Standard error over the 1200 values per rung is ~8e-4, so a 2e-3 floor
+    # floor on each step keeps it clear of sampling noise.
+    assert all(later - earlier > 2e-3 for earlier, later in zip(sizes, sizes[1:]))
+    assert sizes[-1] == pytest.approx(unpinned, rel=0.1)
+
+
+@pytest.mark.parametrize("k_drop", [0, 1, 5, 26])
+def test_k_drop_releases_exactly_that_many_witnesses(k_drop):
+    """`witness_active` marks witnesses held at their own value, so raising
+    k_drop lowers the count by the same amount. The floor is 1: WitnessSampler
+    rescues the highest-logit eligible witness when k_drop would empty the
+    row, so a set is never left with nothing pinned."""
+    eligible = int(_witness_effect(_witness_pci(0)).witness_active.sum(dim=-1)[0])
+    assert eligible == 26  # every witness of the single candidate, none self-excluded
+
+    effect = _witness_effect(_witness_pci(k_drop))
+    pinned = effect.witness_active.sum(dim=-1)
+    assert pinned.tolist() == [max(eligible - k_drop, 1)] * len(pinned)
+
+
+def test_dropping_the_whole_pool_still_leaves_one_pinned():
+    """The rescue is the edge case worth naming: at k_drop == pool size the
+    row would be emptied, and one witness survives instead."""
+    effect = _witness_effect(_witness_pci(26))
+    assert effect.witness_active.sum(dim=-1).tolist() == [1] * effect.witness_active.shape[0]
+
+
+def test_a_witness_free_query_gives_a_zero_column_matrix():
+    """`witnesses=[]` skips the sampler entirely. The matrix still has one row
+    per world, so a caller masks with it without special-casing the empty
+    pool."""
+    effect = _witness_effect(_witness_pci(0, witnesses=[]))
+    assert effect.witness_names == []
+    assert effect.witness_active.shape == (6, 0)
+    assert effect.witness_active.sum().item() == 0
+
+
+def test_witness_columns_match_the_indicators_they_came_from():
+    pci = _witness_pci(5)
+    baseline = pci.llm_sampler.clean()["target_logits"]
+    result = pci.sample(n_worlds=4, reseed=True)
+    effect = natural_indirect_effect(result, baseline, _logit_diff)
+
+    assert effect.witness_names == list(result.witness_indicators)
+    assert effect.witness_active.dtype is torch.bool
+    for column, name in enumerate(effect.witness_names):
+        assert torch.equal(effect.witness_active[:, column], result.witness_indicators[name].detach().bool())
+
+
+def test_witnesses_and_candidates_share_one_encoding():
+    """Both pools answer the same question about different sites, so a caller
+    selecting a candidate's rows and a caller selecting a witness's rows write
+    the same line."""
+    effect = _witness_effect(_witness_pci(5))
+    assert effect.active.shape[0] == effect.witness_active.shape[0]
+    assert effect.active.dtype is effect.witness_active.dtype
+    assert effect.candidate_names and effect.witness_names
+
+
+def test_nie_matches_a_hand_rolled_do_with_every_witness_pinned():
+    """The case where pinning changes the answer. k_drop=0 pins the
+    candidate's whole downstream reach in every world, and the effect still
+    matches a do() that forces the candidate and holds each of its witnesses
+    at its own clean value. No separate estimand is needed: the formula
+    conditions on whatever the sample already pinned."""
+    pci = _witness_pci(0)
+    candidate = pci.candidates[0]
+    llm_sampler = pci.llm_sampler
+    clean_vals, alternative_vals = llm_sampler.clean(), llm_sampler.alternative()
+
+    actions = {candidate: alternative_vals[candidate]}
+    actions.update({site: clean_vals[site] for site in pci.query.witnesses})
+    forced = _forced_target_logits(llm_sampler, actions, llm_sampler._enc_s)
+    expected = _logit_diff(clean_vals["target_logits"]) - _logit_diff(forced)
+
+    effect = _witness_effect(pci, n_worlds=200)
+    torch.testing.assert_close(_select(effect, candidate).mean(), expected.mean(), atol=0.01, rtol=0.1)
+    assert effect.witness_active.all()
