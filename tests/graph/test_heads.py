@@ -78,7 +78,7 @@ def test_auto_split_defaults_to_every_separable_site() -> None:
 def test_in_out_trap_only_separable_side_is_split() -> None:
     # c_proj:in (concatenated per-head context) and c_attn:out (fused qkv) are
     # separable; c_proj:out (mixed across heads) and c_attn:in are not, despite
-    # matching widths -- the trap hydra.utils.heads' own docstring calls out.
+    # matching widths: the trap hydra.utils.heads' own docstring calls out.
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids)
     expanded = expand_heads(graph)
@@ -119,8 +119,8 @@ def test_split_heads_wrong_geometry_raises(x: torch.Tensor) -> None:
 
 def test_split_heads_skips_validation_for_unrecognized_module_type(x: torch.Tensor) -> None:
     graph = build_causal_graph(UnvalidatedWidthModel(), x)
-    # head_dim=1000 doesn't match nn.LayerNorm(4)'s real width -- this must
-    # NOT raise, proving validation is genuinely skipped for a module type
+    # head_dim=1000 doesn't match nn.LayerNorm(4)'s real width. This must
+    # NOT raise, proving validation is skipped for a module type
     # _module_width doesn't recognize, not just coincidentally satisfied.
     expanded = expand_heads(graph, split_heads={"proj:out": HeadSpec(n_heads=2, head_dim=1000)})
     assert _head_nodes(expanded) == {"proj:out:head0", "proj:out:head1"}
@@ -241,7 +241,7 @@ def test_split_heads_wrong_side_explicit_key_raises() -> None:
 def test_out_of_range_head_index_on_resolvable_site_raises() -> None:
     # Unlike test_out_of_range_head_index_raises (SequentialModel's Linear
     # layers aren't a registered architecture, so the index never reaches
-    # column_sites), c_proj:in resolves to a real HeadSpec here -- this
+    # column_sites), c_proj:in resolves to a real HeadSpec here, so this
     # exercises the empty-column_sites raise specifically, not the
     # unresolvable-spec one.
     model, token_ids = _gpt2_model_and_input()

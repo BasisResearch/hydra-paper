@@ -3,7 +3,7 @@
 A model's "base site" is the one pyro site where swapping the traced
 activation is equivalent to swapping its entire input context. Registry
 mechanics are checked against fake classes; the per-architecture entries are
-checked against the real thing -- not just that the registered path resolves
+checked against the real thing: not just that the registered path resolves
 to a real submodule, but that swapping it *actually* reproduces running a
 different input through the whole model, which is the property downstream
 code (LLMSampler's base-site swap) depends on.
@@ -39,8 +39,8 @@ def test_resolve_unregistered_class_raises():
 
 def _assert_base_site_is_whole_context(model, base_site, input_a, input_b, output_of):
     """Swapping ``base_site`` while running ``input_a`` must reproduce running
-    ``input_b`` through the whole model -- the property that makes it a valid
-    stand-in for "swap the entire context" rather than just some site."""
+    ``input_b`` through the whole model: the property that makes it a valid
+    stand-in for swapping the model's entire input context."""
     module_path, hook = base_site.rsplit(":", 1)
     assert hook == "in", f"base site must be an :in hook, got {base_site!r}"
     model.eval()

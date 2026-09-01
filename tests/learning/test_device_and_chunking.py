@@ -16,8 +16,13 @@ pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
 TOTAL_SUBSETS = 8
 
 
-def _objective(result: SampleResult) -> torch.Tensor:
-    """One number per world, differentiable in the masks that produced it."""
+def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torch.Tensor:
+    """One number per world, differentiable in the masks that produced it.
+
+    Only base="factual" is used here, so a bare SampleResult always arrives;
+    the wider annotation matches JuntaLearner's objective type.
+    """
+    assert isinstance(result, SampleResult)
     return result.target_logits[..., 0].mean(dim=-1)
 
 
@@ -95,7 +100,7 @@ def test_chunk_size_is_bounded_by_the_step(make_pci, device):
 def test_each_chunk_draws_its_own_subsets(make_pci, device):
     """Chunking calls the sampler once per chunk, and the learner's RNG stream
     has to carry across those calls. Restoring the entry state per chunk would
-    hand every chunk the same draw, so a 8-subset step would be one draw of 2
+    hand every chunk the same draw, so an 8-subset step would be one draw of 2
     repeated four times, at four times the cost and none of the coverage."""
     record = _learner(make_pci(k=2, device=device), subset_chunk_size=2).step()
     rows = {tuple(row.tolist()) for row in record.selection_mask}
@@ -103,9 +108,9 @@ def test_each_chunk_draws_its_own_subsets(make_pci, device):
 
 
 def test_the_model_is_frozen_and_the_samplers_are_not(make_pci, device):
-    """The learnable state is the samplers' logits. Weight gradients are
-    computed and thrown away, so a frozen model is the same run for half the
-    backward."""
+    """The learnable state is the samplers' logits. Backward still computes
+    weight gradients and throws them away, so a frozen model is the same run
+    for half the backward."""
     pci = make_pci(k=2, device=device)
     assert not any(p.requires_grad for p in pci.llm_sampler.pm._model.parameters())
     assert pci.cand_sampler.logits.requires_grad

@@ -5,12 +5,20 @@ import pytest
 import torch
 
 from hydra.learning.junta import JuntaLearner
+from hydra.utils.io import SampleResult
+
+
+def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torch.Tensor:
+    # base="factual" (the default) is used throughout this module, so a bare
+    # SampleResult always arrives here.
+    assert isinstance(result, SampleResult)
+    return result.target_logits[..., 0].mean(dim=-1)
 
 
 def _learner(make_pci, *, prompts_per_step: int = 2, seed: int | None = 0) -> JuntaLearner:
     return JuntaLearner(
         make_pci(k=1),
-        lambda result: result.target_logits[..., 0].mean(dim=-1),
+        _objective,
         total_steps=6,
         k_ladder=[1],
         candidate_subsets_per_step=2,
@@ -19,12 +27,16 @@ def _learner(make_pci, *, prompts_per_step: int = 2, seed: int | None = 0) -> Ju
     )
 
 
-def test_steps_inside_one_pass_score_distinct_pairs(make_pci) -> None:
-    """A step landing on a pass boundary can repeat a pair, since the leftover
-    and the fresh permutation are drawn independently. Equal counts per pass are
-    worth more than that."""
+def test_steps_score_distinct_pairs(make_pci) -> None:
+    """No step repeats a pair, including one landing on a pass boundary.
+
+    A straddle used to draw the leftover and the fresh permutation
+    independently, so the same pair could arrive twice.
+    :class:`~hydra.utils.io.SampleResult` rejects a world whose row repeats an
+    index, so such a step kills the run.
+    """
     learner = _learner(make_pci)
-    for _ in range(learner.pci.llm_sampler.n_pairs // learner.prompts_per_step):
+    for _ in range(4 * learner.pci.llm_sampler.n_pairs):  # several passes, so straddles are certain
         pairs = learner._next_pairs()
         assert len(set(pairs)) == len(pairs)
 
@@ -99,3 +111,37 @@ def test_step_scores_the_scheduled_pairs(make_pci, monkeypatch) -> None:
 def test_prompts_per_step_cannot_exceed_the_pool(make_pci) -> None:
     with pytest.raises(ValueError, match="prompts_per_step"):
         _learner(make_pci, prompts_per_step=999)
+
+
+@pytest.mark.parametrize("prompts_per_step", [4, 5])
+def test_a_straddled_step_never_repeats_a_pair(make_pci, prompts_per_step) -> None:
+    """The regression. Only a pool that divides evenly by ``prompts_per_step``
+    was safe, which is why this went unseen for so long: IOI, SVA and induction
+    all yield 70 train pairs against a step of 10, while arithmetic's
+    modal-length filter left 55 and every sixth step straddled.
+    """
+    learner = _learner(make_pci, prompts_per_step=prompts_per_step)
+    n_pairs = learner.pci.llm_sampler.n_pairs
+    assert n_pairs % prompts_per_step != 0, "this test needs a pool that straddles"
+    for _ in range(6 * n_pairs):
+        pairs = learner._next_pairs()
+        assert len(set(pairs)) == len(pairs), f"step repeated a pair: {pairs}"
+
+
+def test_stepping_over_a_repeat_defers_it_rather_than_dropping_it(make_pci) -> None:
+    """Skipping a pair already in the step must not cost it its turn, or the
+    remainder the straddle exists to rescue would be stranded after all."""
+    learner = _learner(make_pci, prompts_per_step=4)
+    n_pairs = learner.pci.llm_sampler.n_pairs
+    drawn = [i for _ in range(6 * n_pairs) for i in learner._next_pairs()]
+    counts = torch.bincount(torch.tensor(drawn), minlength=n_pairs)
+    assert counts.min() > 0, "every pair must still be drawn"
+    assert int(counts.max() - counts.min()) <= learner.prompts_per_step, f"uneven coverage: {counts.tolist()}"
+
+
+def test_a_pool_smaller_than_a_step_is_refused(make_pci) -> None:
+    """Distinct pairs are impossible there, so say so rather than loop."""
+    learner = _learner(make_pci, prompts_per_step=2)
+    learner.prompts_per_step = learner.pci.llm_sampler.n_pairs + 1
+    with pytest.raises(ValueError, match="exceeds the harvested pool"):
+        learner._next_pairs()

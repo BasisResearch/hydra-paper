@@ -1,12 +1,12 @@
 """Adversarial coverage for sv-memory-management's harvest()/WitnessSampler fixes.
 
 The unit-level suite (tests/samplers/test_llm.py, tests/samplers/test_witnesses.py)
-proves narrow, isolated properties -- one clone's storage size, one gradient
-bit-identity check, one weakref dying. Nothing there exercises: memory
-behavior across a REALISTIC repeated-usage pattern (build/harvest/sample/
-discard, many times), or the independent fixes (no_grad+clone harvest, bool
-witness buffers, cloned witness masks, logits_site dual-role caching) held
-correctly together, in one real run.
+proves narrow, isolated properties: one clone's storage size, one gradient
+bit-identity check, one weakref dying. None of it exercises memory behavior
+across a realistic repeated-usage pattern (build/harvest/sample/discard, many
+times), or checks that the independent fixes (no_grad+clone harvest, bool
+witness buffers, cloned witness masks, logits_site dual-role caching) hold
+together correctly in one real run.
 """
 
 import copy
@@ -16,6 +16,7 @@ import psutil
 import pytest
 import torch
 
+from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.graph import build_causal_graph, candidate_witnesses, drop_sink_nodes, node_to_site
 from hydra.pci import PCI
 from hydra.samplers.candidates import CausalCandidateSampler
@@ -24,7 +25,6 @@ from hydra.samplers.prompts import PromptEncoder
 from hydra.samplers.witnesses import WitnessSampler
 from hydra.utils.heads import resolve_rank_agnostic
 from hydra.utils.io import Query
-from hydra.utils.ioi_dataset import make_ioi_dataset
 
 process = psutil.Process()
 
@@ -51,23 +51,24 @@ def test_repeated_pci_construct_harvest_sample_does_not_grow_unboundedly(
     rss_after_each: list[float] = []
     n_iters = 12
     for i in range(n_iters):
-        star, prime = make_ioi_dataset(N=10, tokenizer=tokenizer, seed=i)
+        clean, alternative = make_ioi_dataset(N=10, tokenizer=tokenizer, seed=i)
         model = copy.deepcopy(base_model)
         pci = PCI(
             model,
             tokenizer,
-            i_s=list(star.sentences),
-            i_n=list(prime.sentences),
+            i_s=list(clean.sentences),
+            i_n=list(alternative.sentences),
             candidates=["transformer.h.9.attn.c_proj:in:head9", "transformer.h.9.attn.c_proj:in:head0"],
-            target_tokens=[[t] for t in tokenizer.convert_ids_to_tokens(star.io_tokenIDs)],
-            k=1,
-            k_drop=2,
+            target_tokens=[[t] for t in tokenizer.convert_ids_to_tokens(clean.correct_tokenIDs)],
+            candidate_k=1,
+            witness_k=2,
+            witness_mode="drop",
             logits_site="lm_head:out:posEND",
             seed=0,
         )
         result = pci.sample(4)
         _ = result.logits.sum().item()  # force materialization
-        del pci, model, result, star, prime
+        del pci, model, result, clean, alternative
         rss_after_each.append(_rss_mb())
 
     # Compare the back half's average against the front half's (post-warmup):
@@ -88,25 +89,26 @@ def test_repeated_pci_construct_harvest_sample_does_not_grow_unboundedly(
 def test_combined_features_dual_role_logits_bool_witnesses_batch_size(
     request: pytest.FixtureRequest,
 ) -> None:
-    """Exercise the several independent memory fixes TOGETHER in one real
+    """Exercise several independent memory fixes together, in one real
     run: logits_site doubling as a witness (forces the keep_logits_site=True
     path), a real witness pool (bool-buffer WitnessSampler), and batch_size
-    subsetting -- each is only unit-tested in isolation upstream."""
+    subsetting. Each is only unit-tested in isolation upstream."""
     tokenizer = request.getfixturevalue("gpt2_tokenizer")
     stock_model = request.getfixturevalue("stock_gpt2")
-    star, prime = make_ioi_dataset(N=10, tokenizer=tokenizer, seed=3)
-    target_tokens = [[t] for t in tokenizer.convert_ids_to_tokens(star.io_tokenIDs)]
+    clean, alternative = make_ioi_dataset(N=10, tokenizer=tokenizer, seed=3)
+    target_tokens = [[t] for t in tokenizer.convert_ids_to_tokens(clean.correct_tokenIDs)]
     logits_site = "lm_head:out:posEND"
 
     pci = PCI(
         copy.deepcopy(stock_model),
         tokenizer,
-        i_s=list(star.sentences),
-        i_n=list(prime.sentences),
+        i_s=list(clean.sentences),
+        i_n=list(alternative.sentences),
         candidates=["transformer.h.9.attn.c_proj:in:head9"],
         target_tokens=target_tokens,
-        k=1,
-        k_drop=2,
+        candidate_k=1,
+        witness_k=2,
+        witness_mode="drop",
         logits_site=logits_site,
         seed=0,
     )
@@ -118,20 +120,20 @@ def test_combined_features_dual_role_logits_bool_witnesses_batch_size(
 
     model = copy.deepcopy(stock_model)
     resolve_rank_agnostic(model)(model)
-    prompt_encoder = PromptEncoder(list(star.sentences), list(prime.sentences), target_tokens, tokenizer)
+    prompt_encoder = PromptEncoder(list(clean.sentences), list(alternative.sentences), target_tokens, tokenizer)
     candidates = ["transformer.h.9.attn.c_proj:in:head9", "transformer.h.9.attn.c_proj:in:head0"]
     graph = drop_sink_nodes(build_causal_graph(model, prompt_encoder.enc_s["input_ids"][:1], expand_heads=True))
     pool_nodes = set().union(*candidate_witnesses(graph, candidates).values())
-    witness_sampler = WitnessSampler(graph=graph, candidate_names=candidates, k_drop=len(pool_nodes) - 3)
+    witness_sampler = WitnessSampler(graph=graph, candidate_names=candidates, k=len(pool_nodes) - 3, mode="drop")
     witness_sites = [node_to_site(graph, w) for w in witness_sampler.witness_names]
     assert witness_sites, "need a nonempty witness pool for this probe"
 
-    # Force the dual-role path: logits_site IS also one of the query's
-    # witnesses -- the real (vocab-wide) logits site, not an arbitrary
-    # narrow witness slice standing in for it.
+    # Force the dual-role path: logits_site is also one of the query's
+    # witnesses: the real (vocab-wide) logits site, not an arbitrary narrow
+    # witness slice standing in for it.
     query = Query(
-        i_s=list(star.sentences),
-        i_n=list(prime.sentences),
+        i_s=list(clean.sentences),
+        i_n=list(alternative.sentences),
         candidates=candidates,
         witnesses=[*witness_sites, logits_site],
         target_tokens=target_tokens,
@@ -153,8 +155,8 @@ def test_combined_features_dual_role_logits_bool_witnesses_batch_size(
     witness_masks_by_node = witness_sampler.sample(cand_masks)
     witness_masks = {node_to_site(graph, node): mask for node, mask in witness_masks_by_node.items()}
     # query.witnesses also includes logits_site (the dual-role site itself),
-    # which WitnessSampler's own graph-computed pool knows nothing about --
-    # held permanently clean (never an active witness) for this probe.
+    # which WitnessSampler's own graph-computed pool knows nothing about. It
+    # stays permanently clean here (never an active witness) for this probe.
     witness_masks[logits_site] = torch.zeros(3)
 
     result = sampler.sample(cand_masks, witness_masks=witness_masks, batch_size=5)

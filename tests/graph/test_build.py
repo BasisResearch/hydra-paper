@@ -121,7 +121,7 @@ def test_disconnected_untraced_leaf_has_no_ancestors(x: torch.Tensor) -> None:
 def test_real_gpt2_omits_never_fired_attn_dropout() -> None:
     """GPT-2's attn_dropout submodule is registered but never called under
     the default sdpa attention implementation (it reads only its dropout
-    probability as a float and calls the fused SDPA kernel directly) --
+    probability as a float and calls the fused SDPA kernel directly),
     confirmed by direct hooking against the installed transformers version.
     Locks in the never-fired-leaf omission against the real target
     architecture, not just a toy model.
@@ -141,7 +141,7 @@ def test_real_gpt2_omits_never_fired_attn_dropout() -> None:
 def test_real_llama_rotary_emb_untraced_with_precise_ancestor() -> None:
     """Llama's rotary_emb forward is @torch.no_grad()-decorated (it computes
     its cos/sin output from a fixed buffer and position_ids, never a
-    training target), so its own output never carries gradient history --
+    training target), so its own output never carries gradient history,
     confirmed empirically. Locks in the precise-ancestor/approximate-
     descendant fallback against the real target architecture this fix
     exists for.
@@ -168,10 +168,10 @@ def test_real_llama_rotary_emb_untraced_with_precise_ancestor() -> None:
 
 def test_real_gpt2_multilayer_inter_layer_ancestry() -> None:
     """A single transformer layer can't distinguish real cross-layer
-    dependency from an artifact of only one block existing to trace --
-    locks in that ancestry threads correctly across layer boundaries on a
-    real multi-layer model, not just within one block or on the toy
-    multi-layer model (hydra.models.toy.ToyGPT).
+    dependency from an artifact of only one block existing to trace. This
+    confirms ancestry threads correctly across layer boundaries on a real
+    multi-layer model, beyond what one block or the toy multi-layer model
+    (hydra.models.toy.ToyGPT) can show.
     """
     from transformers import GPT2Config, GPT2LMHeadModel
 
@@ -187,11 +187,11 @@ def test_real_gpt2_multilayer_inter_layer_ancestry() -> None:
 
 
 def test_real_gpt2_double_heads_model_connects_second_output() -> None:
-    """GPT2DoubleHeadsModel has two genuinely separate outputs -- logits
-    (from lm_head) and mc_logits (from multiple_choice_head), siblings off
-    the shared transformer trunk, neither reachable from the other. Seeding
-    the walk from only one (whichever to_tuple() happens to return first)
-    would silently isolate every leaf that only feeds the other -- locks in
+    """GPT2DoubleHeadsModel has two separate outputs: logits (from lm_head)
+    and mc_logits (from multiple_choice_head), siblings off the shared
+    transformer trunk, neither reachable from the other. Seeding the walk
+    from only one (whichever to_tuple() happens to return first) would
+    silently isolate every leaf that only feeds the other. This locks in
     that both outputs are considered, against the real target class this
     bug was found on.
     """

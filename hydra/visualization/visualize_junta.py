@@ -22,23 +22,23 @@ BOUNDARY_STYLE = {"earned": "-", "ceiling": "--", "budget": ":", "manual": "-."}
 # what separates them has to be said in the title and again on the y axis:
 # one is the learner's belief, the other the sampling's measurement.
 SOURCE_PANEL = {
-    "selection logit": ("Is the search finding the right heads?", "learner's ranking\nvs true |NIE|"),
-    "measured effect": ("Is the sampling measuring them right?", "measured NIE\nvs true |NIE|"),
+    "selection logit": ("Learner's Ranking Against True |NIE|", "learner's ranking\nvs true |NIE|"),
+    "measured effect": ("Measured NIE Against True |NIE|", "measured NIE\nvs true |NIE|"),
 }
 SUMMARY_PANEL = {
-    "set_overlap": ("Is the chosen set settling?", "top-k shared with\nthe previous step"),
-    "separation_margin": ("How far is the top-k above the rest?", "separation margin"),
+    "set_overlap": ("Top-k Shared with the Previous Step", "top-k shared with\nthe previous step"),
+    "separation_margin": ("Separation of the Top-k from the Rest", "separation margin"),
     "loss": ("Loss  (pale = per step, solid = smoothed)", "loss"),
     "objective_per_member": (
-        "Objective per member of the drawn set  (pale = per step, solid = smoothed)",
+        "Objective per Member of the Drawn Set  (pale = per step, solid = smoothed)",
         "objective / k",
     ),
-    "coverage": ("How much of the pool has been drawn?", "coverage"),
-    "logit_grad_norm": ("Are the gradients still moving?", "logit grad norm"),
+    "coverage": ("Share of the Pool Drawn at Least Once", "coverage"),
+    "logit_grad_norm": ("Logit Gradient Norm", "logit grad norm"),
 }
 INK, MUTED, GRID = "#52514e", "#8a8985", "#e8e7e1"
 ACCENT = "#1f77b4"
-TITLE_SIZE, LEGEND_SIZE = 11.5, 9.5
+TITLE_SIZE, LEGEND_SIZE, LABEL_SIZE, TICK_SIZE = 10.0, 9.0, 9.5, 8.5
 # Circuit size is ordered, so it takes one hue light to dark.
 COLOR_CIRCUIT = ["#9ecae1", "#4292c6", "#08519c"]
 
@@ -55,16 +55,16 @@ def _style(ax, *, first: bool, last: bool) -> None:
     ax.spines["top"].set_color(GRID)
     ax.spines["bottom"].set_visible(last)
     ax.spines["left"].set_color(GRID)
-    ax.tick_params(colors=MUTED, labelsize=9.5, length=3, width=0.8)
+    ax.tick_params(colors=INK, labelsize=TICK_SIZE, length=3, width=0.8)
     ax.tick_params(axis="x", bottom=last, labelbottom=last)
     ax.grid(axis="x", color=GRID, lw=0.6)
     ax.set_axisbelow(True)
-    ax.yaxis.label.set(color=INK, size=10.5)
-    ax.xaxis.label.set(color=INK, size=10.5)
+    ax.yaxis.label.set(color=INK, size=LABEL_SIZE)
+    ax.xaxis.label.set(color=INK, size=LABEL_SIZE)
 
 
 def _title(ax, text: str, width: int | None = None) -> None:
-    """Left-aligned panel title, hard-wrapped to the panel it sits on.
+    """Left-aligned panel title, hard-wrapped to its own panel's width.
 
     Matplotlib's own ``wrap`` measures against the figure edge, not the axes, so
     a left-hand panel's title runs across its neighbour. ``width`` defaults to
@@ -159,13 +159,13 @@ def deconfounded_effect(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tensor:
 
 def cumulative_deconfounded(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tensor:
     """``(n_steps, n_candidates)``. :func:`deconfounded_effect` re-solved on
-    everything drawn up to each step, so it sits beside
-    :func:`cumulative_objective` on a step axis.
+    everything drawn up to each step, which puts it on the same step axis as
+    :func:`cumulative_objective`.
 
     Both sides of the fit are centered, which is what makes the solve about
-    which candidates a subset held, whatever their number. A rung at ``k=72`` puts
-    the same 0.5 in every column of the design, and left in, that shared level
-    is the largest thing in it by two orders of magnitude.
+    which candidates a subset held, whatever their number. A rung at ``k=72``
+    puts the same 0.5 in every column of the design, and left in, that shared
+    level is the largest thing in it by two orders of magnitude.
 
     The running sums carry the centering exactly: ``sum (x - xbar)(x - xbar)' ==
     S2 - S1 S1' / N``, so nothing is recomputed from the whole history each step.
@@ -327,9 +327,9 @@ def plot_overlap_curves(
     ax.set(xlabel="circuit size n", ylabel="fraction of the true top n recovered", xlim=(1, max(sizes)), ylim=(0, 1.02))
     ax.legend(frameon=False, fontsize=LEGEND_SIZE, loc="lower right", labelcolor=INK)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.tick_params(colors=MUTED, labelsize=9.5)
-    ax.xaxis.label.set(color=INK, size=10.5)
-    ax.yaxis.label.set(color=INK, size=10.5)
+    ax.tick_params(colors=MUTED, labelsize=TICK_SIZE)
+    ax.xaxis.label.set(color=INK, size=LABEL_SIZE)
+    ax.yaxis.label.set(color=INK, size=LABEL_SIZE)
     return fig
 
 
@@ -393,19 +393,19 @@ def plot_estimate_vs_reference(
     sizes = list(overlap)
     bars.bar([str(n) for n in sizes], [overlap[n] for n in sizes], color=COLOR_CIRCUIT[: len(sizes)], width=0.6)
     for i, n in enumerate(sizes):
-        bars.text(i, overlap[n] + 0.02, f"{overlap[n]:.2f}", ha="center", color=INK, fontsize=10)
+        bars.text(i, overlap[n] + 0.02, f"{overlap[n]:.2f}", ha="center", color=INK, fontsize=LABEL_SIZE)
     bars.set(
         xlabel="circuit size n",
         ylabel="fraction of the true top n recovered",
         ylim=(0, 1.12),
     )
-    _title(bars, "support recovery at the operating point", width=48)
+    _title(bars, "Support Recovery at the Operating Point", width=48)
 
     for ax in axes.flat:
         ax.spines[["top", "right"]].set_visible(False)
-        ax.tick_params(colors=MUTED, labelsize=9.5)
-        ax.xaxis.label.set(color=INK, size=10.5)
-        ax.yaxis.label.set(color=INK, size=10.5)
+        ax.tick_params(colors=MUTED, labelsize=TICK_SIZE)
+        ax.xaxis.label.set(color=INK, size=LABEL_SIZE)
+        ax.yaxis.label.set(color=INK, size=LABEL_SIZE)
     return fig
 
 
@@ -432,7 +432,7 @@ def plot_run(
     :param ground_truth: One effect per candidate, in pool order. Colors the
         trajectories by magnitude and adds the recovery panel.
     :param summary_fields: Scalar :class:`JuntaTrace` columns, one thin panel
-        each. One panel apiece, since their scales are unrelated.
+        each, since their scales are unrelated.
     """
     steps = trace.step_index.tolist()
     n_candidates = trace.selection_log_prob.shape[1]
@@ -457,11 +457,12 @@ def plot_run(
     axes = [logits_ax]
     by_name = {"logits": logits_ax}
     for index, name in enumerate(paired):
-        ax = fig.add_subplot(grid[1 + index // 2, index % 2], sharex=logits_ax)
+        # An odd count would leave the last quadrant blank, so its panel takes
+        # the whole row. Only the final one ever widens, and it reads flat.
+        span = slice(None) if index == len(paired) - 1 and len(paired) % 2 else index % 2
+        ax = fig.add_subplot(grid[1 + index // 2, span], sharex=logits_ax)
         axes.append(ax)
         by_name[name] = ax
-    if len(paired) % 2:  # odd count leaves a hole; nothing should sit in it
-        fig.add_subplot(grid[1 + (len(paired) - 1) // 2, 1]).set_visible(False)
 
     for source, metrics in recovery.items():
         ax = by_name[f"recovery: {source}"]
@@ -476,8 +477,8 @@ def plot_run(
 
     if recovery:
         # Both panels draw the same four metrics, so one key below the figure
-        # serves them both. In-panel legends had four curves and no clear gap to
-        # sit in, and covered the data wherever they landed.
+        # serves them both. In-panel legends had four curves, no clear gap to
+        # go in, and covered the data wherever they landed.
         handles, labels = by_name[f"recovery: {next(iter(recovery))}"].get_legend_handles_labels()
         fig.legend(
             handles,
@@ -496,7 +497,7 @@ def plot_run(
         ax.plot(steps, per_step, lw=1.6, color=ACCENT)
         ax.axhline(float(magnitudes.mean()), color=INK, lw=1, ls=":")
         ax.set(ylabel="mean |effect|\nof draws")
-        _title(ax, "What is it drawing?  (dotted = pool average)")
+        _title(ax, "Mean |Effect| of the Drawn Set  (dotted = pool average)")
 
     for name in summary_fields:
         ax = by_name[name]
@@ -525,6 +526,7 @@ def plot_run(
                 textcoords="offset points",
                 fontsize=LEGEND_SIZE - 1,
                 color=INK,
+                bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.8),
             )
             ax.set_ylim(-0.05, 1.18)
 
@@ -552,7 +554,7 @@ def plot_run(
                 zorder=3,
             )
     ax.set(ylabel="selection log prob")
-    _title(ax, "Every candidate's inclusion log prob over time  (points = drawn that step)", width=110)
+    _title(ax, "Inclusion Log Prob per Candidate  (points = drawn that step)", width=110)
     if ground_truth is not None:
         bar = fig.colorbar(
             plt.cm.ScalarMappable(norm=norm, cmap=cmap),
@@ -564,8 +566,8 @@ def plot_run(
         )
         # matplotlib's stubs mistype outline as callable; it's a Spine instance at runtime.
         bar.outline.set_visible(False)  # type: ignore[operator]
-        bar.ax.tick_params(colors=MUTED, labelsize=9.5, length=3, width=0.8)
-        bar.set_label("|ground truth effect|", color=INK, size=10.5)
+        bar.ax.tick_params(colors=INK, labelsize=TICK_SIZE, length=3, width=0.8)
+        bar.set_label("|ground truth effect|", color=INK, size=LABEL_SIZE)
 
     # Linestyle carries the reason across every panel; the trajectories panel
     # spells it out, so the figure needs no key.
@@ -581,8 +583,10 @@ def plot_run(
             rotation=90,
             va="top",
             ha="left",
-            fontsize=9,
+            fontsize=TICK_SIZE,
             color=INK,
+            # 144 trajectories run under this label, so it carries its own ground
+            bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.8),
         )
 
     for index, panel in enumerate(axes):

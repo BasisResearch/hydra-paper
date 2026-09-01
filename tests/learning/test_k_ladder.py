@@ -56,8 +56,8 @@ def test_stage_count_is_clamped_at_both_ends(total_steps, expected):
 
 @pytest.mark.parametrize("total_steps", [6, 7, 8, 11])
 def test_a_small_budget_buys_fewer_stages_than_the_floor_asks_for(total_steps):
-    """``MIN_STAGES`` is a floor on what is worth doing, not on what fits. Below
-    ``MIN_STAGES * MIN_STAGE_STEPS`` steps the budget is what binds."""
+    """``MIN_STAGES`` is a floor on what is worth doing. Below
+    ``MIN_STAGES * MIN_STAGE_STEPS`` steps, the budget decides instead."""
     assert derive_n_stages(total_steps) == total_steps // MIN_STAGE_STEPS
 
 
@@ -69,7 +69,7 @@ def test_every_derived_stage_can_run_long_enough_to_read_a_transition():
 def test_two_stages_is_the_hard_floor_however_small_the_budget():
     """``derive_k_ladder`` cannot interpolate between fewer than two endpoints,
     so this is where the budget stops being what binds. A ladder that short is
-    then :func:`fit_ladder_to_budget`'s problem, not the stage count's."""
+    then :func:`fit_ladder_to_budget`'s problem to fix."""
     assert derive_n_stages(1) == 2
     assert fit_ladder_to_budget(derive_k_ladder(8, 1, derive_n_stages(1)), 1) == (8,)
 

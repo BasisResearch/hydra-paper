@@ -86,7 +86,7 @@ def test_every_graph_node_is_a_working_do_target(name: str) -> None:
 
     A node that silently accepted the intervention without changing anything
     would mean the site name resolved to something the forward pass never
-    consumes -- exactly the failure mode a stale or mis-sided name produces.
+    consumes: exactly the failure mode a stale or mis-sided name produces.
     """
     pm, call_kwargs, graph = _wrap(MODELS[name])
     with poutine.trace() as tr:

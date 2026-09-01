@@ -32,7 +32,7 @@ class Setup(NamedTuple):
     """A wrapped ToyGPT and everything the tests patch with.
 
     ``clean`` holds each head site's activation on ``x`` and ``alternative`` the
-    same on a different input — the two values a mask entry blends between.
+    same on a different input: the two values a mask entry blends between.
     ``clean_out`` is the output on ``x`` with nothing patched.
     """
 
@@ -86,7 +86,7 @@ def grad_of_loss(setup: Setup, alternative: dict[str, torch.Tensor], seed: int =
 
 
 def single_head_effects(setup: Setup) -> torch.Tensor:
-    """How much patching each head alone moves the output — the ground truth."""
+    """How much patching each head alone moves the output: the ground truth."""
     pm, sites, _, alternative, clean_out, x = setup
     with torch.no_grad():
         return torch.tensor([float((do(actions={s: alternative[s]})(pm)(x) - clean_out).pow(2).mean()) for s in sites])

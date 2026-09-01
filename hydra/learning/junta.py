@@ -8,10 +8,12 @@ how much the objective moves, and learns one inclusion logit per head. Then it
 lowers ``k``, the number of heads switched on together, and learns again. Heads
 that stop earning their place fall away.
 
-``k`` drops in steps. It sits at one value long enough to learn something, then
+``k`` moves in steps. It holds one value long enough to learn something, then
 moves to the next. The sequence of values is the ladder. One value is a
 rung. The training done on a rung is a stage. So
 ``k_ladder=(32, 19, 10, 5, 3)`` runs five stages and ends with a junta of 3.
+Every default narrows. A caller who wants to know what the narrowing
+contributes can pass a flat or rising ladder instead.
 """
 
 import contextlib
@@ -75,17 +77,19 @@ def _snapshot(t: torch.Tensor) -> torch.Tensor:
 
     ``logits.grad`` is overwritten next step, and indicators carry a
     straight-through gradient, so a stored reference would pin its whole graph.
-    Two hundred of those is the machine.
+    A run stores two hundred of these.
     """
     return t.detach().cpu().clone()
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class StepRecord:
-    """What one step did. A run is ~200 steps with two silent failure modes,
-    and this is how we see which one fired.
+    """What one step did.
 
-    The per-candidate fields all run over ``pci.candidates`` in order.
+    A run is ~200 steps and fails quietly in two ways, by collapsing every draw
+    onto one candidate or by never drawing most of them, so these fields are
+    what makes either visible. The per-candidate ones all run over
+    ``pci.candidates`` in order.
     """
 
     step_index: int
@@ -106,6 +110,13 @@ class StepRecord:
     # stage earned on its ceiling step looks like a timeout, and a manual
     # advance leaves no trace in the counts at all.
     stage_end_reason: Literal["earned", "ceiling", "budget", "manual"] | None = None
+    # (n_subsets, n_witnesses), 1 where that witness was pinned to its clean
+    # value in that subset's world. A run conditions on this draw, so a score
+    # read without it is an average over witness sets rather than the effect it
+    # looks like. Columns run over `witness_names`; both are empty for a pci
+    # built with `witnesses=[]`.
+    witness_mask: torch.Tensor = dataclasses.field(default_factory=lambda: torch.zeros(0, 0))
+    witness_names: tuple[str, ...] = ()
 
     @property
     def draws(self) -> torch.Tensor:
@@ -114,6 +125,14 @@ class StepRecord:
         The denominator behind :attr:`objective`. One draw and six look alike
         without it."""
         return self.selection_mask.sum(dim=0)
+
+    @property
+    def pinned(self) -> torch.Tensor:
+        """``(n_subsets,)`` witnesses pinned in each of this step's worlds.
+
+        Under ``witness_mode="keep"`` this is ``witness_k`` wherever the world
+        had that many eligible, and lower where it did not."""
+        return self.witness_mask.sum(dim=-1)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -138,6 +157,13 @@ class JuntaTrace:
     selection_log_prob: torch.Tensor
     logit_grad: torch.Tensor
     stage_end_reason: tuple[str | None, ...]  # strings do not stack into a tensor
+    witness_mask: torch.Tensor  # (n_steps, n_subsets, n_witnesses)
+    witness_names: tuple[str, ...]  # the column key for witness_mask
+
+    @property
+    def pinned(self) -> torch.Tensor:
+        """``(n_steps, n_subsets)`` witnesses pinned in each world."""
+        return self.witness_mask.sum(dim=-1)
 
     @property
     def draws(self) -> torch.Tensor:
@@ -168,11 +194,22 @@ class JuntaTrace:
             "set_overlap",
             "separation_margin",
         )
-        vectors = ("selection_mask", "subset_score", "objective", "selection_log_prob", "logit_grad")
+        vectors = (
+            "selection_mask",
+            "subset_score",
+            "objective",
+            "selection_log_prob",
+            "logit_grad",
+            "witness_mask",
+        )
+        names = {r.witness_names for r in records}
+        if len(names) > 1:
+            raise ValueError(f"records disagree on witness_names: {sorted(names)}")
         return cls(
             **{name: torch.tensor([getattr(r, name) for r in records]) for name in scalars},
             **{name: torch.stack([getattr(r, name) for r in records]) for name in vectors},
             stage_end_reason=tuple(r.stage_end_reason for r in records),
+            witness_names=names.pop(),
         )
 
 
@@ -180,29 +217,46 @@ class JuntaLearner:
     """Trains ``pci``'s per-candidate inclusion logits, annealing ``k`` down the
     ladder.
 
-    ``objective`` scores a :class:`~hydra.utils.io.SampleResult`, one number per
-    candidate subset, and is **maximized**. What it measures is the caller's
-    business.
+    ``objective`` scores whatever ``pci.sample(..., base=base)`` returns for
+    the configured ``base`` (a single :class:`~hydra.utils.io.SampleResult`
+    for ``"factual"``/``"alternative"``, or a ``(factual, alternative)`` pair
+    for ``"both"``), one number per candidate subset, and is maximized.
+    What it measures is the caller's business.
     """
 
     def __init__(
         self,
         pci: PCI,
-        objective: Callable[[SampleResult], torch.Tensor],
+        objective: Callable[[SampleResult | tuple[SampleResult, SampleResult]], torch.Tensor],
         *,
         total_steps: int,
         k_ladder: Sequence[int],
         candidate_subsets_per_step: int = 8,
         prompts_per_step: int = 10,
         subset_chunk_size: int | None = None,
+        witness_k: int | None = None,
+        witness_k_ladder: Sequence[int] | None = None,
+        witness_mode: Literal["drop", "keep"] | None = None,
+        witness_gamma: Literal["uniform", "learned"] | Sequence[str] = "uniform",
         clip_norm: float = 10.0,
         seed: int | None = None,
+        base: Literal["factual", "alternative", "both"] = "factual",
     ) -> None:
-        """:param total_steps: The step budget ``T``. The stage count derives
+        """:param base: Forwarded to each step's ``pci.sample(..., base=base)``.
+            ``"factual"`` (the default) hands ``objective`` a single
+            :class:`~hydra.utils.io.SampleResult`, as every existing caller
+            expects. ``"both"`` hands it the ``(factual, alternative)`` pair
+            ``pci.sample`` returns for that base, drawn from one shared forward
+            pass, so an objective that combines both directions (e.g. NIE+PIE)
+            can unpack it itself; ``objective`` decides how.
+        :param total_steps: The step budget ``T``. The stage count derives
             from it, so changing it leaves the curriculum calibrated.
-        :param k_ladder: Cardinalities to visit, highest first. Consecutive
-            duplicates are dropped. The first rung must equal ``pci``'s ``k``,
-            which is fixed at its construction.
+        :param k_ladder: Cardinalities to visit, in the order they are visited.
+            Consecutive duplicates are dropped. The first rung must equal
+            ``pci``'s ``k``, which is fixed at its construction. Descending
+            rungs are the shape every default produces. Flat and ascending
+            ladders run too, and :mod:`hydra.evaluation.nie_witness` uses both
+            as controls on what the annealing contributes.
         :param candidate_subsets_per_step: How many candidate subsets each step
             draws, each a set of ``k`` sites (``PCI``'s ``n_worlds``). Prefer
             8-16 with more steps over a large value with few.
@@ -216,12 +270,59 @@ class JuntaLearner:
             per-pair error is itself uneven.
         :param subset_chunk_size: How many of the step's subsets to score
             before running ``backward()`` on them. ``None`` (the default)
-            scores them all at once. Peak memory goes with this number rather
-            than with ``candidate_subsets_per_step``, so it is what lets a step
-            be wider than the device can hold in one graph: the gradient
+            scores them all at once. This number sets peak memory, independent
+            of ``candidate_subsets_per_step``, so it lets a step be wider than
+            the device can hold in one graph: the gradient
             accumulates into the same logits either way, and the update at the
             end of the step is the one the unchunked version would have made.
             The cost is wall clock, roughly linear in the chunk count.
+        :param witness_k: How many witnesses each world pins, read as
+            :class:`~hydra.samplers.witnesses.WitnessSampler`'s ``k`` under
+            ``witness_mode``. ``None`` keeps whatever ``pci`` was built with.
+            The pool itself stays a ``PCI`` argument: it decides which sites
+            ``harvest()`` records, so moving it means harvesting again.
+        :param witness_k_ladder: One witness cardinality per candidate rung,
+            applied as the stages advance. ``None`` holds ``witness_k`` for the
+            whole run.
+
+            Falling rungs are the shape that measures well, against the
+            falling candidate ladder: hold nearly everything eligible while the
+            candidate sets are wide, and less once they are narrow. Rising
+            rungs read plausibly (screen coarsely first, resolve concealment
+            among the finalists later) and lose. Starting a rising ladder at 0
+            loses badly, because the widest stage is also the longest and it
+            then trains on unwitnessed NIE, which is the weakest signal
+            available.
+
+            None of these reliably beats a single fixed cardinality on a
+            30-step run, so use this to control the schedule and expect no
+            free gain from it. On IOI over five seeds, falling rungs gave a
+            cast mean rank of 27.0 against 32.0 for a fixed half-pool, inside
+            the paired spread, with a steadier count of known heads recovered.
+
+            Each rung is clamped to the witness pool, so the last rung may be
+            given the pool size to pin whatever a world reaches.
+        :param witness_mode: ``"drop"`` or ``"keep"``, as on the sampler.
+            ``None`` keeps ``pci``'s.
+        :param witness_gamma: Which distribution over witness sets a run draws
+            from. ``"uniform"`` leaves the witness logits at their starting
+            value and out of the optimizer, so every eligible set of the right
+            size is equally likely. ``"learned"`` puts them in the same
+            optimizer as the candidate logits, at the same rate: pinning is the
+            high-logit end, so ascent moves toward pinning whatever raises the
+            objective. A sequence of site names is a point mass on that set,
+            written as a finite offset on those logits and left frozen; it
+            needs ``witness_mode="keep"`` and takes ``witness_k`` from the
+            sequence's length unless told otherwise. Everything outside the
+            sequence stops being reachable, so a world pins that set and
+            nothing else; a world reaching only part of it pins that part, and
+            :attr:`StepRecord.witness_mask` says which.
+
+            ``"learned"`` trains whatever ``pci``'s sampler exposes through
+            ``witness_parameters()``, so a
+            :class:`~hydra.samplers.witnesses.ConditionalWitnessSampler` trains
+            its embeddings through the same argument that trains a plain
+            sampler's one vector.
         :param clip_norm: Bound on each gradient element, applied by
             :class:`~pyro.optim.clipped_adam.ClippedAdam` before the update.
             The name comes from pyro; the operation is an element-wise clamp to
@@ -231,11 +332,11 @@ class JuntaLearner:
         :param seed: Fixes the whole run: the prompt schedule, and the stream
             the Gumbel noise behind each subset draw comes off. Two learners
             built with one seed and stepped the same number of times see the
-            same prompts and draw the same subsets, which is what lets two
-            configurations be compared on one set of draws instead of on the
-            difference between two. The stream is the learner's own, so
-            whatever else the caller draws from the ambient RNG neither
-            perturbs a run nor is perturbed by one.
+            same prompts and draw the same subsets, which lets two
+            configurations be compared on one shared set of draws, not on the
+            difference between two separately drawn ones. The stream is the
+            learner's own, so whatever else the caller draws from the ambient
+            RNG neither perturbs a run nor is perturbed by one.
         """
         k_ladder = _dedupe(k_ladder)
         fitted = fit_ladder_to_budget(k_ladder, total_steps)
@@ -261,6 +362,7 @@ class JuntaLearner:
             )
         self.pci = pci
         self.objective = objective
+        self.base = base
         self.total_steps = total_steps
         self.candidate_subsets_per_step = candidate_subsets_per_step
         self.prompts_per_step = prompts_per_step
@@ -281,18 +383,22 @@ class JuntaLearner:
         self._subset_rng = _seeded_rng_state(resolved_seed + 1)
         self._pair_schedule: list[int] = []
         beta_1, beta_2 = derive_betas(total_steps)
+        self._witness_k_ladder = self._resolve_witness_ladder(witness_k_ladder)
         self.optimizer = ClippedAdam(
-            [self.logits],
+            [self.logits, *self._configure_witnesses(witness_k, witness_mode, witness_gamma)],
             lr=derive_lr(total_steps),
             betas=(beta_1, beta_2),
             clip_norm=clip_norm,
         )
+        # After _configure_witnesses, which sets the sampler from witness_k:
+        # the ladder's first rung is what stage 0 actually runs at.
+        self._apply_witness_rung()
 
     @classmethod
     def annealed(
         cls,
         pci: PCI,
-        objective: Callable[[SampleResult], torch.Tensor],
+        objective: Callable[[SampleResult | tuple[SampleResult, SampleResult]], torch.Tensor],
         *,
         total_steps: int,
         k_init: int,
@@ -300,8 +406,13 @@ class JuntaLearner:
         candidate_subsets_per_step: int = 8,
         prompts_per_step: int = 10,
         subset_chunk_size: int | None = None,
+        witness_k: int | None = None,
+        witness_k_ladder: Sequence[int] | None = None,
+        witness_mode: Literal["drop", "keep"] | None = None,
+        witness_gamma: Literal["uniform", "learned"] | Sequence[str] = "uniform",
         clip_norm: float = 10.0,
         seed: int | None = None,
+        base: Literal["factual", "alternative", "both"] = "factual",
     ) -> "JuntaLearner":
         """Derive the ladder from its endpoints and the step budget, then build.
 
@@ -316,8 +427,13 @@ class JuntaLearner:
             candidate_subsets_per_step=candidate_subsets_per_step,
             prompts_per_step=prompts_per_step,
             subset_chunk_size=subset_chunk_size,
+            witness_k=witness_k,
+            witness_k_ladder=witness_k_ladder,
+            witness_mode=witness_mode,
+            witness_gamma=witness_gamma,
             clip_norm=clip_norm,
             seed=seed,
+            base=base,
         )
 
     @property
@@ -353,6 +469,104 @@ class JuntaLearner:
         return list(self.pci.candidates)
 
     @property
+    def witnesses(self) -> list[str]:
+        """``pci``'s witness pool as pyro site names, the column key for
+        :attr:`StepRecord.witness_mask`. Empty when ``pci`` has no witnesses.
+
+        Parallel to ``pci.witness_sampler.witness_names``, which indexes that
+        sampler's logits: ``PCI`` builds one from the other in order."""
+        return list(self.pci.query.witnesses)
+
+    @property
+    def witness_k_ladder(self) -> tuple[int, ...] | None:
+        """Witness cardinality per candidate rung, or None for a fixed one."""
+        return self._witness_k_ladder
+
+    def _resolve_witness_ladder(self, ladder: Sequence[int] | None) -> tuple[int, ...] | None:
+        """Check the ladder against the candidate ladder and clamp to the pool."""
+        if ladder is None:
+            return None
+        ladder = tuple(ladder)
+        if self.pci.witness_sampler is None:
+            raise ValueError("pci was built with witnesses=[]; there is no cardinality to anneal")
+        if len(ladder) != self.n_stages:
+            raise ValueError(
+                f"witness_k_ladder needs one rung per candidate rung: "
+                f"got {len(ladder)} against k_ladder {self._k_ladder}"
+            )
+        if any(rung < 0 for rung in ladder):
+            raise ValueError(f"witness_k_ladder rungs must be non-negative, got {ladder}")
+        pool = len(self.pci.witness_sampler.witness_names)
+        clamped = tuple(min(rung, pool) for rung in ladder)
+        if clamped != ladder:
+            logger.warning("witness_k_ladder {} clamped to the {}-site witness pool as {}", ladder, pool, clamped)
+        return clamped
+
+    def _apply_witness_rung(self) -> None:
+        sampler = self.pci.witness_sampler
+        if self._witness_k_ladder is not None and sampler is not None:
+            sampler.k = self._witness_k_ladder[self._stage]
+
+    def _configure_witnesses(
+        self,
+        witness_k: int | None,
+        witness_mode: Literal["drop", "keep"] | None,
+        witness_gamma: Literal["uniform", "learned"] | Sequence[str],
+    ) -> list[torch.nn.Parameter]:
+        """Apply the witness settings to ``pci``'s sampler, and return the
+        parameters the optimizer should train alongside the candidate
+        logits."""
+        fixed = None if isinstance(witness_gamma, str) else list(witness_gamma)
+        if fixed is None and witness_gamma not in ("uniform", "learned"):
+            raise ValueError(
+                f"witness_gamma must be 'uniform', 'learned' or a sequence of witness names, got {witness_gamma!r}"
+            )
+
+        sampler = self.pci.witness_sampler
+        if sampler is None:
+            if witness_k is not None or witness_mode is not None or witness_gamma != "uniform":
+                raise ValueError(
+                    "pci was built with witnesses=[] and has no witness pool to configure; "
+                    "pass a pool to PCI to use witness_k/witness_mode/witness_gamma"
+                )
+            return []
+
+        if witness_mode is not None:
+            sampler.mode = witness_mode
+        if fixed is not None:
+            if sampler.mode != "keep":
+                raise ValueError(f"a fixed witness_gamma needs witness_mode='keep', got {sampler.mode!r}")
+            witness_k = len(fixed) if witness_k is None else witness_k
+        if witness_k is not None:
+            if not 0 <= witness_k <= len(sampler.witness_names):
+                raise ValueError(
+                    f"witness_k must satisfy 0 <= witness_k <= {len(sampler.witness_names)}, got {witness_k}"
+                )
+            sampler.k = witness_k
+
+        if fixed is not None:
+            unknown = sorted(set(fixed) - set(self.witnesses))
+            if unknown:
+                raise ValueError(f"witness_gamma names sites outside pci's witness pool: {unknown}")
+            # This fixes the set through reachability: a logit offset large
+            # enough to win every Gumbel round is also large enough to hit
+            # soft_topk's suppression ceiling, and it leaves a tail of draws
+            # that pin something else. An unreachable witness is never
+            # eligible, so the set is exact.
+            keep = torch.zeros_like(sampler.downstream_indicator[0])
+            keep[[self.witnesses.index(name) for name in fixed]] = True
+            sampler.downstream_indicator &= keep
+
+        if witness_gamma != "learned":
+            return []
+        if sampler.k == 0:
+            logger.warning(
+                "witness_gamma='learned' with witness_k=0: no world pins anything, so the witness "
+                "parameters have no path to the objective and the run trains the candidate logits alone"
+            )
+        return sampler.witness_parameters()
+
+    @property
     def logits(self) -> torch.nn.Parameter:
         """``pci``'s causal candidate inclusion logits"""
         return self.pci.cand_sampler.logits
@@ -376,12 +590,34 @@ class JuntaLearner:
 
         A step straddles two passes when the pool does not divide evenly, which
         keeps every pair's count equal within a pass, so no remainder is
-        stranded.
+        stranded. A straddle must not hand back the same pair twice, though:
+        :class:`~hydra.utils.io.SampleResult` rejects a world whose row repeats
+        an index, and a run that hits one dies mid-training. So a pair already
+        in this step is stepped over and left where it is, to be taken by the
+        next one. Coverage is unaffected: nothing is dropped, only deferred.
+
+        This never fired until a task arrived whose pool did not divide evenly:
+        IOI, SVA and induction all yield 70 train pairs against a step of 10,
+        while arithmetic's modal-length filter left 55.
+
+        :raises ValueError: if the pool is smaller than one step, so distinct
+            pairs cannot be drawn at all.
         """
-        while len(self._pair_schedule) < self.prompts_per_step:
-            self._pair_schedule.extend(torch.randperm(self.pci.llm_sampler.n_pairs, generator=self._pair_rng).tolist())
-        taken = self._pair_schedule[: self.prompts_per_step]
-        del self._pair_schedule[: self.prompts_per_step]
+        n_pairs = self.pci.llm_sampler.n_pairs
+        if n_pairs < self.prompts_per_step:
+            raise ValueError(
+                f"prompts_per_step ({self.prompts_per_step}) exceeds the harvested pool ({n_pairs}), "
+                "so a step cannot draw distinct pairs"
+            )
+        taken: list[int] = []
+        while len(taken) < self.prompts_per_step:
+            if not self._pair_schedule:
+                self._pair_schedule.extend(torch.randperm(n_pairs, generator=self._pair_rng).tolist())
+            position = next((i for i, pair in enumerate(self._pair_schedule) if pair not in taken), None)
+            if position is None:  # every pair left in this pass is already in this step
+                self._pair_schedule.extend(torch.randperm(n_pairs, generator=self._pair_rng).tolist())
+                continue
+            taken.append(self._pair_schedule.pop(position))
         return taken
 
     @contextlib.contextmanager
@@ -416,6 +652,8 @@ class JuntaLearner:
 
         chunk_masks: list[torch.Tensor] = []
         chunk_scores: list[torch.Tensor] = []
+        chunk_witness: list[torch.Tensor] = []
+        witnesses = self.witnesses
         drawn = 0
         while drawn < self.candidate_subsets_per_step:
             n_worlds = min(self.subset_chunk_size, self.candidate_subsets_per_step - drawn)
@@ -424,7 +662,7 @@ class JuntaLearner:
                     n_worlds=n_worlds,
                     world_batch_size=n_worlds,
                     pair_indices=pairs,
-                    base="factual",
+                    base=self.base,
                     reseed=False,
                     enable_grad=True,
                 )
@@ -432,10 +670,19 @@ class JuntaLearner:
             # Summed and divided by the whole step's count, so the chunks add
             # up to the mean over every subset at any mix of chunk sizes.
             (-scores.sum() / self.candidate_subsets_per_step).backward()
+            # base="both" hands the objective a (factual, alternative) pair;
+            # both halves share one draw's masks, so either indexes the same
+            # indicators/witnesses for this step's bookkeeping.
+            bookkept = result[0] if isinstance(result, tuple) else result
             chunk_masks.append(
-                _snapshot(torch.stack([result.candidate_indicators[name] for name in self.candidates], dim=-1))
+                _snapshot(torch.stack([bookkept.candidate_indicators[name] for name in self.candidates], dim=-1))
             )
             chunk_scores.append(_snapshot(scores))
+            chunk_witness.append(
+                _snapshot(torch.stack([bookkept.witness_indicators[name] for name in witnesses], dim=-1))
+                if witnesses
+                else torch.zeros(n_worlds, 0)
+            )
             drawn += n_worlds
 
         logit_grad = _snapshot(self.logits.grad) if self.logits.grad is not None else torch.zeros_like(self.logits)
@@ -466,6 +713,8 @@ class JuntaLearner:
             objective=self._attribute(selection_mask, subset_score),
             selection_log_prob=_snapshot(torch.log_softmax(self.logits, dim=-1)),
             logit_grad=logit_grad,
+            witness_mask=torch.cat(chunk_witness),
+            witness_names=tuple(witnesses),
         )
 
     def advance_stage(self, reason: str = "manual") -> int | None:
@@ -475,6 +724,7 @@ class JuntaLearner:
             return None
         self._stage += 1
         self.pci.cand_sampler.k = self.k
+        self._apply_witness_rung()
         # Jaccard across the boundary would compare sets of different size and
         # read as instability, so the next step starts fresh.
         self._previous_support = None
@@ -532,9 +782,9 @@ def derive_n_stages(total_steps: int) -> int:
 def fit_ladder_to_budget(k_ladder: Sequence[int], total_steps: int) -> tuple[int, ...]:
     """Thin ``k_ladder`` until every stage can run ``MIN_STAGE_STEPS`` steps.
 
-    A ladder longer than the budget supports is not a curriculum, it is a fixed
-    schedule: each rung ends on its ceiling on the step it starts, and the
-    logits never learn anything at any ``k``. Both endpoints survive the
+    A ladder longer than the budget supports runs as a fixed schedule: each
+    rung ends on its ceiling on the step it starts, and the logits never learn
+    anything at any ``k``. Both endpoints survive the
     thinning, so the run still starts as broad and ends as narrow as asked.
     """
     affordable = max(1, total_steps // MIN_STAGE_STEPS)
@@ -615,13 +865,13 @@ def jaccard_overlap(current: Sequence[int], previous: Sequence[int] | None) -> f
 
 
 def separation_margin(logits: torch.Tensor, k: int, top_fraction: float = 0.2) -> float:
-    """How far the k-th candidate sits above the (k+1)-th, on the scale of the
-    active set's spread.
+    """How far the k-th candidate stands above the (k+1)-th, on the scale of
+    the active set's spread.
 
     Normalized by a spread because logits are defined only up to an additive
     constant: a divisor that moved with a uniform shift would report a
-    different margin for identical behavior. ``nan`` while
-    the logits are still flat, since no separation exists to measure.
+    different margin for identical behavior. ``nan`` while the logits are still
+    flat, since no separation exists to measure.
     """
     if k >= logits.numel():
         return float("nan")
@@ -713,8 +963,6 @@ def check_config(pci: PCI, total_steps: int, k_ladder: Sequence[int]) -> None:
     pool = len(pci.candidates)
     if not all(1 <= k <= pool for k in k_ladder):
         raise ValueError(f"every rung must satisfy 1 <= k <= {pool}, got {tuple(k_ladder)}")
-    if any(earlier < later for earlier, later in zip(k_ladder, k_ladder[1:])):
-        raise ValueError(f"k_ladder must not increase, got {tuple(k_ladder)}")
     if len(k_ladder) < MIN_STAGES:
         logger.warning(
             "k_ladder has {} stages ({}), under the floor of {}. E = T/S is calibrated off this "

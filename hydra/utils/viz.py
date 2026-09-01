@@ -1,10 +1,10 @@
 """Plotting helpers for a :func:`~hydra.graph.build_causal_graph` graph.
 
-A real model's graph is its own transitive closure -- direct-dependency
-drawing needs :func:`networkx.transitive_reduction` first, which is why
-:func:`draw_graph` always takes both the reduced graph (for layout and
-edges) and the original (for node/edge metadata ``transitive_reduction``
-does not carry over).
+A real model's graph is its own transitive closure, so drawing direct
+dependencies means running :func:`networkx.transitive_reduction` first.
+:func:`draw_graph` therefore takes both the reduced graph (for layout and
+edges) and the original, which still carries the node and edge metadata
+``transitive_reduction`` drops.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def draw_graph(
 ) -> plt.Axes:
     """Draw ``reduced``, colored and labeled from ``full_graph``'s metadata.
 
-    :param reduced: The graph to draw -- typically ``nx.transitive_reduction(full_graph)``,
+    :param reduced: The graph to draw, typically ``nx.transitive_reduction(full_graph)``
         or a reduction of an induced subgraph of it.
     :param full_graph: Supplies ``traced``/``approximate``/``kind`` node and edge
         attributes for every node in ``reduced``; ``transitive_reduction`` drops them.

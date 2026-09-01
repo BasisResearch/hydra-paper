@@ -35,7 +35,7 @@ class FakeUnsafeModel(nn.Module):
     """Two hooked layers with a data-dependent op between them.
 
     ``.item()`` has no value under ``FakeTensorMode``, so the probe fails after
-    ``layer_a`` — ``layer_b`` is never reached and its ``event_dim`` is not cached.
+    ``layer_a``. ``layer_b`` is never reached and its ``event_dim`` is not cached.
     ``layer_a`` fires before the unsafe op, so its cache entry is populated.
     """
 

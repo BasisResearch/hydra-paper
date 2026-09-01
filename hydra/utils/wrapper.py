@@ -67,8 +67,8 @@ class _SliceSite:
     A head site slices the feature axis (``index = (Ellipsis, col_slice)``); a
     position site slices the token axis one slot wide, keeping the feature axis
     (``index = (Ellipsis, slice(p, p + 1), slice(None))``).  ``children`` are
-    finer sub-sites that refine *this* slice — position sites nested under a head
-    site — giving the whole → head → position refinement hierarchy.  Both axes are
+    finer sub-sites that refine *this* slice (position sites nested under a head
+    site), giving the whole → head → position refinement hierarchy.  Both axes are
     addressed from the right, so the same index works under ``BatchedWorldCounter``
     ``factual``'s left-prepended world dims.
     """
@@ -92,8 +92,8 @@ class UnsupportedOutputTypeError(TypeError):
 class UnsupportedModuleReuseError(RuntimeError):
     """Raised when a hooked module fires more than once in one forward pass.
 
-    A module reused within a pass — a weight-tied *module* object, or recurrent
-    reuse of the same block — emits its ``pyro.sample`` site name twice, which
+    A module reused within a pass (a weight-tied *module* object, or recurrent
+    reuse of the same block) emits its ``pyro.sample`` site name twice, which
     collides.  ``poutine.trace`` rejects this only with an opaque error and
     interventional handlers miss it entirely, so the wrapper raises here instead.
     Resolution: exclude the module from ``output_sites`` or ``input_sites``.
@@ -193,21 +193,21 @@ def _infer_input_io(path: str, args: tuple, kwargs: dict) -> tuple[Callable, Cal
 class HookedModel:
     """An ``nn.Module`` instrumented to emit Pyro sample sites.
 
-    Each site samples from ``dist.Delta(activation, event_dim=n)`` — zero
-    log-prob, but visible to ChiRho effect handlers.  Prefer :func:`as_pyro_model`
+    Each site samples from ``dist.Delta(activation, event_dim=n)``, zero
+    log-prob but visible to ChiRho effect handlers.  Prefer :func:`as_pyro_model`
     over constructing this directly.
 
-    * **Hook lifetime.** ``remove=True`` (default) installs hooks per call and
+    * Hook lifetime: ``remove=True`` (default) installs hooks per call and
       removes them in a ``finally``; ``remove=False`` installs once and leaves the
       model mutated, so any forward pass fires the sites until :meth:`remove_hooks`.
-    * **Probe pass.** The first call runs a FakeTensor probe to order sites by
+    * Probe pass: the first call runs a FakeTensor probe to order sites by
       execution order and cache each ``event_dim``, so ``site_names`` is
       execution-ordered and ``BatchedWorldCounterfactual`` spawns no extra world
       axes.
-    * **Autograd.** A ``do()`` value is substituted into the graph: a
+    * Autograd: a ``do()`` value is substituted into the graph. A
       graph-connected replacement differentiates through the intervention, a
       detached one cuts the gradient to upstream parameters.
-    * **Slice sites.** ``<site>:head{h}`` and ``<site>:pos{p}`` are emitted per
+    * Slice sites: ``<site>:head{h}`` and ``<site>:pos{p}`` are emitted per
       ``split_heads`` / ``split_positions``; see :func:`as_pyro_model`.
 
     :param model: Module to instrument.
@@ -357,9 +357,9 @@ class HookedModel:
         (possibly already intervened) parent activation.  Each node's slice is
         sampled from ``tensor`` and recursively refined by its ``children``
         (position sites under a head), then all patched slices are written into a
-        single clone.  Sibling slices never overlap — heads partition the feature
-        axis, positions pick distinct token slots — so sampling each from
-        ``tensor`` rather than from a progressively-patched result is equivalent,
+        single clone.  Sibling slices never overlap: heads partition the feature
+        axis, and positions pick distinct token slots. So sampling each from
+        ``tensor`` is equivalent to sampling from a progressively-patched result,
         and the one-clone scatter cannot clobber an earlier patch.
 
         The whole → head → position hierarchy falls out of the recursion:
@@ -477,8 +477,8 @@ class HookedModel:
                 raise ValueError(
                     f"split_heads key '{base}' does not resolve to a head-separable site (no "
                     f"registered geometry for '{module_path}' on the '{hook_type}' side, and no "
-                    f"explicit HeadSpec was given). This usually means the wrong side was named "
-                    f"-- e.g. an output projection is often separable on ':in', not ':out'."
+                    f"explicit HeadSpec was given). This usually means the wrong side was named: "
+                    f"an output projection is often separable on ':in' rather than ':out'."
                 )
             return None
 
@@ -609,7 +609,7 @@ class HookedModel:
 
         # On first call, run a FakeTensor probe to populate the cache and
         # determine true forward-pass execution order.  Probe hooks do not call
-        # pyro.sample, so counterfactual handlers have nothing to intercept —
+        # pyro.sample, so counterfactual handlers have nothing to intercept:
         # activation shapes remain at their original ndim regardless of context.
         # (With no sites there is nothing to probe; skip the fake forward, which
         # would otherwise re-run every call since cache never fills.)
@@ -699,8 +699,8 @@ class HookedModel:
             # lazily in the real hook from the live activation.  That is fine for the
             # first site, but for a downstream site under an active counterfactual the
             # real activation is already world-expanded, so the lazily inferred
-            # event_dim is too large and silently corrupts the world axis — the exact
-            # failure the probe exists to prevent.  Warn instead of hiding it.
+            # event_dim is too large and silently corrupts the world axis. That is
+            # the exact failure the probe exists to prevent, so it surfaces as a warning.
             missing = [name for name, module in self._sites if (id(module), _parse_site(name)[1]) not in cache]
             if missing:
                 detail = (
@@ -794,10 +794,10 @@ def as_pyro_model(
     on the first forward pass.  See ``docs/source/sliced_interventions.ipynb`` for
     the full walkthrough.
 
-    * ``<site>`` — always emitted; aliases the activation at no cost when unpatched.
-    * ``<site>:head{h}`` (``:head{h}:{q,k,v}`` for fused qkv) — when head-split; on
+    * ``<site>``: always emitted; aliases the activation at no cost when unpatched.
+    * ``<site>:head{h}`` (``:head{h}:{q,k,v}`` for fused qkv): when head-split, on
       by default for head-separable sites, controlled by ``split_heads``.
-    * ``<site>:pos{p}`` / ``<site>:head{h}:pos{p}`` — only when ``split_positions``
+    * ``<site>:pos{p}`` / ``<site>:head{h}:pos{p}``: only when ``split_positions``
       names the site; slices the token axis (dim ``-2``) one slot wide.
 
     Example::

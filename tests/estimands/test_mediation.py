@@ -7,7 +7,7 @@ import torch
 from chirho.interventional.handlers import do
 
 from hydra.estimands import mediation
-from hydra.estimands.mediation import natural_indirect_effect, pure_indirect_effect
+from hydra.estimands.mediation import natural_indirect_effect, nie_plus_pie, pure_indirect_effect
 from hydra.pci import PCI
 from hydra.utils.io import Query, SampleResult
 from tests.estimands.conftest import HEADS, build_toy_pci
@@ -45,7 +45,7 @@ def _select(result, candidate: str) -> torch.Tensor:
 
 def _nie(pci: PCI, metric, *, n_worlds: int, world_batch_size: int, data_batch_size: int, **sample_kwargs):
     """Two-step helper mirroring the intended real usage: draw a factual
-    SampleResult via pci.sample(), then reduce it with natural_indirect_effect --
+    SampleResult via pci.sample(), then reduce it with natural_indirect_effect,
     which never samples anything itself."""
     result = pci.sample(
         n_worlds=n_worlds,
@@ -114,7 +114,7 @@ def test_natural_indirect_effect_matches_hand_rolled_do(toy_pci):
     """NIE for one candidate must match forcing that site to its own
     alternative activation on the factual encoding. The do() names no witness
     action, so agreement also proves no witness is silently active in the
-    sampled result, even though toy_pci carries a real pool (k_drop=2, default
+    sampled result, even though toy_pci carries a real pool (witness_k=2, default
     witnesses=None). NIE is baseline minus patched, Pearl's TE=NDE+NIE
     convention, so the sign is opposite the raw do() difference."""
     assert toy_pci.witness_sampler is not None
@@ -183,6 +183,22 @@ def test_base_both_measures_nie_and_pie_on_the_same_worlds(toy_pci):
     assert nie_result.candidate_names == pie_result.candidate_names
     assert torch.equal(nie_result.active, pie_result.active)
     torch.testing.assert_close(nie_result.pair_indices, pie_result.pair_indices)
+
+
+def test_nie_plus_pie_is_the_signed_sum_of_both_estimands(toy_pci):
+    """nie_plus_pie composes the two existing estimands rather than
+    reimplementing them, so it must agree with computing each by hand on the
+    same base="both" draw and adding the results."""
+    factual, alternative = toy_pci.sample(n_worlds=100, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
+
+    combined = nie_plus_pie(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
+
+    nie_result = natural_indirect_effect(factual, clean_baseline, _logit_diff)
+    pie_result = pure_indirect_effect(alternative, alternative_baseline, _logit_diff)
+    expected = nie_result.values.mean(dim=-1) + pie_result.values.mean(dim=-1)
+    torch.testing.assert_close(combined, expected)
 
 
 def test_seeded_pci_gives_reproducible_results(toy_pci):
@@ -261,7 +277,7 @@ def test_a_multi_candidate_world_is_measured_as_a_set():
     """Above k=1 a world's value is the effect of its whole active set. The
     row records which candidates that was, and nothing claims to say which of
     them earned the number."""
-    pci = build_toy_pci(n_pairs=2, k=2, k_drop=0, seed=0, witnesses=[])
+    pci = build_toy_pci(n_pairs=2, candidate_k=2, seed=0, witnesses=[])
     result = pci.sample(4, batch_size=1, base="factual")
     effect = natural_indirect_effect(result, pci.llm_sampler.clean()["target_logits"], _logit_diff)
 
@@ -283,7 +299,7 @@ def test_pair_indices_identify_the_exact_row_each_observation_came_from():
     clear of toy_pci's seed=0. That one is a degenerate draw for a
     2-candidate, k=1 sampler, where every world in a batch lands on the same
     candidate, confirmed directly against CausalCandidateSampler."""
-    pci = build_toy_pci(n_pairs=3, k_drop=0, witnesses=[])
+    pci = build_toy_pci(n_pairs=3, witnesses=[])
     candidate = HEADS[0]
     llm_sampler = pci.llm_sampler
     clean_vals, alternative_vals = llm_sampler.clean(), llm_sampler.alternative()
@@ -331,12 +347,12 @@ def test_sweep_pairs_false_still_supports_independent_redraws_per_batch(toy_pci)
     assert len(distinct_pair_draws) > 1, "every batch drew the exact same prompt pairs"
 
 
-def _witness_pci(k_drop: int, **kwargs) -> PCI:
-    """A one-candidate pool, so k=1 makes it active in every world and its
-    downstream reach is the whole eligible witness set. Nothing is stochastic
-    on the candidate axis, which is what lets a pinning count be asserted
-    exactly."""
-    return build_toy_pci(candidates=HEADS[:1], k_drop=k_drop, seed=0, **kwargs)
+def _witness_pci(witness_k: int, **kwargs) -> PCI:
+    """A one-candidate pool, so candidate_k=1 makes it active in every world
+    and its downstream reach is the whole eligible witness set. Nothing is
+    stochastic on the candidate axis, which is what lets a pinning count be
+    asserted exactly."""
+    return build_toy_pci(candidates=HEADS[:1], witness_k=witness_k, seed=0, **kwargs)
 
 
 def _witness_effect(pci: PCI, n_worlds: int = 6):
@@ -452,8 +468,8 @@ def test_witnesses_and_candidates_share_one_encoding():
 
 
 def test_nie_matches_a_hand_rolled_do_with_every_witness_pinned():
-    """The case where pinning changes the answer. k_drop=0 pins the
-    candidate's whole downstream reach in every world, and the effect still
+    """The case where pinning changes the answer. Dropping none of them pins
+    the candidate's whole downstream reach in every world, and the effect still
     matches a do() that forces the candidate and holds each of its witnesses
     at its own clean value. No separate estimand is needed: the formula
     conditions on whatever the sample already pinned."""

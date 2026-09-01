@@ -60,7 +60,7 @@ def test_oscillation_cannot_pass_by_averaging_out():
 
 
 def test_shrinking_margin_blocks_a_settled_set():
-    """Stable overlap with a closing gap means about to flip, not resolved."""
+    """Stable overlap with a closing gap still means the set is about to flip."""
     n = 15
     assert stage_should_end(_run([1.0] * n, [float(n - i) for i in range(n)]), ceiling=CEILING) is None
 
@@ -83,8 +83,8 @@ def test_a_stage_that_settles_on_its_last_step_reads_as_earned():
 
 def test_a_short_stage_can_still_earn_its_transition():
     """The trigger reads a window proportional to the stage, so a stage of
-    MIN_STAGE_STEPS is short, not unreadable. Below this fix its EMA asked for
-    more memory than the ceiling allowed and every stage timed out."""
+    MIN_STAGE_STEPS is short but still readable. Before this fix, its EMA
+    asked for more memory than the ceiling allowed, and every stage timed out."""
     records = _run([float("nan"), 1.0, 1.0], [0.0, 1.0, 2.0])
     assert stage_should_end(records, ceiling=MIN_STAGE_STEPS) == "earned"
 
@@ -118,17 +118,30 @@ def test_advance_returns_none_at_the_end_of_the_ladder(make_pci):
 
 
 def test_advance_clears_the_overlap_reference(make_pci):
-    """Top-k sets of different size are not comparable, so the first step of a
-    new stage must record nan rather than a spurious instability."""
+    """Top-k sets of different size have no valid basis for comparison. The
+    first step of a new stage therefore records nan, avoiding a spurious
+    instability score."""
     learner = JuntaLearner(make_pci(k=4), lambda r: None, total_steps=100, k_ladder=[4, 2], prompts_per_step=2)
     learner._previous_support = [0, 1, 2, 3]
     learner.advance_stage()
     assert learner._previous_support is None
 
 
-def test_ladder_must_not_increase(make_pci):
-    with pytest.raises(ValueError, match="must not increase"):
-        JuntaLearner(make_pci(k=2), lambda r: None, total_steps=100, k_ladder=[2, 4], prompts_per_step=2)
+def test_a_rising_ladder_runs(make_pci):
+    """The reverted-schedule control in :mod:`hydra.evaluation.nie_witness`
+    trains on a rising ladder."""
+    pci = make_pci(k=2)
+    learner = JuntaLearner(pci, lambda r: None, total_steps=100, k_ladder=[2, 4, 8], prompts_per_step=2)
+    assert learner.k_ladder == (2, 4, 8)
+    assert learner.advance_stage() == 4
+    assert pci.cand_sampler.k == 4
+
+
+def test_a_one_rung_ladder_never_advances(make_pci):
+    """The no-annealing control: one rung takes the whole budget."""
+    learner = JuntaLearner(make_pci(k=1), lambda r: None, total_steps=100, k_ladder=[1], prompts_per_step=2)
+    assert learner.k_ladder == (1,)
+    assert learner.advance_stage() is None
 
 
 def test_rungs_must_fit_the_pool(make_pci):

@@ -1,6 +1,6 @@
 """Tests for HookedModel hook registration and teardown.
 
-Uses small synthetic PyTorch models only — no HuggingFace dependencies.
+Uses small synthetic PyTorch models only. No HuggingFace dependencies.
 """
 
 import pyro.poutine as poutine
@@ -148,7 +148,7 @@ def test_remove_false_installs_hooks_only_once(model: TwoLayerModel, x: torch.Te
     handles_after_first = list(pm._handles)
     pm(x)
     pm(x)
-    # Same handle objects and same count → hooks were not re-registered.
+    # Same handle objects and same count: the wrapper did not re-register the hooks.
     assert pm._handles == handles_after_first
     assert len(pm._handles) == 2
     assert len(model.layer_a._forward_hooks) == 1
@@ -217,13 +217,11 @@ def test_as_pyro_model_threads_remove_false(model: TwoLayerModel, x: torch.Tenso
 
 # ChiRho counterfactual interventions prepend "world" dimensions to the left of
 # a site's value, producing shapes like [World, 1, 1, batch, event] (and several
-# stacked world dims when multiple sites are intervened on).  This PR only checks
-# that such shapes *broadcast* correctly with the toy model;
-# the tensors are hand-made rather than
-# produced by a real ChiRho intervention (that lands in a later PR).
-# Note also that this does not generalize to GPT-2 architecture
-# which in fact hard codes tensor rank. The solution is to modify
-# that model code in a few lines that matter, but that's a separate PR.
+# stacked world dims when multiple sites are intervened on). This PR only checks
+# that such shapes broadcast correctly with the toy model: the tensors are
+# hand-made, not produced by a real ChiRho intervention (that lands in a later
+# PR). GPT-2 hard-codes tensor rank, so this broadcasting does not carry over
+# there; fixing it takes a few lines of model code, in a separate PR.
 WORLD_SHAPES = [
     pytest.param((2, 4), id="plain"),
     pytest.param((3, 1, 1, 2, 4), id="single_world"),
@@ -345,7 +343,7 @@ def test_reused_module_raises_bare(x: torch.Tensor) -> None:
 
 def test_reused_module_raises_under_do(x: torch.Tensor) -> None:
     # The path Pyro misses: under do() the duplicate site is silent (it would
-    # intervene on every firing).  The guard turns that into a clear error.
+    # intervene on every firing). The guard turns that into a clear error.
     pm = as_pyro_model(ReusedCellModel(), output_sites=["cell"])
     with pytest.raises(UnsupportedModuleReuseError, match="cell"):
         with do(actions={"cell:out": torch.zeros(2, 4)}):
@@ -354,7 +352,7 @@ def test_reused_module_raises_under_do(x: torch.Tensor) -> None:
 
 def test_reuse_guard_resets_across_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
     # A non-reused site fired once per pass must not trip the guard on repeated
-    # calls — the per-pass fired-name set is cleared each __call__.
+    # calls. The per-pass fired-name set is cleared each __call__.
     pm = as_pyro_model(model, output_sites=["layer_a"], remove=False)
     for _ in range(3):
         pm(x)  # no UnsupportedModuleReuseError

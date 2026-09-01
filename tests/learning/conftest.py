@@ -1,28 +1,31 @@
 """Fixtures for hydra.learning tests.
 
-The PCI behind ``make_pci`` is parametrized over two backends, the same split
-as tests/test_pci.py:
+The PCI behind ``make_pci`` is parametrized over three backends, the first two
+the same split as tests/test_pci.py:
 
 - ``toygpt``: :class:`~hydra.models.toy.ToyLM`, weight-free and tokenizer
   compatible. No download, runs every time.
 - ``gpt2``: real pretrained GPT-2 on a small IOI pool, marked ``gpt2`` and
   pinned to that xdist group so it shares the session-scoped checkpoint.
+- ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
+  toy prompts, so the learner runs against grouped-query attention and
+  ``o_proj:in`` head sites. No download.
 
-Both give an 8-candidate pool (2 layers by 4 heads), enough for a ladder with
-more than one rung.
+All three give an 8-candidate pool (2 layers by 4 heads), enough for a ladder
+with more than one rung.
 """
 
 import copy
 from collections.abc import Callable, Sequence
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import pytest
 import torch
+from transformers import Qwen3Config, Qwen3ForCausalLM
 
-import hydra.models.gpt2  # noqa: F401 (registers GPT2LMHeadModel's rank-agnostic patch)
+from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.models.toy import ToyLM, ToyTokenizer
 from hydra.pci import PCI
-from hydra.utils.ioi_dataset import make_ioi_dataset
 
 NAMES = ["alice", "bob", "carol", "dave", "erin", "frank", "gina", "hank"]
 N_LAYERS, N_HEADS = 2, 4
@@ -69,6 +72,42 @@ def _toygpt_ingredients() -> Ingredients:
     )
 
 
+def _qwen3_ingredients() -> Ingredients:
+    """Real Qwen3 attention over the toy corpus, with a matching toy vocabulary.
+
+    Two layers of four query heads over two key/value heads, so the candidate
+    pool is the same size as the other two backends while the head sites come
+    from ``o_proj:in`` under grouped-query attention.
+    """
+    i_s, i_n = _prompt_pairs()
+    tokenizer = ToyTokenizer(i_s + i_n)
+    torch.manual_seed(0)
+    model = Qwen3ForCausalLM(
+        Qwen3Config(
+            hidden_size=16,
+            intermediate_size=32,
+            num_hidden_layers=N_LAYERS,
+            num_attention_heads=N_HEADS,
+            num_key_value_heads=2,
+            head_dim=4,
+            vocab_size=tokenizer.vocab_size,
+        )
+    )
+    model.eval()
+    return Ingredients(
+        model=model,
+        tokenizer=tokenizer,
+        i_s=i_s,
+        i_n=i_n,
+        candidates=[
+            f"model.layers.{layer}.self_attn.o_proj:in:head{head}"
+            for layer in range(N_LAYERS)
+            for head in range(N_HEADS)
+        ],
+        target_tokens=[["ball"]] * len(i_s),
+    )
+
+
 @pytest.fixture(scope="module")
 def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     """Built once per module and reused by every ``make_pci`` call in it.
@@ -92,7 +131,7 @@ def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
         candidates=[
             f"transformer.h.{layer}.attn.c_proj:in:head{head}" for layer in GPT2_LAYERS for head in range(N_HEADS)
         ],
-        target_tokens=[tokenizer.convert_ids_to_tokens([token_id]) for token_id in star.io_tokenIDs],
+        target_tokens=[tokenizer.convert_ids_to_tokens([token_id]) for token_id in star.correct_tokenIDs],
     )
 
 
@@ -100,6 +139,7 @@ def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     scope="module",
     params=[
         pytest.param("toygpt", id="toygpt"),
+        pytest.param("qwen3", id="qwen3"),
         pytest.param(
             "gpt2",
             marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")],
@@ -113,7 +153,9 @@ def model_kind(request: pytest.FixtureRequest) -> str:
 
 @pytest.fixture
 def ingredients(model_kind: str, request: pytest.FixtureRequest) -> Ingredients:
-    return _toygpt_ingredients() if model_kind == "toygpt" else request.getfixturevalue("gpt2_ingredients")
+    builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients}
+    builder = builders.get(model_kind)
+    return builder() if builder else request.getfixturevalue("gpt2_ingredients")
 
 
 @pytest.fixture
@@ -124,7 +166,19 @@ def make_pci(ingredients: Ingredients) -> Callable[..., PCI]:
     learner alone in the picture; pass ``witnesses=None`` for the full
     reachable pool."""
 
-    def build(k: int = 1, *, witnesses: Sequence[str] | None = (), k_drop: int = 0, **kwargs) -> PCI:
+    def build(
+        k: int = 1,
+        *,
+        witnesses: Sequence[str] | None = (),
+        witness_k: int | None = None,
+        witness_mode: Literal["drop", "keep"] | None = None,
+        **kwargs,
+    ) -> PCI:
+        # witnesses=() takes PCI's no-witness branch, which requires both
+        # witness arguments to stay None.
+        if witnesses is None or len(witnesses) > 0:
+            witness_k = 0 if witness_k is None else witness_k
+            witness_mode = witness_mode or "drop"
         return PCI(
             ingredients.model,
             ingredients.tokenizer,
@@ -132,8 +186,9 @@ def make_pci(ingredients: Ingredients) -> Callable[..., PCI]:
             i_n=ingredients.i_n,
             candidates=ingredients.candidates,
             target_tokens=ingredients.target_tokens,
-            k=k,
-            k_drop=k_drop,
+            candidate_k=k,
+            witness_k=witness_k,
+            witness_mode=witness_mode,
             logits_site="lm_head:out:posEND",
             witnesses=witnesses,
             seed=0,

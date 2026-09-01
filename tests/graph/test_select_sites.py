@@ -42,12 +42,12 @@ def test_result_is_sorted_and_deduplicated(x):
 
 def test_empty_string_name_matches_only_head_family_sites_not_everything(x):
     """ "" is a substring of every node's id, so it name-matches the whole
-    graph indiscriminately -- but that same universal match makes it a
-    head-family match too (every head-separable node contains "" as a
+    graph indiscriminately. But that same universal match also makes it a
+    head-family match (every head-separable node contains "" as a
     substring), which triggers the head-vs-whole-module preference and
-    silently drops every non-head-separable node. The result is not "every
-    site in the graph"; it is only every head-separable one -- layer_b/
-    layer_c (whole-module, no head geometry) never appear."""
+    silently drops every non-head-separable node. The result is only every
+    head-separable site, not "every site in the graph": layer_b/layer_c
+    (whole-module, no head geometry) never appear."""
     graph = _sequential_head_graph(x)
     result = select_sites(graph, "")
     assert result == ["layer_a:out:head0", "layer_a:out:head1"]
@@ -104,7 +104,7 @@ def test_positions_with_no_matching_refinement_returns_empty_not_an_error(x):
 def test_positions_empty_list_matches_nothing():
     """positions=[] is an active, unsatisfiable filter, not "no filter":
     no node's position label can be a member of an empty set, so every node
-    is rejected -- unlike positions=None, which applies no such filter."""
+    is rejected. positions=None applies no such filter."""
     torch.manual_seed(0)
     model = ToyGPT(embed_dim=8, num_heads=2, num_layers=1)
     x = torch.randn(1, 3, 8)
@@ -116,7 +116,7 @@ def test_positions_empty_list_matches_nothing():
 
 def test_bare_projection_name_prefers_head_family_over_whole_module():
     """ToyMLP's c_proj shares a literal name with ToyAttention's, but has no
-    head structure -- select_sites must not return it when "c_proj" resolves
+    head structure. select_sites must not return it when "c_proj" resolves
     to attention heads."""
     torch.manual_seed(0)
     model = ToyGPT(embed_dim=8, num_heads=2, num_layers=1)
@@ -131,7 +131,7 @@ def test_bare_projection_name_prefers_head_family_over_whole_module():
 
 def test_mixed_head_and_whole_module_names_both_resolve_correctly():
     """A head-matched name in the same call as a whole-module-only name must
-    not suppress the whole-module name's legitimate match -- the head-vs-
+    not suppress the whole-module name's legitimate match. The head-vs-
     whole-module preference applies per matched name, not to the whole query."""
     torch.manual_seed(0)
     model = ToyGPT(embed_dim=8, num_heads=2, num_layers=1)
@@ -213,7 +213,7 @@ def test_at_layer_number_works_on_llama_path_convention():
 
 
 def test_at_layer_number_respects_gqa_fewer_kv_heads():
-    """A bare layer number means "every head in this layer" -- for k_proj/
+    """A bare layer number means "every head in this layer". For k_proj/
     v_proj under GQA that must still be the smaller kv head count, not the
     query head count, the same distinction test_at_coordinate_gqa_fewer_kv_heads_than_query
     already locks in for the exact-coordinate path."""
@@ -247,8 +247,8 @@ def test_at_coordinate_against_non_head_separable_name_raises():
 def test_at_mixes_layer_breadth_and_exact_coordinates_in_one_call():
     """A bare layer number and an exact coordinate can appear in the same
     `at` list: everything in the given layers, plus exactly the given
-    coordinates elsewhere -- the whole point of unifying layers/heads into
-    one parameter instead of two mutually exclusive ones."""
+    coordinates elsewhere. That is the whole point of unifying layers/heads
+    into one parameter instead of two mutually exclusive ones."""
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids, expand_heads=True)
     result = select_sites(graph, "c_proj", at=[0, (1, 1)])
@@ -281,7 +281,7 @@ def test_at_coordinate_and_positions_together_raises_when_never_expanded():
 def test_bare_name_still_prefers_head_family_after_full_position_expansion():
     """Regression: expand_positions strips kind="head" from every node it
     refines. Once no kind="head" node remains for a name, the head-vs-whole-
-    module preference guard must still work -- it cannot silently go blind
+    module preference guard must still work. It cannot silently go blind
     and let an unrelated whole-module site (e.g. mlp.c_proj) leak into a
     bare, unnarrowed call."""
     model, token_ids = _gpt2_model_and_input()
@@ -301,7 +301,7 @@ def test_bare_name_still_prefers_head_family_after_full_position_expansion():
 
 def test_every_result_round_trips_through_parse_site_name():
     """Every name select_sites returns must be a real pyro site the naming
-    grammar recognizes, not a raw untranslated node id."""
+    grammar recognizes."""
     from hydra.utils.heads import parse_site_name
 
     model, token_ids = _gpt2_model_and_input()

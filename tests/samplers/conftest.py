@@ -1,7 +1,7 @@
 import pytest
 from transformers import GPT2TokenizerFast  # type: ignore[attr-defined]
 
-from hydra.utils.ioi_dataset import make_ioi_dataset
+from hydra.datasets.ioi_dataset import make_ioi_dataset
 from tests.samplers._support import build_llm_sampler, make_query
 
 LAYER = 9
@@ -21,8 +21,8 @@ def model(rank_agnostic_gpt2):
 
 @pytest.fixture(scope="session")
 def datasets(tokenizer):
-    star, prime = make_ioi_dataset(N=5, tokenizer=tokenizer, seed=42)
-    return star, prime
+    clean, alternative = make_ioi_dataset(N=5, tokenizer=tokenizer, seed=42)
+    return clean, alternative
 
 
 @pytest.fixture(scope="session")
@@ -42,9 +42,9 @@ def sites():
 
 @pytest.fixture(scope="session")
 def query(datasets, sites):
-    """``base`` is a candidate rather than a witness: swapping the whole layer-0
-    residual stream is the prompt-context intervention, a causal suspect in its
-    own right, not a site held fixed to test for compensation.
+    """``base`` is a candidate, not a witness: swapping the whole layer-0
+    residual stream is the prompt-context intervention itself, a causal
+    suspect in its own right.
     """
     return make_query(datasets, candidates=[sites["base"], sites["primary"], sites["backup"]])
 

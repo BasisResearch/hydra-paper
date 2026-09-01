@@ -49,18 +49,17 @@ class PromptEncoder:
             "input_ids": encoded["input_ids"][n_s:],
             "attention_mask": encoded["attention_mask"][n_s:],
         }
-        # str is itself a Sequence[str] of its own characters -- without this
-        # guard a flat sequence would silently mis-split instead of raising.
+        # str is a Sequence[str] of its own characters, so a flat sequence
+        # mis-splits silently without this guard.
         if any(isinstance(row, str) for row in target_tokens):
             raise ValueError(
                 "target_tokens must be a sequence of per-pair sequences (e.g. [['IO'], ['IO']]), "
                 "not a flat sequence of strings"
             )
-        # Without this, a ragged target_tokens reaches torch.tensor() below
-        # and fails with a raw "expected sequence of length N at dim 1" error
-        # that never mentions target_tokens -- PCI.__init__ constructs this
-        # class before its own Query, whose clearer, purpose-built message
-        # for the exact same condition never gets a chance to run.
+        # PCI.__init__ builds this class before its own Query, so Query's
+        # message for a ragged target_tokens never runs. Without this check
+        # the caller gets torch.tensor()'s "expected sequence of length N at
+        # dim 1", which never mentions target_tokens.
         row_lengths = {len(row) for row in target_tokens}
         if len(row_lengths) > 1:
             raise ValueError(f"every target_tokens row must be the same length, got lengths {sorted(row_lengths)}")

@@ -8,13 +8,13 @@ Each world's value is the effect of intervening on its whole active set at
 once, the multivariate-mediator NIE. A world holding one candidate gives the
 familiar per-candidate effect.
 
-``natural_indirect_effect`` and ``pure_indirect_effect`` are pure functions
-over an already-sampled :class:`~hydra.utils.io.SampleResult` and a cached
-baseline: ``metric(patched) - metric(baseline)``. Draw the ``SampleResult``
-yourself, e.g. ``pci.sample(n_worlds=..., world_batch_size=...,
-base="both")``, then pass its factual half here and its alternative half to
-:func:`pure_indirect_effect`. Both halves come from the one draw, which is what
-makes the two estimands comparable on the same worlds by construction.
+Both functions are pure over an already-sampled
+:class:`~hydra.utils.io.SampleResult` and a cached baseline:
+``metric(patched) - metric(baseline)``. Draw the ``SampleResult`` yourself,
+e.g. ``pci.sample(n_worlds=..., world_batch_size=..., base="both")``, then
+pass its factual half to :func:`natural_indirect_effect` and its alternative
+half to :func:`pure_indirect_effect`. One draw feeding both is what makes the
+two estimands comparable on the same worlds.
 """
 
 import dataclasses
@@ -24,7 +24,7 @@ import torch
 
 from hydra.utils.io import SampleResult
 
-__all__ = ["natural_indirect_effect", "pure_indirect_effect", "EffectSample"]
+__all__ = ["natural_indirect_effect", "pure_indirect_effect", "nie_plus_pie", "EffectSample"]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -34,9 +34,10 @@ class EffectSample:
 
     :param candidate_names: The pool, in order. The column key for ``active``.
     :param active: ``(n_worlds, n_candidates)`` bool, true where that candidate
-        was intervened on in that world. Rows sum to ``k``. Bool because this
-        is a label: the indicators it comes from carry a straight-through
-        gradient, and keeping that here would pin the graph to the record.
+        was intervened on in that world. Rows sum to ``k`` when the draw came
+        from a fixed-``k`` sampler. Bool because this is a label: the
+        indicators it comes from carry a straight-through gradient, and
+        keeping that here would pin the graph to the record.
     :param pair_indices: ``(n_worlds, batch_size)``. Which of the underlying
         ``SampleResult``'s pairs produced each entry of ``values``, one row per
         world whether the ``SampleResult`` used one shared subsample (broadcast
@@ -51,14 +52,14 @@ class EffectSample:
         reading as ``active``, since it answers the same question about a
         different pool.
 
-    A world's value is the effect of intervening on its whole active set while
-    that world's witnesses were pinned, the multivariate-mediator NIE
-    conditioned on them. Pin nothing and it is the plain one.
+    A world's value is the effect of intervening on its whole active set with
+    that world's witnesses pinned, the multivariate-mediator NIE conditioned
+    on them. Pin nothing and it is the plain one.
 
     At ``k=1`` the active set is a singleton and the value is the familiar
     per-candidate effect. Above ``k=1`` the number belongs to the set, and
-    nothing in it says which member earned it. A caller wanting per-candidate
-    figures has to attribute across each set's members itself.
+    nothing in it says which member earned it, so a caller wanting
+    per-candidate figures attributes across each set's members itself.
     """
 
     candidate_names: list[str]
@@ -74,8 +75,8 @@ def _active_matrix(indicators: Mapping[str, torch.Tensor], n_worlds: int) -> tup
 
     Dict insertion order matches the sampler that built the masks, so for
     candidates it is ``pci.candidates``. The indicators are already one 0/1
-    column per site at any ``k``; this only stacks them. An empty pool gives an
-    ``(n_worlds, 0)`` matrix, which indexes and sums like any other.
+    column per site at any ``k``, and this only stacks them. An empty pool
+    gives an ``(n_worlds, 0)`` matrix, which indexes and sums like any other.
     """
     names = list(indicators)
     if not names:
@@ -91,7 +92,7 @@ def _sampled_effect(
     sign: float,
 ) -> EffectSample:
     """Shared body of :func:`natural_indirect_effect` and
-    :func:`pure_indirect_effect`. Both are ``sign * (metric(patched) -
+    :func:`pure_indirect_effect`, both ``sign * (metric(patched) -
     metric(baseline))``. The caller picks the baseline, ``sign`` picks which
     term comes first."""
     patched = metric(result.target_logits)
@@ -139,8 +140,9 @@ def natural_indirect_effect(
         sampling result. The active set is forced to its alternative value and
         run on ``i_s``. Any ``k`` is fine.
     :param clean_baseline_target_logits: The whole pool's unpatched ``i_s``
-        activations, e.g. ``pci.llm_sampler.clean()["target_logits"]``, which
-        ``harvest()`` already cached.
+        target-token logits, ``(n_pairs, n_targets)``, e.g.
+        ``pci.llm_sampler.clean()["target_logits"]``, which ``harvest()``
+        already cached.
     :param metric: Reduces a ``(..., n_targets)`` tensor to ``(...)``, e.g.
         ``lambda t: t[..., 0] - t[..., 1]`` for a two-target logit-diff.
         Applied identically to ``result.target_logits`` and to
@@ -163,9 +165,27 @@ def pure_indirect_effect(
         alternative half) sampling result. The active set is forced to its
         clean value and run on ``i_n``. Any ``k`` is fine.
     :param alternative_baseline_target_logits: The whole pool's unpatched
-        ``i_n`` activations, e.g.
+        ``i_n`` target-token logits, ``(n_pairs, n_targets)``, e.g.
         ``pci.llm_sampler.alternative()["target_logits"]``, cached the same way
         as the NIE baseline above.
     :param metric: Reduces a ``(..., n_targets)`` tensor to ``(...)``.
     """
     return _sampled_effect(result, alternative_baseline_target_logits, metric, sign=1.0)
+
+
+def nie_plus_pie(
+    factual: SampleResult,
+    alternative: SampleResult,
+    clean_baseline_target_logits: torch.Tensor,
+    alternative_baseline_target_logits: torch.Tensor,
+    metric: Callable[[torch.Tensor], torch.Tensor],
+) -> torch.Tensor:
+    """``NIE_c + PIE_c``, per world, on a shared ``base="both"`` draw.
+
+    ``factual``/``alternative`` must come from one ``pci.sample(..., base="both")``
+    call so both terms are read on the same worlds (same active sets, same
+    pairs). See :func:`natural_indirect_effect` and :func:`pure_indirect_effect`.
+    """
+    nie = natural_indirect_effect(factual, clean_baseline_target_logits, metric).values.mean(dim=-1)
+    pie = pure_indirect_effect(alternative, alternative_baseline_target_logits, metric).values.mean(dim=-1)
+    return nie + pie

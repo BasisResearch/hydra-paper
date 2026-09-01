@@ -55,8 +55,8 @@ def test_lm_head_is_never_a_potential_witness_after_pruning() -> None:
     graph = _small_gpt2_graph()
     candidates = ["transformer.h.0.attn.c_proj:in:head0"]
 
-    unpruned = WitnessSampler(graph=graph, candidate_names=candidates, k_drop=0)
+    unpruned = WitnessSampler(graph=graph, candidate_names=candidates, k=0, mode="drop")
     assert "lm_head" in unpruned.witness_names, "test setup: lm_head should be reachable before pruning"
 
-    pruned = WitnessSampler(graph=drop_sink_nodes(graph), candidate_names=candidates, k_drop=0)
+    pruned = WitnessSampler(graph=drop_sink_nodes(graph), candidate_names=candidates, k=0, mode="drop")
     assert "lm_head" not in pruned.witness_names

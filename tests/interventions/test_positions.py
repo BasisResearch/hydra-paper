@@ -1,8 +1,8 @@
 """Tests for per-token-position activation sites (wrapper ``split_positions``).
 
-Position sites slice the token axis (dim -2) one slot wide, on top of — and
-nested under — the whole-matrix and head sites.  Coverage mirrors the head suite
-in three layers:
+Position sites slice the token axis (dim -2) one slot wide, added on top of
+and nested under the whole-matrix and head sites. Coverage mirrors the head
+suite in three layers:
 
   * enumeration / naming / gating (which sites exist, and default-off parity);
   * resolution errors (range, collision, unmatched key, bad label/type);
@@ -11,8 +11,8 @@ in three layers:
     2 heads of head_dim 2, and on ``ToyGPT`` (multi-layer, fused qkv, residual).
 
 The nesting rule under test: positions subdivide the finest head granularity
-present — each head when the site is head-split, else the whole matrix — and you
-never have to patch a coarser level to patch a finer one.
+present (each head when the site is head-split, else the whole matrix), and
+you never have to patch a coarser level to patch a finer one.
 """
 
 import contextlib
@@ -96,7 +96,7 @@ def test_positions_whole_matrix_when_heads_off(gpt: ToyGPT, xg: torch.Tensor) ->
     tr = _traced(pm, xg)
     assert f"{site}:posEND" in tr
     assert not any(":head" in s for s in tr)
-    assert tuple(tr[f"{site}:posEND"].shape) == (2, 1, 32)  # (batch, 1, full width — all heads)
+    assert tuple(tr[f"{site}:posEND"].shape) == (2, 1, 32)  # (batch, 1, full width: all heads)
 
 
 def test_positions_nest_under_qkv(gpt: ToyGPT, xg: torch.Tensor) -> None:
@@ -173,7 +173,7 @@ def test_position_errors(gpt: ToyGPT, xg: torch.Tensor, spec, message) -> None:
 
 def test_do_position_equals_whole_head_token(gpt: ToyGPT, xg: torch.Tensor) -> None:
     # Patching a position site must equal patching the whole head with a tensor
-    # that differs only at that token — the exact scatter contract.
+    # that differs only at that token: the exact scatter contract.
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
     clean_head2 = _traced(pm, xg)[f"{site}:head2"].clone()  # (2, 5, 8)

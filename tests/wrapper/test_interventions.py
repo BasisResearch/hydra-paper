@@ -1,6 +1,6 @@
 """Tests for do() interventions through HookedModel.
 
-Uses small synthetic PyTorch models only — no HuggingFace dependencies.
+Uses small synthetic PyTorch models only, with no HuggingFace dependency.
 """
 
 from collections.abc import Callable
@@ -50,8 +50,8 @@ def test_batched_world_counterfactual_on_head_site(model: TwoLayerModel, x: torc
 # On TwoLayerModel (layer_b(layer_a(x))) the tensor layer_a produces is exactly
 # the tensor layer_b consumes, so "layer_a:out" (post-hook) and "layer_b:in"
 # (pre-hook) name the same wire.  Intervening on either with a replacement r
-# yields the same output, model.layer_b(r) — which lets every test on this wire
-# run identically for both hook types.  Parametrizing over WIRE gives the pre-hook
+# yields the same output, model.layer_b(r), so every test on this wire runs
+# identically for both hook types.  Parametrizing over WIRE gives the pre-hook
 # path the same do()/BWC/autograd coverage as the post-hook path.
 WIRE = [
     pytest.param({"output_sites": ["layer_a"]}, "layer_a:out", id="post"),
@@ -62,8 +62,8 @@ WIRE = [
 @pytest.mark.parametrize("hook_kwargs, site", WIRE)
 def test_do_with_factual_value_is_noop(model: TwoLayerModel, x: torch.Tensor, hook_kwargs: dict, site: str) -> None:
     pm = as_pyro_model(model, **hook_kwargs)
-    # The wire's own value, cloned so it has a different data_ptr and reconstruct_fn
-    # is exercised; identical values mean the output must still match the clean model.
+    # The value is cloned so it has a different data_ptr, exercising reconstruct_fn.
+    # Identical values should still match the clean model's output.
     factual = model.layer_a(x).detach().clone()
 
     with do(actions={site: factual}):
@@ -82,7 +82,7 @@ def test_do_replaces_activation_and_propagates(
     with do(actions={site: replacement}):
         out = pm(x)
 
-    # Replacement flows through layer_b; output must match layer_b(replacement), not model(x).
+    # Replacement flows through layer_b, so the output must equal layer_b(replacement).
     torch.testing.assert_close(out, model.layer_b(replacement))
     assert not torch.allclose(out, model(x))
 
@@ -219,8 +219,8 @@ def test_do_pre_hook_on_residual_model(x: torch.Tensor) -> None:
     with do(actions={"ff:in": replacement}):
         out = pm(x)
 
-    # ff receives replacement; its output is added to the residual stream value
-    # at that point, which is x + attn(x), not x + replacement.
+    # ff receives replacement as its input; the residual stream already holds
+    # x + attn(x) at that point, since the hook overrides only what ff sees.
     after_attn = x + model.attn(x)
     torch.testing.assert_close(out, after_attn + model.ff(replacement))
 
@@ -254,8 +254,8 @@ def test_do_pre_hook_input_passed_as_kwarg() -> None:
     # HuggingFace transformer blocks call submodules with the primary input as a
     # keyword (block(hidden_states=..., attention_mask=...)).  A plain pre-hook
     # never sees keyword args, so the wrapper registers with with_kwargs=True and
-    # locates the tensor in kwargs.  attention_mask genuinely affects the output,
-    # so if the wrapper dropped it the reconstructed result would diverge.
+    # locates the tensor in kwargs.  attention_mask affects the output, so if the
+    # wrapper dropped it the reconstructed result would diverge.
     torch.manual_seed(0)
 
     class MaskedLayer(nn.Module):
@@ -291,8 +291,8 @@ def test_do_pre_hook_input_passed_as_kwarg() -> None:
 
     # replacement substitutes for hidden_states; attention_mask passes through unchanged.
     torch.testing.assert_close(out, model.block(hidden_states=replacement, attention_mask=mask))
-    # The specific mask survived: a different mask would give a different result,
-    # so the passthrough is not silently dropping or defaulting the kwarg.
+    # The specific mask survived: swapping in a different mask changes the result,
+    # confirming the passthrough forwards the real kwarg unchanged.
     assert not torch.allclose(out, model.block(hidden_states=replacement, attention_mask=torch.ones_like(mask)))
 
 
@@ -413,8 +413,8 @@ def test_batched_world_counterfactual_heterogeneous_mask(model: TwoLayerModel, x
         world_2 = gather(out, IndexSet(batched_interventions={2}), event_dim=event_dim).squeeze()
 
     torch.testing.assert_close(factual, model(x))
-    # World 1: layer_a pinned to rep_a1; layer_b unmasked here, so it propagates
-    # the intervened layer_a value rather than the factual one.
+    # World 1: layer_a pinned to rep_a1; layer_b is unmasked here, so it inherits
+    # that intervened value directly.
     torch.testing.assert_close(world_1, model.layer_b(rep_a1))
     # World 2: layer_a unmasked (factual) feeds into layer_b, but layer_b is
     # pinned to rep_b2 directly, overriding whatever layer_a produced.
@@ -433,10 +433,11 @@ def test_probe_failure_warns_and_still_runs(x: torch.Tensor) -> None:
 
 
 def test_probe_failure_is_visible_under_counterfactual(x: torch.Tensor) -> None:
-    # The dangerous path: probe skipped, then an intervention world-expands the
-    # activation reaching a downstream site.  We do not fix the event_dim here,
-    # but the probe failure is surfaced as a warning rather than silently
-    # corrupting the result (see wrapper.py probe block).
+    # The dangerous path: the probe is skipped, then an intervention world-expands
+    # the activation before it reaches a downstream site.  Left unchecked, that
+    # failure would corrupt the result with no sign of it; this test only checks
+    # that the probe failure surfaces as a warning instead (see wrapper.py probe
+    # block).  The event_dim itself doesn't get fixed here.
     model = FakeUnsafeModel()
     pm = as_pyro_model(model, output_sites=["layer_a", "layer_b"])
     a_out = model.layer_a(x)
@@ -498,10 +499,10 @@ def test_downstream_site_reuses_world_axis(
     transform: Callable,
     factual_base: Callable,
 ) -> None:
-    # Intervene ONLY on the upstream site.  The downstream hooked site must reuse
-    # the single world axis rather than spawn a second one — i.e. each gathered
-    # world equals an independent run.  A wrong cached event_dim on the downstream
-    # site (the probe-failure path) would break this, for either hook type.
+    # Intervene only on the upstream site.  The downstream hooked site must reuse
+    # the single world axis, so each gathered world matches an independent run.
+    # A wrong cached event_dim on the downstream site (the probe-failure path)
+    # would break this invariant, for either hook type.
     pm = as_pyro_model(model, **hook_kwargs)
     a_out = model.layer_a(x)
     rep_1, rep_2 = torch.zeros_like(a_out), torch.ones_like(a_out)
@@ -542,7 +543,7 @@ def test_do_detached_constant_cuts_upstream_grad(
     const = torch.zeros_like(model.layer_a(x))  # detached, no grad history
     with do(actions={site: const}):
         as_pyro_model(model, **hook_kwargs)(x).sum().backward()
-    # The wire value into layer_b was overwritten by a detached constant, so
+    # do() overwrites the wire value into layer_b with a detached constant, so
     # layer_a's parameters no longer reach the loss.
     assert model.layer_a.weight.grad is None
     # layer_b is downstream of the replacement, so it still learns.

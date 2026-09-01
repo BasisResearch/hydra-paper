@@ -35,21 +35,21 @@ def make_query(
     n_pairs: int | None = None,
     target_tokens: Sequence[Sequence[str]] | None = None,
 ) -> Query:
-    """Pair each IOI star sentence with the prime sentence at the same index.
+    """Pair each IOI clean sentence with the alternative sentence at the same index.
     ``n_pairs`` defaults to the full dataset. ``sentences``/``toks`` already
     exclude the answer token (``IOIDataset`` strips it at construction), so
     nothing here strips it again. ``target_tokens`` defaults to one
-    placeholder target per pair -- these tests exercise candidate/witness
+    placeholder target per pair: these tests exercise candidate/witness
     mask machinery, not target-token resolution, so the label's content
     doesn't matter, only that it lines up with ``build_llm_sampler``'s
     ``target_ids`` row for row."""
-    star, prime = datasets
-    n_pairs = prime.toks.shape[0] if n_pairs is None else n_pairs
+    clean, alternative = datasets
+    n_pairs = alternative.toks.shape[0] if n_pairs is None else n_pairs
     if target_tokens is None:
         target_tokens = [("io",)] * n_pairs
     return Query(
-        i_s=list(star.sentences[:n_pairs]),
-        i_n=list(prime.sentences[:n_pairs]),
+        i_s=list(clean.sentences[:n_pairs]),
+        i_n=list(alternative.sentences[:n_pairs]),
         candidates=list(candidates),
         witnesses=list(witnesses),
         target_tokens=target_tokens,
@@ -58,13 +58,13 @@ def make_query(
 
 def build_llm_sampler(model, tokenizer, datasets, query: Query, logits_site: str) -> LLMSampler:
     """LLMSampler over query's prompt pairs, harvested and ready."""
-    star, prime = datasets
+    clean, alternative = datasets
     n_pairs = len(query.i_s)
-    toks_s = star.toks[:n_pairs]
-    toks_n = prime.toks[:n_pairs]
+    toks_s = clean.toks[:n_pairs]
+    toks_n = alternative.toks[:n_pairs]
     enc_s = {"input_ids": toks_s, "attention_mask": torch.ones_like(toks_s)}
     enc_n = {"input_ids": toks_n, "attention_mask": torch.ones_like(toks_n)}
-    target_ids = torch.tensor([[tid] for tid in star.io_tokenIDs[:n_pairs]])
+    target_ids = torch.tensor([[tid] for tid in clean.correct_tokenIDs[:n_pairs]])
     sampler = LLMSampler(
         model, query, logits_site, enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer
     )
@@ -74,10 +74,10 @@ def build_llm_sampler(model, tokenizer, datasets, query: Query, logits_site: str
 
 def site_value(result: SampleResult, site: str, world: int, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
     """``site``'s realized activation in ``result``'s world ``world`` (0-indexed,
-    matching ``result.logits``'s world axis) -- requires ``sample(..., trace=True)``.
+    matching ``result.logits``'s world axis). Requires ``sample(..., trace=True)``.
 
-    ``shape`` is the site's own harvested shape (``d[site].shape``/``D[site].shape``
-    -- the two agree, since a candidate's and a witness's action share the
+    ``shape`` is the site's own harvested shape (``d[site].shape``/``D[site].shape``:
+    the two agree, since a candidate's and a witness's action share the
     site's own harvested shape). ``gather()``'s raw output still carries chirho's
     indexing machinery as extra leading singleton dims (the same reason
     ``LLMSampler.sample`` reshapes its own gathered ``logits`` before

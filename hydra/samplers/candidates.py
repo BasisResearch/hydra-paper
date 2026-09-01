@@ -14,13 +14,12 @@ class CausalCandidateSampler(pyro.nn.PyroModule):
     Built on :func:`~hydra.samplers.soft.soft_topk`. ``self.logits`` is a plain
     ``torch.nn.Parameter`` trained by ordinary backprop, not Pyro SVI.
 
-    ``PyroModule`` buys nothing here today -- its name-scoping applies to
-    ``PyroParam``/``PyroSample`` attributes, not to ``pyro.sample`` calls inside
-    an ordinary method, and ``.sample()`` is not ``forward()``. So the sites
-    ``soft_topk`` emits keep the bare ``{name}_*`` names an external ``do()``
-    targets, with no module prefix. It is kept as the base class only to leave
-    room for declaring ``logits`` as a ``PyroSample`` later; ``nn.Module`` would
-    behave identically now.
+    ``PyroModule``'s name-scoping covers ``PyroParam``/``PyroSample``
+    attributes and ``forward()``, so it leaves ``pyro.sample`` calls made
+    inside ``.sample()`` alone: the sites ``soft_topk`` emits keep the bare
+    ``{name}_*`` names an external ``do()`` targets. ``nn.Module`` would behave
+    the same today. The base class is here to leave room for declaring
+    ``logits`` as a ``PyroSample`` later.
 
     :param candidate_names: Names of the candidate pool; fixes both its size
         and the column order backing ``self.logits``. Must be non-empty with
@@ -33,9 +32,9 @@ class CausalCandidateSampler(pyro.nn.PyroModule):
     :raises ValueError: if ``candidate_names`` is empty, contains duplicates,
         ``k`` is out of range, or ``tau`` is not positive.
 
-    ``.sample()`` does not wrap ``soft_topk`` in ``poutine.block()``, so an
-    external ``do()`` or ``poutine.condition()`` on its sites still reaches
-    through. Block your own call to ``.sample()`` if you want them hidden.
+    An external ``do()`` or ``poutine.condition()`` on ``soft_topk``'s sites
+    reaches through ``.sample()``, which leaves them unblocked. Block your own
+    call to ``.sample()`` to hide them.
     """
 
     def __init__(
@@ -53,8 +52,8 @@ class CausalCandidateSampler(pyro.nn.PyroModule):
             raise ValueError(f"candidate_names must not contain duplicates: {candidate_names}")
         if not 1 <= k <= len(candidate_names):
             raise ValueError(f"k must satisfy 1 <= k <= {len(candidate_names)}, got {k}")
-        # soft_topk would catch this too, but only on the first .sample() call --
-        # every other constructor argument fails here, so this one should as well.
+        # soft_topk catches this on the first .sample(), too late to match
+        # the other constructor arguments, which all fail here.
         if not tau > 0:
             raise ValueError(f"tau must be positive, got {tau}")
 
@@ -77,16 +76,16 @@ class CausalCandidateSampler(pyro.nn.PyroModule):
         Pass these to :class:`~chirho.counterfactual.handlers.counterfactual.BatchedAction`
         as ``mask`` **uncast**. Chirho reads a floating point mask as a blend,
         ``mask * act + (1 - mask) * obs``, which is the same hard swap as a bool
-        mask at these exact ``{0., 1.}`` values but keeps the mask on the
+        mask at these exact ``{0., 1.}`` values while keeping the mask on the
         autograd graph. ``.bool()`` anywhere on that path silently detaches it
-        and the selection stops being learnable -- autograd refuses
-        ``requires_grad`` on bool, so float is the only differentiable option.
+        and the selection stops being learnable, since autograd refuses
+        ``requires_grad`` on bool.
 
-        Any batch dimensions an enclosing ``pyro.plate`` or counterfactual
-        handler adds are kept, so each tensor is ``(*batch, num_samples)``
-        rather than ``(num_samples,)``. Consumers that require the bare
-        ``(num_samples,)`` -- anything indexing the leading dimension
-        positionally -- must call this un-nested.
+        Each tensor keeps whatever batch dimensions an enclosing
+        ``pyro.plate`` or counterfactual handler adds, making it ``(*batch,
+        num_samples)``. A consumer that indexes the leading dimension
+        positionally needs the bare ``(num_samples,)``, so call this
+        un-nested for one.
         """
         if num_samples < 1:
             raise ValueError(f"num_samples must be at least 1, got {num_samples}")

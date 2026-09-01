@@ -35,6 +35,7 @@ plots/
 experiments/rafal/nie/*_cache.json
 experiments/rafal/nie/*_cache*/
 docs/source/*_cache*/
+experiments/mn/nb_cache/
 
 .worktrees/
 
@@ -45,3 +46,17 @@ docs/source/*_cache*/
 .beads/proxieddb/
 
 indirect-object-identification/
+
+# gpt2w prototyping: derived measurements, rebuildable from run.py/train.py
+experiments/rafal/nie/gpt2w/cache/
+experiments/rafal/nie/gpt2w/__pycache__/
+
+# Paper draft lives in Overleaf. Only the figure code and the figures it
+# generates are tracked here; a re-include needs the parent dirs un-excluded,
+# so the paper dir is matched with /* rather than /.
+experiments/rafal/paper/*
+!experiments/rafal/paper/code/
+!experiments/rafal/paper/figures/
+experiments/rafal/paper/figures/*
+!experiments/rafal/paper/figures/generated/
+*.DS_Store

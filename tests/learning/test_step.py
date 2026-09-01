@@ -13,6 +13,7 @@ from hydra.learning.junta import (
     derive_betas,
     derive_lr,
 )
+from hydra.utils.io import SampleResult
 from tests.learning.conftest import POOL_SIZE
 
 
@@ -24,8 +25,8 @@ def _target_logit(target_logits: torch.Tensor) -> torch.Tensor:
 
 @pytest.fixture
 def learner(make_pci, device):
-    """An NIE objective, wired the way a caller would wire one. The learner
-    itself never learns what NIE is.
+    """An NIE objective, wired the way a caller would wire one; what it
+    measures is the caller's business.
 
     ``k=1`` because it is the simplest rung to assert against. Nothing forces
     it: natural_indirect_effect scores a world's whole active set, so step()
@@ -56,11 +57,18 @@ def test_step_returns_a_populated_record(learner):
         assert value == value  # not nan
 
 
+def _nie_objective(result: SampleResult | tuple[SampleResult, SampleResult], baseline: torch.Tensor) -> torch.Tensor:
+    # base="factual" (the default) is used throughout this module, so a bare
+    # SampleResult always arrives here.
+    assert isinstance(result, SampleResult)
+    return natural_indirect_effect(result, baseline, _target_logit).values.mean(dim=-1)
+
+
 def _nie_learner(pci, k_ladder: list[int], *, total_steps: int = 6, **kwargs) -> JuntaLearner:
     baseline = pci.llm_sampler.clean()["target_logits"]
     return JuntaLearner(
         pci,
-        lambda result: natural_indirect_effect(result, baseline, _target_logit).values.mean(dim=-1),
+        lambda result: _nie_objective(result, baseline),
         total_steps=total_steps,
         k_ladder=k_ladder,
         candidate_subsets_per_step=4,
@@ -121,7 +129,7 @@ def test_pinning_every_witness_flattens_the_objective(make_pci):
     every path to the readout, so each subset scores zero and the ranking the
     learner needs is gone. The same worlds with no witnesses tell them apart."""
     free = _nie_learner(make_pci(k=3), [3]).step()
-    pinned = _nie_learner(make_pci(k=3, witnesses=None, k_drop=0), [3]).step()
+    pinned = _nie_learner(make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop"), [3]).step()
 
     assert free.subset_score.max() > free.subset_score.min()
     torch.testing.assert_close(pinned.subset_score, torch.zeros_like(pinned.subset_score))
@@ -134,11 +142,11 @@ def test_witness_logits_take_gradient_but_the_learner_leaves_them_alone(make_pci
     it never moves. Training that draw too means putting those logits in the
     optimizer and deciding which way they should push.
 
-    ``k_drop`` one below the pool leaves a single witness pinned per world.
+    Dropping one below the pool leaves a single witness pinned per world.
     Pinning the whole reach zeroes every score, which leaves no gradient to
     observe (see ``test_pinning_every_witness_flattens_the_objective``)."""
-    pool = make_pci(k=3, witnesses=None, k_drop=0).witness_sampler.witness_names
-    pci = make_pci(k=3, witnesses=None, k_drop=len(pool) - 1)
+    pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
+    pci = make_pci(k=3, witnesses=None, witness_k=len(pool) - 1, witness_mode="drop")
     witness_logits = pci.witness_sampler.logits
     before = witness_logits.detach().clone()
 
@@ -201,7 +209,13 @@ def test_nothing_stored_keeps_the_graph_alive(learner):
     """Indicators carry a straight-through gradient. One stored undetached
     would pin its whole graph, and 200 of those is the machine."""
     record = learner.step()
-    for field in (record.selection_mask, record.objective, record.selection_log_prob, record.logit_grad):
+    for field in (
+        record.selection_mask,
+        record.objective,
+        record.selection_log_prob,
+        record.logit_grad,
+        record.witness_mask,
+    ):
         assert not field.requires_grad
         assert field.grad_fn is None
 
@@ -251,6 +265,113 @@ def test_trace_stacks_records_on_a_time_axis(learner):
     assert trace.selection_mask.shape == (3, learner.candidate_subsets_per_step, n)
     assert trace.draws.shape == (3, n)
     assert trace.step_index.tolist() == [1, 2, 3]
+
+
+def test_a_run_without_witnesses_records_an_empty_witness_block(learner):
+    """The columns stack and index like any other, so a reader never branches
+    on whether the run had a pool."""
+    trace = JuntaTrace.from_records([learner.step() for _ in range(2)])
+    assert trace.witness_names == ()
+    assert trace.witness_mask.shape == (2, learner.candidate_subsets_per_step, 0)
+    assert trace.pinned.eq(0).all()
+
+
+def test_keep_mode_records_the_witnesses_it_pinned(make_pci):
+    """The score a step measured is conditioned on this draw, so a run that
+    kept no record of it could only report an average over witness sets."""
+    witness_k = 3
+    pci = make_pci(k=1, witnesses=None, witness_k=witness_k, witness_mode="keep")
+    learner = _nie_learner(pci, [1])
+
+    record = learner.step()
+    pool = pci.witness_sampler.witness_names
+
+    assert record.witness_names == tuple(pci.query.witnesses)
+    assert record.witness_mask.shape == (learner.candidate_subsets_per_step, len(pool))
+    assert set(record.witness_mask.unique().tolist()) <= {0.0, 1.0}
+    assert record.pinned.eq(witness_k).all()
+
+
+def test_a_witness_column_names_the_site_that_column_belongs_to(make_pci):
+    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
+    record = _nie_learner(pci, [1]).step()
+
+    pinned = [record.witness_names[int(row.argmax())] for row in record.witness_mask]
+    assert set(pinned) <= set(pci.query.witnesses)
+
+
+def test_the_learner_sets_the_pinning_count_and_mode_on_the_sampler(make_pci):
+    """The pool stays a PCI argument because it decides what harvest() records.
+    How many of it a world pins does not, so a run says that for itself."""
+    pci = make_pci(k=1, witnesses=None, witness_k=0, witness_mode="drop")
+    _nie_learner(pci, [1], witness_k=4, witness_mode="keep")
+
+    assert pci.witness_sampler.k == 4
+    assert pci.witness_sampler.mode == "keep"
+
+
+@pytest.mark.parametrize(
+    "kwargs,match",
+    [
+        ({"witness_k": -1}, "witness_k must satisfy"),
+        ({"witness_gamma": "sometimes"}, "witness_gamma must be"),
+        ({"witness_gamma": ["not_a_site"]}, "outside pci's witness pool"),
+        ({"witness_gamma": ["not_a_site"], "witness_mode": "drop"}, "needs witness_mode='keep'"),
+    ],
+)
+def test_rejects_incoherent_witness_settings(make_pci, kwargs, match):
+    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
+    with pytest.raises(ValueError, match=match):
+        _nie_learner(pci, [1], **kwargs)
+
+
+def test_witness_settings_need_a_pool_to_apply_to(make_pci):
+    with pytest.raises(ValueError, match="no witness pool"):
+        _nie_learner(make_pci(k=1), [1], witness_k=2)
+
+
+def test_a_learned_gamma_moves_the_witness_logits(make_pci):
+    """The complement of ``test_witness_logits_take_gradient_but_the_learner
+    _leaves_them_alone``: same gradient, now with the parameter in the
+    optimizer."""
+    pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
+    pci = make_pci(k=3, witnesses=None, witness_k=len(pool) - 1, witness_mode="drop")
+    before = pci.witness_sampler.logits.detach().clone()
+
+    _nie_learner(pci, [3], witness_gamma="learned").step()
+
+    assert not torch.equal(before, pci.witness_sampler.logits.detach())
+
+
+def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
+    """A point mass on one witness set, which is what an oracle arm needs."""
+    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
+    sampler = pci.witness_sampler
+    reachable_from_every_candidate = [
+        name
+        for i, name in enumerate(pci.query.witnesses)
+        if sampler.downstream_indicator[:, i].all() and not sampler.is_self[:, i].any()
+    ]
+    assert reachable_from_every_candidate, "test setup: no witness is eligible in every world"
+    target = reachable_from_every_candidate[0]
+
+    record = _nie_learner(pci, [1], witness_gamma=[target]).step()
+
+    column = record.witness_names.index(target)
+    assert record.witness_mask[:, column].eq(1).all()
+    assert record.pinned.eq(1).all()  # and nothing outside the set came with it
+
+
+def test_a_fixed_gamma_takes_its_count_from_the_set(make_pci):
+    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
+    _nie_learner(pci, [1], witness_gamma=pci.query.witnesses[:2])
+    assert pci.witness_sampler.k == 2
+
+
+def test_trace_refuses_to_stack_records_from_different_pools(learner, make_pci):
+    other = _nie_learner(make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep"), [1]).step()
+    with pytest.raises(ValueError, match="disagree on witness_names"):
+        JuntaTrace.from_records([learner.step(), other])
 
 
 def test_trace_refuses_to_stack_nothing(learner):

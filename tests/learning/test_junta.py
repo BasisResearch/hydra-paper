@@ -7,7 +7,7 @@ from hydra.learning.junta import JuntaLearner, derive_n_stages
 from hydra.utils.io import SampleResult
 
 
-def _objective(result: SampleResult) -> torch.Tensor:
+def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torch.Tensor:
     raise AssertionError("the objective ran during construction")
 
 
@@ -68,3 +68,24 @@ def test_support_rejects_a_size_the_pool_cannot_fill(make_pci):
     learner = _learner(make_pci(k=4))
     with pytest.raises(ValueError):
         learner.support(len(learner.candidates) + 1)
+
+
+def test_step_hands_base_both_a_factual_alternative_pair(make_pci):
+    """base="both" (e.g. an NIE+PIE objective) hands the objective the
+    (factual, alternative) pair pci.sample returns for that base, instead of
+    the single SampleResult "factual" gives. The step still trains the logits
+    either way."""
+    pci = make_pci(k=4)
+
+    def objective(results: tuple) -> torch.Tensor:
+        factual, alternative = results
+        assert isinstance(factual, SampleResult)
+        assert isinstance(alternative, SampleResult)
+        return factual.target_logits[..., 0].mean(dim=-1) + alternative.target_logits[..., 0].mean(dim=-1)
+
+    learner = JuntaLearner.annealed(
+        pci, objective, total_steps=200, k_init=4, k_final=1, prompts_per_step=2, base="both"
+    )
+    record = learner.step()
+    assert record.logit_grad.numel() == len(learner.candidates)
+    assert learner.logits.grad is not None

@@ -15,7 +15,7 @@ ACT = 5.0  # intervened value, far from the unit-Normal observed values
 def _run_worlds(masks: dict[str, torch.Tensor], names: list[str], num_samples: int) -> torch.Tensor:
     """Intervene on every candidate with ``ACT``, gated by ``masks``.
 
-    :return: ``(num_samples + 1,)`` — index 0 is the factual world, 1.. are the
+    :return: ``(num_samples + 1,)``: index 0 is the factual world, 1.. are the
         scenarios, so a caller can check the interventions actually landed.
     """
     actions = {name: BatchedAction(act=torch.full((num_samples,), ACT), mask=masks[name]) for name in names}
@@ -168,7 +168,7 @@ def test_float_mask_matches_a_bool_mask_on_the_forward_pass() -> None:
     """Handing chirho the float mask changes nothing observable.
 
     The straight-through mask is exactly ``{0., 1.}``, where chirho's blend and
-    its ``torch.where`` gate agree bit for bit -- so the differentiable path is a
+    its ``torch.where`` gate agree bit for bit. The differentiable path is a
     drop-in, not an approximation of the discrete intervention.
     """
     names, num_samples = ["a", "b", "c", "d"], 6
@@ -210,7 +210,7 @@ def test_causal_candidate_sampler_is_exported_from_samplers_package() -> None:
 @pytest.mark.parametrize("device", DEVICES)
 def test_sample_stays_on_device(device: str) -> None:
     """.to(device) must move self.logits, and every returned mask must land on
-    that same device -- soft_topk's internal tensors (noise, scores, k_hot) are
+    that same device: soft_topk's internal tensors (noise, scores, k_hot) are
     all built via *_like(logits), so a hardcoded CPU tensor anywhere on that
     path would surface here as a cross-device mismatch."""
     pyro.set_rng_seed(0)

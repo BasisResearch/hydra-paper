@@ -1,7 +1,7 @@
 """Tests for relaxed top-k subset sampling.
 
 Two halves.  The first covers the primitives and the sites they emit.  The second
-drives the workflow the sampler exists for — learnable intervention structure —
+drives the workflow the sampler exists for (learnable intervention structure)
 on a four-node model with no transformer in it: the mask picks which nodes to
 patch, the loss reads the outcome, and the gradient has to reach the selection
 logits carrying information about what went in.
@@ -22,7 +22,7 @@ from chirho.counterfactual.handlers.counterfactual import BatchedAction, Batched
 from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 
-from hydra.samplers.soft import relaxed_topk, soft_topk
+from hydra.samplers.soft import relaxed_topk, relaxed_topk_prefix, soft_topk, soft_topk_varying
 
 
 def value_at(trace: Any, name: str) -> torch.Tensor:
@@ -289,8 +289,8 @@ def test_gradient_reaches_the_logits_through_the_intervention() -> None:
 
 
 def test_different_intervened_values_give_different_gradients() -> None:
-    # The learning signal must depend on what went in, not only on which nodes
-    # the mask selected.
+    # A stronger alternative value must produce a different gradient than a
+    # weaker one, even when the mask selects the same node.
     def grad_for(alternative: torch.Tensor) -> torch.Tensor:
         logits = torch.zeros(4, requires_grad=True)
         run(logits, alternative, seed=0).pow(2).backward()
@@ -379,3 +379,85 @@ def test_counterfactual_worlds_give_distinct_gradients() -> None:
     assert norms == sorted(norms), "a stronger patch must produce a stronger gradient"
     for a, b in zip(grads, grads[1:]):
         assert not torch.allclose(a, b)
+
+
+# --- relaxed_topk_prefix / soft_topk_varying ------------------------------------
+
+
+@pytest.mark.parametrize("j", [0, 1, 4, 7])
+def test_prefix_entry_matches_a_direct_relaxed_topk(j: int) -> None:
+    scores = torch.randn(3, 9)
+    prefix = relaxed_topk_prefix(scores, 7, tau=0.5)
+    assert torch.allclose(prefix[:, j], relaxed_topk(scores, j, tau=0.5), atol=1e-6)
+
+
+def test_prefix_has_one_row_per_size_including_zero() -> None:
+    assert relaxed_topk_prefix(torch.randn(3, 9), 7, tau=0.5).shape == (3, 8, 9)
+    assert (relaxed_topk_prefix(torch.randn(3, 9), 7, tau=0.5)[:, 0] == 0).all()
+
+
+def test_varying_k_selects_exactly_k_entries_per_row() -> None:
+    k = torch.tensor([0, 2, 5, 9])
+    mask = soft_topk_varying("v", torch.randn(4, 9), k)
+    assert torch.equal(mask.sum(-1), k.float())
+
+
+def test_varying_k_is_nested_under_a_shared_noise_draw() -> None:
+    """Gumbel top-k orders once, so a smaller k is a prefix of a larger one."""
+    logits = torch.randn(9).expand(4, 9)
+    # one perturbation shared by every row, so all four rows order identically
+    # and differ only in how far down that order their own k reaches
+    noise = torch.distributions.Gumbel(torch.zeros(9), torch.ones(9)).sample().expand(4, 9)
+    with poutine.condition(data={"v_noise": noise}):
+        mask = soft_topk_varying("v", logits, torch.tensor([1, 3, 5, 7]))
+    for smaller, larger in zip(range(3), range(1, 4)):
+        assert torch.all(mask[smaller] <= mask[larger]), "a smaller k selected something a larger one did not"
+
+
+def test_varying_k_matches_fixed_soft_topk_when_every_row_agrees() -> None:
+    logits = torch.randn(4, 9)
+    noise = torch.distributions.Gumbel(torch.zeros(4, 9), torch.ones(4, 9)).sample()
+    with poutine.condition(data={"v_noise": noise}):
+        varying = soft_topk_varying("v", logits, torch.full((4,), 3))
+    with poutine.condition(data={"f_noise": noise}):
+        fixed = soft_topk("f", logits, 3)
+    assert torch.equal(varying, fixed)
+
+
+def test_varying_k_relaxed_rows_sum_to_their_own_k() -> None:
+    k = torch.tensor([0, 2, 5, 9])
+    relaxed = soft_topk_varying("v", torch.randn(4, 9), k, hard=False)
+    assert torch.allclose(relaxed.sum(-1), k.float(), atol=1e-4)
+
+
+def test_varying_k_carries_gradient_to_logits() -> None:
+    logits = torch.randn(4, 9, requires_grad=True)
+    soft_topk_varying("v", logits, torch.tensor([1, 2, 3, 4])).sum().backward()
+    assert logits.grad is not None and torch.isfinite(logits.grad).all()
+    assert (logits.grad != 0).any()
+
+
+@pytest.mark.parametrize(
+    "k, match",
+    [
+        (torch.tensor([1.0, 2.0]), "integer tensor"),
+        (3, "integer tensor"),
+        (torch.tensor([1, 2, 3]), "batch shape"),
+        (torch.tensor([[1], [2]]), "batch shape"),
+        (torch.tensor([-1, 2]), r"lie in \[0, 9\]"),
+        (torch.tensor([1, 10]), r"lie in \[0, 9\]"),
+    ],
+)
+def test_varying_k_rejects_bad_k(k: object, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        soft_topk_varying("v", torch.randn(2, 9), cast(torch.Tensor, k))
+
+
+def test_varying_k_rejects_non_positive_tau() -> None:
+    with pytest.raises(ValueError, match="tau must be positive"):
+        soft_topk_varying("v", torch.randn(2, 9), torch.tensor([1, 2]), tau=0.0)
+
+
+def test_varying_k_rejects_a_zero_dim_logits() -> None:
+    with pytest.raises(ValueError, match="candidate axis"):
+        soft_topk_varying("v", torch.tensor(1.0), torch.tensor(1))

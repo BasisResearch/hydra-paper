@@ -271,7 +271,7 @@ def test_overlapping_head_slices_raises() -> None:
 
 def test_multi_head_patch_single_clone() -> None:
     # Patching N heads must produce exactly one clone of the full activation.
-    # Verified by patching the module-level _clone seam in wrapper.py and counting calls.
+    # This test patches wrapper.py's module-level _clone seam and counts the calls.
     torch.manual_seed(0)
     model = TwoLayerModel()
     x = torch.randn(2, 4)
@@ -326,7 +326,7 @@ def test_do_head0_patches_columns(model: TwoLayerModel, x: torch.Tensor) -> None
 
 
 def test_do_head_on_input_site(model: TwoLayerModel, x: torch.Tensor) -> None:
-    # layer_b:in is the concatenated rep entering the projection — the o_proj:in analogue.
+    # layer_b:in is the concatenated rep entering the projection: the o_proj:in analogue.
     replacement = torch.ones(2, 2)
     pm = as_pyro_model(model, input_sites=["layer_b"], split_heads={"layer_b:in": TWO_HEAD})
     with do(actions={"layer_b:in:head0": replacement}):
@@ -549,8 +549,9 @@ def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
 #
 # The four documented BatchedWorldCounterfactual patterns, each on a whole
 # matrix and a head slice, through a pre-hook and a post-hook, on both
-# TwoLayerModel and ToyGPT.  Each BWC world is checked against an independent
-# single-world do() run, so no model-specific arithmetic is hand-derived.
+# TwoLayerModel and ToyGPT. The test checks each BWC world against an
+# independent single-world do() run, so nothing here hand-derives
+# model-specific arithmetic.
 
 _USE_CASES = ["sweep", "masked", "scenarios", "pci"]
 

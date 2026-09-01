@@ -1,0 +1,1000 @@
+{"clean_prefix": "The difference between 39 and 37 is:", "patch_prefix": "The difference between 77 and 25 is:", "clean_answer": " 2", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 45 minus 37? A:", "patch_prefix": "Q: How much is 84 minus 48? A:", "clean_answer": " 8", "patch_answer": " 36"}
+{"clean_prefix": "42 - 15 =", "patch_prefix": "88 - 32 =", "clean_answer": " 27", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is 81 minus 71? A:", "patch_prefix": "Q: What is 96 minus 65? A:", "clean_answer": " 10", "patch_answer": " 31"}
+{"clean_prefix": "Q: How much is 96 minus 24? A:", "patch_prefix": "Q: How much is 53 minus 12? A:", "clean_answer": " 72", "patch_answer": " 41"}
+{"clean_prefix": "78 - 78 =", "patch_prefix": "60 - 36 =", "clean_answer": " 0", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 87 minus 37? A:", "patch_prefix": "Q: What is 85 minus 30? A:", "clean_answer": " 50", "patch_answer": " 55"}
+{"clean_prefix": "99-38=", "patch_prefix": "45-39=", "clean_answer": " 61", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is the result of 9 minus 8? A:", "patch_prefix": "Q: What is the result of 5 minus 1? A:", "clean_answer": " 1", "patch_answer": " 4"}
+{"clean_prefix": "78 - 38 =", "patch_prefix": "64 - 35 =", "clean_answer": " 40", "patch_answer": " 29"}
+{"clean_prefix": "The difference between 98 and 43 is:", "patch_prefix": "The difference between 86 and 35 is:", "clean_answer": " 55", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 75 minus 53? A:", "patch_prefix": "Q: How much is 61 minus 46? A:", "clean_answer": " 22", "patch_answer": " 15"}
+{"clean_prefix": "71 - 11 =", "patch_prefix": "53 - 29 =", "clean_answer": " 60", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 67 minus 12? A:", "patch_prefix": "Q: What is 53 minus 29? A:", "clean_answer": " 55", "patch_answer": " 24"}
+{"clean_prefix": "The difference between 77 and 22 is:", "patch_prefix": "The difference between 37 and 34 is:", "clean_answer": " 55", "patch_answer": " 3"}
+{"clean_prefix": "49 - 46 =", "patch_prefix": "99 - 19 =", "clean_answer": " 3", "patch_answer": " 80"}
+{"clean_prefix": "Q: How much is 69 minus 59? A:", "patch_prefix": "Q: How much is 55 minus 52? A:", "clean_answer": " 10", "patch_answer": " 3"}
+{"clean_prefix": "57-43=", "patch_prefix": "58-11=", "clean_answer": " 14", "patch_answer": " 47"}
+{"clean_prefix": "84-49=", "patch_prefix": "99-46=", "clean_answer": " 35", "patch_answer": " 53"}
+{"clean_prefix": "The difference between 24 and 22 is:", "patch_prefix": "The difference between 87 and 50 is:", "clean_answer": " 2", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is the result of 96 minus 31? A:", "patch_prefix": "Q: What is the result of 90 minus 38? A:", "clean_answer": " 65", "patch_answer": " 52"}
+{"clean_prefix": "The difference between 73 and 44 is:", "patch_prefix": "The difference between 51 and 36 is:", "clean_answer": " 29", "patch_answer": " 15"}
+{"clean_prefix": "67 - 13 =", "patch_prefix": "61 - 53 =", "clean_answer": " 54", "patch_answer": " 8"}
+{"clean_prefix": "99-57=", "patch_prefix": "51-33=", "clean_answer": " 42", "patch_answer": " 18"}
+{"clean_prefix": "32 - 22 =", "patch_prefix": "57 - 37 =", "clean_answer": " 10", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is 44 minus 11? A:", "patch_prefix": "Q: What is 74 minus 34? A:", "clean_answer": " 33", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is the result of 40 minus 18? A:", "patch_prefix": "Q: What is the result of 31 minus 11? A:", "clean_answer": " 22", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is 98 minus 21? A:", "patch_prefix": "Q: What is 71 minus 53? A:", "clean_answer": " 77", "patch_answer": " 18"}
+{"clean_prefix": "The difference between 46 and 35 is:", "patch_prefix": "The difference between 80 and 11 is:", "clean_answer": " 11", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 72 minus 66? A:", "patch_prefix": "Q: What is the result of 77 minus 15? A:", "clean_answer": " 6", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is 40 minus 18? A:", "patch_prefix": "Q: What is 48 minus 27? A:", "clean_answer": " 22", "patch_answer": " 21"}
+{"clean_prefix": "79 - 42 =", "patch_prefix": "82 - 54 =", "clean_answer": " 37", "patch_answer": " 28"}
+{"clean_prefix": "84 - 44 =", "patch_prefix": "28 - 23 =", "clean_answer": " 40", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 83 minus 70? A:", "patch_prefix": "Q: How much is 80 minus 54? A:", "clean_answer": " 13", "patch_answer": " 26"}
+{"clean_prefix": "Q: What is the result of 71 minus 67? A:", "patch_prefix": "Q: What is the result of 68 minus 48? A:", "clean_answer": " 4", "patch_answer": " 20"}
+{"clean_prefix": "The difference between 67 and 44 is:", "patch_prefix": "The difference between 99 and 86 is:", "clean_answer": " 23", "patch_answer": " 13"}
+{"clean_prefix": "34-28=", "patch_prefix": "49-12=", "clean_answer": " 6", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 79 minus 59? A:", "patch_prefix": "Q: How much is 71 minus 44? A:", "clean_answer": " 20", "patch_answer": " 27"}
+{"clean_prefix": "Q: How much is 83 minus 61? A:", "patch_prefix": "Q: How much is 78 minus 34? A:", "clean_answer": " 22", "patch_answer": " 44"}
+{"clean_prefix": "The difference between 87 and 22 is:", "patch_prefix": "The difference between 64 and 24 is:", "clean_answer": " 65", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 44 minus 13? A:", "patch_prefix": "Q: What is 98 minus 40? A:", "clean_answer": " 31", "patch_answer": " 58"}
+{"clean_prefix": "39-37=", "patch_prefix": "36-20=", "clean_answer": " 2", "patch_answer": " 16"}
+{"clean_prefix": "Q: How much is 3 minus 0? A:", "patch_prefix": "Q: How much is 7 minus 4? A:", "clean_answer": " 3", "patch_answer": " 3"}
+{"clean_prefix": "88 - 26 =", "patch_prefix": "33 - 28 =", "clean_answer": " 62", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 93 minus 80? A:", "patch_prefix": "Q: How much is 59 minus 54? A:", "clean_answer": " 13", "patch_answer": " 5"}
+{"clean_prefix": "84-16=", "patch_prefix": "36-34=", "clean_answer": " 68", "patch_answer": " 2"}
+{"clean_prefix": "73 - 55 =", "patch_prefix": "68 - 52 =", "clean_answer": " 18", "patch_answer": " 16"}
+{"clean_prefix": "43 - 18 =", "patch_prefix": "67 - 60 =", "clean_answer": " 25", "patch_answer": " 7"}
+{"clean_prefix": "Q: How much is 28 minus 13? A:", "patch_prefix": "Q: How much is 36 minus 21? A:", "clean_answer": " 15", "patch_answer": " 15"}
+{"clean_prefix": "The difference between 64 and 14 is:", "patch_prefix": "The difference between 62 and 32 is:", "clean_answer": " 50", "patch_answer": " 30"}
+{"clean_prefix": "54 - 22 =", "patch_prefix": "88 - 64 =", "clean_answer": " 32", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is the result of 81 minus 71? A:", "patch_prefix": "Q: What is the result of 77 minus 60? A:", "clean_answer": " 10", "patch_answer": " 17"}
+{"clean_prefix": "The difference between 93 and 82 is:", "patch_prefix": "The difference between 25 and 12 is:", "clean_answer": " 11", "patch_answer": " 13"}
+{"clean_prefix": "91-16=", "patch_prefix": "49-45=", "clean_answer": " 75", "patch_answer": " 4"}
+{"clean_prefix": "68 - 65 =", "patch_prefix": "85 - 58 =", "clean_answer": " 3", "patch_answer": " 27"}
+{"clean_prefix": "The difference between 63 and 19 is:", "patch_prefix": "The difference between 28 and 20 is:", "clean_answer": " 44", "patch_answer": " 8"}
+{"clean_prefix": "31-21=", "patch_prefix": "43-14=", "clean_answer": " 10", "patch_answer": " 29"}
+{"clean_prefix": "Q: What is the result of 16 minus 16? A:", "patch_prefix": "Q: What is the result of 80 minus 79? A:", "clean_answer": " 0", "patch_answer": " 1"}
+{"clean_prefix": "60 - 11 =", "patch_prefix": "97 - 43 =", "clean_answer": " 49", "patch_answer": " 54"}
+{"clean_prefix": "21 - 15 =", "patch_prefix": "47 - 44 =", "clean_answer": " 6", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 97 minus 32? A:", "patch_prefix": "Q: What is 49 minus 39? A:", "clean_answer": " 65", "patch_answer": " 10"}
+{"clean_prefix": "64-26=", "patch_prefix": "56-34=", "clean_answer": " 38", "patch_answer": " 22"}
+{"clean_prefix": "37-24=", "patch_prefix": "54-20=", "clean_answer": " 13", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is 53 minus 17? A:", "patch_prefix": "Q: What is 68 minus 35? A:", "clean_answer": " 36", "patch_answer": " 33"}
+{"clean_prefix": "99-79=", "patch_prefix": "60-11=", "clean_answer": " 20", "patch_answer": " 49"}
+{"clean_prefix": "The difference between 97 and 21 is:", "patch_prefix": "The difference between 68 and 62 is:", "clean_answer": " 76", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is the result of 51 minus 25? A:", "patch_prefix": "Q: What is the result of 40 minus 20? A:", "clean_answer": " 26", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is the result of 88 minus 22? A:", "patch_prefix": "Q: What is the result of 96 minus 78? A:", "clean_answer": " 66", "patch_answer": " 18"}
+{"clean_prefix": "38-20=", "patch_prefix": "40-26=", "clean_answer": " 18", "patch_answer": " 14"}
+{"clean_prefix": "The difference between 28 and 16 is:", "patch_prefix": "The difference between 85 and 75 is:", "clean_answer": " 12", "patch_answer": " 10"}
+{"clean_prefix": "25-24=", "patch_prefix": "76-13=", "clean_answer": " 1", "patch_answer": " 63"}
+{"clean_prefix": "90-18=", "patch_prefix": "54-52=", "clean_answer": " 72", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is 71 minus 67? A:", "patch_prefix": "Q: What is 44 minus 39? A:", "clean_answer": " 4", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 84 minus 53? A:", "patch_prefix": "Q: How much is 42 minus 38? A:", "clean_answer": " 31", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 33 minus 13? A:", "patch_prefix": "Q: What is 63 minus 38? A:", "clean_answer": " 20", "patch_answer": " 25"}
+{"clean_prefix": "Q: What is the result of 92 minus 13? A:", "patch_prefix": "Q: What is the result of 19 minus 16? A:", "clean_answer": " 79", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 43 minus 37? A:", "patch_prefix": "Q: What is 95 minus 25? A:", "clean_answer": " 6", "patch_answer": " 70"}
+{"clean_prefix": "The difference between 94 and 81 is:", "patch_prefix": "The difference between 32 and 31 is:", "clean_answer": " 13", "patch_answer": " 1"}
+{"clean_prefix": "The difference between 90 and 56 is:", "patch_prefix": "The difference between 46 and 17 is:", "clean_answer": " 34", "patch_answer": " 29"}
+{"clean_prefix": "60 - 22 =", "patch_prefix": "99 - 63 =", "clean_answer": " 38", "patch_answer": " 36"}
+{"clean_prefix": "The difference between 40 and 32 is:", "patch_prefix": "The difference between 47 and 17 is:", "clean_answer": " 8", "patch_answer": " 30"}
+{"clean_prefix": "Q: How much is 89 minus 39? A:", "patch_prefix": "Q: How much is 76 minus 24? A:", "clean_answer": " 50", "patch_answer": " 52"}
+{"clean_prefix": "72-25=", "patch_prefix": "69-52=", "clean_answer": " 47", "patch_answer": " 17"}
+{"clean_prefix": "92 - 25 =", "patch_prefix": "91 - 31 =", "clean_answer": " 67", "patch_answer": " 60"}
+{"clean_prefix": "The difference between 42 and 42 is:", "patch_prefix": "The difference between 90 and 77 is:", "clean_answer": " 0", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is 57 minus 34? A:", "patch_prefix": "Q: What is 78 minus 14? A:", "clean_answer": " 23", "patch_answer": " 64"}
+{"clean_prefix": "75 - 18 =", "patch_prefix": "50 - 17 =", "clean_answer": " 57", "patch_answer": " 33"}
+{"clean_prefix": "Q: How much is 95 minus 62? A:", "patch_prefix": "Q: How much is 57 minus 49? A:", "clean_answer": " 33", "patch_answer": " 8"}
+{"clean_prefix": "49 - 14 =", "patch_prefix": "75 - 29 =", "clean_answer": " 35", "patch_answer": " 46"}
+{"clean_prefix": "83 - 55 =", "patch_prefix": "71 - 30 =", "clean_answer": " 28", "patch_answer": " 41"}
+{"clean_prefix": "Q: What is 95 minus 49? A:", "patch_prefix": "Q: What is 98 minus 47? A:", "clean_answer": " 46", "patch_answer": " 51"}
+{"clean_prefix": "The difference between 72 and 70 is:", "patch_prefix": "The difference between 18 and 16 is:", "clean_answer": " 2", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is the result of 99 minus 38? A:", "patch_prefix": "Q: What is the result of 93 minus 90? A:", "clean_answer": " 61", "patch_answer": " 3"}
+{"clean_prefix": "Q: How much is 73 minus 24? A:", "patch_prefix": "Q: How much is 16 minus 11? A:", "clean_answer": " 49", "patch_answer": " 5"}
+{"clean_prefix": "63-19=", "patch_prefix": "24-18=", "clean_answer": " 44", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is 95 minus 19? A:", "patch_prefix": "Q: What is 28 minus 13? A:", "clean_answer": " 76", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is the result of 97 minus 89? A:", "patch_prefix": "Q: What is the result of 36 minus 32? A:", "clean_answer": " 8", "patch_answer": " 4"}
+{"clean_prefix": "The difference between 88 and 56 is:", "patch_prefix": "The difference between 82 and 55 is:", "clean_answer": " 32", "patch_answer": " 27"}
+{"clean_prefix": "Q: How much is 97 minus 21? A:", "patch_prefix": "Q: How much is 84 minus 70? A:", "clean_answer": " 76", "patch_answer": " 14"}
+{"clean_prefix": "Q: How much is 46 minus 35? A:", "patch_prefix": "Q: How much is 44 minus 15? A:", "clean_answer": " 11", "patch_answer": " 29"}
+{"clean_prefix": "91-42=", "patch_prefix": "78-74=", "clean_answer": " 49", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 79 minus 47? A:", "patch_prefix": "Q: What is 55 minus 32? A:", "clean_answer": " 32", "patch_answer": " 23"}
+{"clean_prefix": "Q: How much is 29 minus 19? A:", "patch_prefix": "Q: How much is 75 minus 45? A:", "clean_answer": " 10", "patch_answer": " 30"}
+{"clean_prefix": "59 - 21 =", "patch_prefix": "54 - 35 =", "clean_answer": " 38", "patch_answer": " 19"}
+{"clean_prefix": "60-11=", "patch_prefix": "85-16=", "clean_answer": " 49", "patch_answer": " 69"}
+{"clean_prefix": "The difference between 42 and 36 is:", "patch_prefix": "The difference between 84 and 71 is:", "clean_answer": " 6", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is the result of 47 minus 12? A:", "patch_prefix": "Q: What is the result of 98 minus 11? A:", "clean_answer": " 35", "patch_answer": " 87"}
+{"clean_prefix": "Q: What is the result of 84 minus 16? A:", "patch_prefix": "Q: What is the result of 81 minus 42? A:", "clean_answer": " 68", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 88 minus 17? A:", "patch_prefix": "Q: What is the result of 68 minus 55? A:", "clean_answer": " 71", "patch_answer": " 13"}
+{"clean_prefix": "The difference between 79 and 47 is:", "patch_prefix": "The difference between 54 and 24 is:", "clean_answer": " 32", "patch_answer": " 30"}
+{"clean_prefix": "Q: What is the result of 93 minus 77? A:", "patch_prefix": "Q: What is the result of 66 minus 65? A:", "clean_answer": " 16", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is 79 minus 54? A:", "patch_prefix": "Q: What is 93 minus 68? A:", "clean_answer": " 25", "patch_answer": " 25"}
+{"clean_prefix": "74-36=", "patch_prefix": "94-63=", "clean_answer": " 38", "patch_answer": " 31"}
+{"clean_prefix": "Q: How much is 55 minus 50? A:", "patch_prefix": "Q: How much is 57 minus 28? A:", "clean_answer": " 5", "patch_answer": " 29"}
+{"clean_prefix": "88 - 51 =", "patch_prefix": "94 - 84 =", "clean_answer": " 37", "patch_answer": " 10"}
+{"clean_prefix": "Q: How much is 89 minus 48? A:", "patch_prefix": "Q: How much is 84 minus 83? A:", "clean_answer": " 41", "patch_answer": " 1"}
+{"clean_prefix": "46 - 35 =", "patch_prefix": "58 - 24 =", "clean_answer": " 11", "patch_answer": " 34"}
+{"clean_prefix": "The difference between 85 and 82 is:", "patch_prefix": "The difference between 74 and 65 is:", "clean_answer": " 3", "patch_answer": " 9"}
+{"clean_prefix": "The difference between 24 and 14 is:", "patch_prefix": "The difference between 70 and 31 is:", "clean_answer": " 10", "patch_answer": " 39"}
+{"clean_prefix": "97-21=", "patch_prefix": "90-28=", "clean_answer": " 76", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is 34 minus 31? A:", "patch_prefix": "Q: What is 25 minus 11? A:", "clean_answer": " 3", "patch_answer": " 14"}
+{"clean_prefix": "63-21=", "patch_prefix": "52-27=", "clean_answer": " 42", "patch_answer": " 25"}
+{"clean_prefix": "Q: How much is 99 minus 16? A:", "patch_prefix": "Q: How much is 79 minus 61? A:", "clean_answer": " 83", "patch_answer": " 18"}
+{"clean_prefix": "92-12=", "patch_prefix": "48-34=", "clean_answer": " 80", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 91 minus 61? A:", "patch_prefix": "Q: What is 71 minus 48? A:", "clean_answer": " 30", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is the result of 35 minus 33? A:", "patch_prefix": "Q: What is the result of 57 minus 32? A:", "clean_answer": " 2", "patch_answer": " 25"}
+{"clean_prefix": "Q: What is 39 minus 26? A:", "patch_prefix": "Q: What is 77 minus 58? A:", "clean_answer": " 13", "patch_answer": " 19"}
+{"clean_prefix": "Q: How much is 47 minus 41? A:", "patch_prefix": "Q: How much is 84 minus 70? A:", "clean_answer": " 6", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is the result of 87 minus 22? A:", "patch_prefix": "Q: What is the result of 71 minus 20? A:", "clean_answer": " 65", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 58 minus 19? A:", "patch_prefix": "Q: How much is 76 minus 24? A:", "clean_answer": " 39", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 46 minus 12? A:", "patch_prefix": "Q: How much is 84 minus 26? A:", "clean_answer": " 34", "patch_answer": " 58"}
+{"clean_prefix": "The difference between 84 and 59 is:", "patch_prefix": "The difference between 40 and 16 is:", "clean_answer": " 25", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 86 minus 15? A:", "patch_prefix": "Q: What is 60 minus 25? A:", "clean_answer": " 71", "patch_answer": " 35"}
+{"clean_prefix": "Q: What is 67 minus 59? A:", "patch_prefix": "Q: What is 60 minus 56? A:", "clean_answer": " 8", "patch_answer": " 4"}
+{"clean_prefix": "98-43=", "patch_prefix": "73-22=", "clean_answer": " 55", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is the result of 79 minus 48? A:", "patch_prefix": "Q: What is the result of 66 minus 30? A:", "clean_answer": " 31", "patch_answer": " 36"}
+{"clean_prefix": "Q: What is 55 minus 38? A:", "patch_prefix": "Q: What is 70 minus 56? A:", "clean_answer": " 17", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is the result of 20 minus 12? A:", "patch_prefix": "Q: What is the result of 31 minus 13? A:", "clean_answer": " 8", "patch_answer": " 18"}
+{"clean_prefix": "76 - 26 =", "patch_prefix": "51 - 22 =", "clean_answer": " 50", "patch_answer": " 29"}
+{"clean_prefix": "Q: How much is 93 minus 85? A:", "patch_prefix": "Q: How much is 24 minus 23? A:", "clean_answer": " 8", "patch_answer": " 1"}
+{"clean_prefix": "52-32=", "patch_prefix": "69-19=", "clean_answer": " 20", "patch_answer": " 50"}
+{"clean_prefix": "84 - 65 =", "patch_prefix": "97 - 66 =", "clean_answer": " 19", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is 95 minus 62? A:", "patch_prefix": "Q: What is 76 minus 66? A:", "clean_answer": " 33", "patch_answer": " 10"}
+{"clean_prefix": "Q: What is 92 minus 68? A:", "patch_prefix": "Q: What is 96 minus 78? A:", "clean_answer": " 24", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is 60 minus 22? A:", "patch_prefix": "Q: What is 72 minus 20? A:", "clean_answer": " 38", "patch_answer": " 52"}
+{"clean_prefix": "85 - 58 =", "patch_prefix": "15 - 11 =", "clean_answer": " 27", "patch_answer": " 4"}
+{"clean_prefix": "96-31=", "patch_prefix": "69-18=", "clean_answer": " 65", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is 78 minus 69? A:", "patch_prefix": "Q: What is 82 minus 58? A:", "clean_answer": " 9", "patch_answer": " 24"}
+{"clean_prefix": "Q: How much is 55 minus 11? A:", "patch_prefix": "Q: How much is 34 minus 27? A:", "clean_answer": " 44", "patch_answer": " 7"}
+{"clean_prefix": "54 - 10 =", "patch_prefix": "48 - 29 =", "clean_answer": " 44", "patch_answer": " 19"}
+{"clean_prefix": "Q: What is 91 minus 46? A:", "patch_prefix": "Q: What is 30 minus 23? A:", "clean_answer": " 45", "patch_answer": " 7"}
+{"clean_prefix": "The difference between 34 and 22 is:", "patch_prefix": "The difference between 75 and 21 is:", "clean_answer": " 12", "patch_answer": " 54"}
+{"clean_prefix": "57 - 43 =", "patch_prefix": "92 - 81 =", "clean_answer": " 14", "patch_answer": " 11"}
+{"clean_prefix": "Q: What is the result of 92 minus 72? A:", "patch_prefix": "Q: What is the result of 90 minus 15? A:", "clean_answer": " 20", "patch_answer": " 75"}
+{"clean_prefix": "The difference between 56 and 45 is:", "patch_prefix": "The difference between 67 and 20 is:", "clean_answer": " 11", "patch_answer": " 47"}
+{"clean_prefix": "The difference between 44 and 11 is:", "patch_prefix": "The difference between 66 and 14 is:", "clean_answer": " 33", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 78 minus 69? A:", "patch_prefix": "Q: How much is 60 minus 55? A:", "clean_answer": " 9", "patch_answer": " 5"}
+{"clean_prefix": "50 - 41 =", "patch_prefix": "49 - 37 =", "clean_answer": " 9", "patch_answer": " 12"}
+{"clean_prefix": "38 - 20 =", "patch_prefix": "96 - 65 =", "clean_answer": " 18", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is the result of 97 minus 32? A:", "patch_prefix": "Q: What is the result of 35 minus 15? A:", "clean_answer": " 65", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is 65 minus 33? A:", "patch_prefix": "Q: What is 85 minus 83? A:", "clean_answer": " 32", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is 38 minus 23? A:", "patch_prefix": "Q: What is 32 minus 17? A:", "clean_answer": " 15", "patch_answer": " 15"}
+{"clean_prefix": "82 - 23 =", "patch_prefix": "65 - 13 =", "clean_answer": " 59", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 92 minus 29? A:", "patch_prefix": "Q: How much is 66 minus 41? A:", "clean_answer": " 63", "patch_answer": " 25"}
+{"clean_prefix": "Q: What is 89 minus 48? A:", "patch_prefix": "Q: What is 96 minus 15? A:", "clean_answer": " 41", "patch_answer": " 81"}
+{"clean_prefix": "Q: How much is 73 minus 16? A:", "patch_prefix": "Q: How much is 68 minus 43? A:", "clean_answer": " 57", "patch_answer": " 25"}
+{"clean_prefix": "The difference between 76 and 56 is:", "patch_prefix": "The difference between 41 and 32 is:", "clean_answer": " 20", "patch_answer": " 9"}
+{"clean_prefix": "39 - 16 =", "patch_prefix": "72 - 70 =", "clean_answer": " 23", "patch_answer": " 2"}
+{"clean_prefix": "79 - 13 =", "patch_prefix": "65 - 54 =", "clean_answer": " 66", "patch_answer": " 11"}
+{"clean_prefix": "97-19=", "patch_prefix": "78-57=", "clean_answer": " 78", "patch_answer": " 21"}
+{"clean_prefix": "59-27=", "patch_prefix": "78-29=", "clean_answer": " 32", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is the result of 94 minus 46? A:", "patch_prefix": "Q: What is the result of 63 minus 27? A:", "clean_answer": " 48", "patch_answer": " 36"}
+{"clean_prefix": "49-46=", "patch_prefix": "99-14=", "clean_answer": " 3", "patch_answer": " 85"}
+{"clean_prefix": "58 - 24 =", "patch_prefix": "84 - 19 =", "clean_answer": " 34", "patch_answer": " 65"}
+{"clean_prefix": "Q: How much is 97 minus 19? A:", "patch_prefix": "Q: How much is 94 minus 14? A:", "clean_answer": " 78", "patch_answer": " 80"}
+{"clean_prefix": "Q: What is the result of 85 minus 36? A:", "patch_prefix": "Q: What is the result of 91 minus 15? A:", "clean_answer": " 49", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is the result of 95 minus 38? A:", "patch_prefix": "Q: What is the result of 49 minus 14? A:", "clean_answer": " 57", "patch_answer": " 35"}
+{"clean_prefix": "Q: How much is 84 minus 42? A:", "patch_prefix": "Q: How much is 69 minus 25? A:", "clean_answer": " 42", "patch_answer": " 44"}
+{"clean_prefix": "Q: What is the result of 29 minus 19? A:", "patch_prefix": "Q: What is the result of 66 minus 43? A:", "clean_answer": " 10", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is 71 minus 63? A:", "patch_prefix": "Q: What is 94 minus 75? A:", "clean_answer": " 8", "patch_answer": " 19"}
+{"clean_prefix": "Q: How much is 72 minus 21? A:", "patch_prefix": "Q: How much is 50 minus 10? A:", "clean_answer": " 51", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 56 minus 48? A:", "patch_prefix": "Q: What is 99 minus 23? A:", "clean_answer": " 8", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 64 minus 30? A:", "patch_prefix": "Q: What is 95 minus 10? A:", "clean_answer": " 34", "patch_answer": " 85"}
+{"clean_prefix": "The difference between 85 and 18 is:", "patch_prefix": "The difference between 96 and 39 is:", "clean_answer": " 67", "patch_answer": " 57"}
+{"clean_prefix": "Q: How much is 79 minus 14? A:", "patch_prefix": "Q: How much is 60 minus 36? A:", "clean_answer": " 65", "patch_answer": " 24"}
+{"clean_prefix": "The difference between 41 and 20 is:", "patch_prefix": "The difference between 15 and 11 is:", "clean_answer": " 21", "patch_answer": " 4"}
+{"clean_prefix": "97 - 89 =", "patch_prefix": "92 - 76 =", "clean_answer": " 8", "patch_answer": " 16"}
+{"clean_prefix": "Q: What is 71 minus 68? A:", "patch_prefix": "Q: What is 91 minus 27? A:", "clean_answer": " 3", "patch_answer": " 64"}
+{"clean_prefix": "The difference between 32 and 22 is:", "patch_prefix": "The difference between 75 and 10 is:", "clean_answer": " 10", "patch_answer": " 65"}
+{"clean_prefix": "91 - 61 =", "patch_prefix": "87 - 11 =", "clean_answer": " 30", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 91 minus 59? A:", "patch_prefix": "Q: What is 24 minus 21? A:", "clean_answer": " 32", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 83 minus 70? A:", "patch_prefix": "Q: What is 77 minus 31? A:", "clean_answer": " 13", "patch_answer": " 46"}
+{"clean_prefix": "Q: How much is 93 minus 46? A:", "patch_prefix": "Q: How much is 90 minus 53? A:", "clean_answer": " 47", "patch_answer": " 37"}
+{"clean_prefix": "62-58=", "patch_prefix": "68-27=", "clean_answer": " 4", "patch_answer": " 41"}
+{"clean_prefix": "67-54=", "patch_prefix": "89-57=", "clean_answer": " 13", "patch_answer": " 32"}
+{"clean_prefix": "Q: What is 42 minus 42? A:", "patch_prefix": "Q: What is 78 minus 75? A:", "clean_answer": " 0", "patch_answer": " 3"}
+{"clean_prefix": "Q: How much is 86 minus 15? A:", "patch_prefix": "Q: How much is 99 minus 72? A:", "clean_answer": " 71", "patch_answer": " 27"}
+{"clean_prefix": "Q: How much is 77 minus 14? A:", "patch_prefix": "Q: How much is 87 minus 44? A:", "clean_answer": " 63", "patch_answer": " 43"}
+{"clean_prefix": "91-61=", "patch_prefix": "59-45=", "clean_answer": " 30", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is the result of 59 minus 27? A:", "patch_prefix": "Q: What is the result of 58 minus 38? A:", "clean_answer": " 32", "patch_answer": " 20"}
+{"clean_prefix": "79-13=", "patch_prefix": "64-61=", "clean_answer": " 66", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 69 and 59 is:", "patch_prefix": "The difference between 99 and 88 is:", "clean_answer": " 10", "patch_answer": " 11"}
+{"clean_prefix": "The difference between 47 and 47 is:", "patch_prefix": "The difference between 60 and 23 is:", "clean_answer": " 0", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 73 minus 44? A:", "patch_prefix": "Q: How much is 76 minus 50? A:", "clean_answer": " 29", "patch_answer": " 26"}
+{"clean_prefix": "34 - 31 =", "patch_prefix": "68 - 41 =", "clean_answer": " 3", "patch_answer": " 27"}
+{"clean_prefix": "93 - 82 =", "patch_prefix": "68 - 53 =", "clean_answer": " 11", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is the result of 89 minus 61? A:", "patch_prefix": "Q: What is the result of 82 minus 71? A:", "clean_answer": " 28", "patch_answer": " 11"}
+{"clean_prefix": "Q: What is the result of 55 minus 50? A:", "patch_prefix": "Q: What is the result of 67 minus 63? A:", "clean_answer": " 5", "patch_answer": " 4"}
+{"clean_prefix": "84 - 81 =", "patch_prefix": "86 - 73 =", "clean_answer": " 3", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is 95 minus 16? A:", "patch_prefix": "Q: What is 78 minus 46? A:", "clean_answer": " 79", "patch_answer": " 32"}
+{"clean_prefix": "64-30=", "patch_prefix": "54-32=", "clean_answer": " 34", "patch_answer": " 22"}
+{"clean_prefix": "32-30=", "patch_prefix": "33-18=", "clean_answer": " 2", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is the result of 83 minus 61? A:", "patch_prefix": "Q: What is the result of 24 minus 21? A:", "clean_answer": " 22", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 82 and 19 is:", "patch_prefix": "The difference between 81 and 57 is:", "clean_answer": " 63", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is the result of 90 minus 70? A:", "patch_prefix": "Q: What is the result of 91 minus 21? A:", "clean_answer": " 20", "patch_answer": " 70"}
+{"clean_prefix": "49 - 49 =", "patch_prefix": "64 - 11 =", "clean_answer": " 0", "patch_answer": " 53"}
+{"clean_prefix": "Q: What is the result of 84 minus 49? A:", "patch_prefix": "Q: What is the result of 71 minus 32? A:", "clean_answer": " 35", "patch_answer": " 39"}
+{"clean_prefix": "The difference between 63 and 60 is:", "patch_prefix": "The difference between 73 and 27 is:", "clean_answer": " 3", "patch_answer": " 46"}
+{"clean_prefix": "The difference between 37 and 27 is:", "patch_prefix": "The difference between 61 and 34 is:", "clean_answer": " 10", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is the result of 90 minus 18? A:", "patch_prefix": "Q: What is the result of 99 minus 59? A:", "clean_answer": " 72", "patch_answer": " 40"}
+{"clean_prefix": "The difference between 66 and 37 is:", "patch_prefix": "The difference between 32 and 18 is:", "clean_answer": " 29", "patch_answer": " 14"}
+{"clean_prefix": "90 - 10 =", "patch_prefix": "40 - 14 =", "clean_answer": " 80", "patch_answer": " 26"}
+{"clean_prefix": "31 - 18 =", "patch_prefix": "93 - 84 =", "clean_answer": " 13", "patch_answer": " 9"}
+{"clean_prefix": "66-37=", "patch_prefix": "65-32=", "clean_answer": " 29", "patch_answer": " 33"}
+{"clean_prefix": "76 - 67 =", "patch_prefix": "98 - 39 =", "clean_answer": " 9", "patch_answer": " 59"}
+{"clean_prefix": "80-37=", "patch_prefix": "51-50=", "clean_answer": " 43", "patch_answer": " 1"}
+{"clean_prefix": "Q: How much is 68 minus 17? A:", "patch_prefix": "Q: How much is 36 minus 19? A:", "clean_answer": " 51", "patch_answer": " 17"}
+{"clean_prefix": "40-32=", "patch_prefix": "78-49=", "clean_answer": " 8", "patch_answer": " 29"}
+{"clean_prefix": "Q: How much is 88 minus 31? A:", "patch_prefix": "Q: How much is 61 minus 49? A:", "clean_answer": " 57", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is 94 minus 81? A:", "patch_prefix": "Q: What is 72 minus 25? A:", "clean_answer": " 13", "patch_answer": " 47"}
+{"clean_prefix": "3-0=", "patch_prefix": "9-1=", "clean_answer": " 3", "patch_answer": " 8"}
+{"clean_prefix": "Q: How much is 20 minus 12? A:", "patch_prefix": "Q: How much is 58 minus 15? A:", "clean_answer": " 8", "patch_answer": " 43"}
+{"clean_prefix": "Q: What is 40 minus 33? A:", "patch_prefix": "Q: What is 95 minus 38? A:", "clean_answer": " 7", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is the result of 64 minus 10? A:", "patch_prefix": "Q: What is the result of 45 minus 25? A:", "clean_answer": " 54", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is the result of 87 minus 56? A:", "patch_prefix": "Q: What is the result of 73 minus 35? A:", "clean_answer": " 31", "patch_answer": " 38"}
+{"clean_prefix": "Q: What is the result of 79 minus 42? A:", "patch_prefix": "Q: What is the result of 82 minus 27? A:", "clean_answer": " 37", "patch_answer": " 55"}
+{"clean_prefix": "73 - 17 =", "patch_prefix": "78 - 46 =", "clean_answer": " 56", "patch_answer": " 32"}
+{"clean_prefix": "The difference between 63 and 63 is:", "patch_prefix": "The difference between 84 and 32 is:", "clean_answer": " 0", "patch_answer": " 52"}
+{"clean_prefix": "Q: What is 87 minus 63? A:", "patch_prefix": "Q: What is 73 minus 56? A:", "clean_answer": " 24", "patch_answer": " 17"}
+{"clean_prefix": "42 - 19 =", "patch_prefix": "71 - 50 =", "clean_answer": " 23", "patch_answer": " 21"}
+{"clean_prefix": "The difference between 95 and 16 is:", "patch_prefix": "The difference between 92 and 78 is:", "clean_answer": " 79", "patch_answer": " 14"}
+{"clean_prefix": "Q: How much is 77 minus 67? A:", "patch_prefix": "Q: How much is 30 minus 14? A:", "clean_answer": " 10", "patch_answer": " 16"}
+{"clean_prefix": "84-52=", "patch_prefix": "73-32=", "clean_answer": " 32", "patch_answer": " 41"}
+{"clean_prefix": "90 - 50 =", "patch_prefix": "35 - 11 =", "clean_answer": " 40", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 45 minus 37? A:", "patch_prefix": "Q: What is 90 minus 80? A:", "clean_answer": " 8", "patch_answer": " 10"}
+{"clean_prefix": "21 - 21 =", "patch_prefix": "89 - 87 =", "clean_answer": " 0", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is the result of 96 minus 14? A:", "patch_prefix": "Q: What is the result of 80 minus 25? A:", "clean_answer": " 82", "patch_answer": " 55"}
+{"clean_prefix": "46-35=", "patch_prefix": "88-26=", "clean_answer": " 11", "patch_answer": " 62"}
+{"clean_prefix": "88-22=", "patch_prefix": "79-77=", "clean_answer": " 66", "patch_answer": " 2"}
+{"clean_prefix": "The difference between 83 and 67 is:", "patch_prefix": "The difference between 71 and 16 is:", "clean_answer": " 16", "patch_answer": " 55"}
+{"clean_prefix": "Q: How much is 95 minus 19? A:", "patch_prefix": "Q: How much is 65 minus 28? A:", "clean_answer": " 76", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is 62 minus 58? A:", "patch_prefix": "Q: What is 73 minus 27? A:", "clean_answer": " 4", "patch_answer": " 46"}
+{"clean_prefix": "Q: How much is 37 minus 36? A:", "patch_prefix": "Q: How much is 34 minus 31? A:", "clean_answer": " 1", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 78 and 46 is:", "patch_prefix": "The difference between 24 and 21 is:", "clean_answer": " 32", "patch_answer": " 3"}
+{"clean_prefix": "51-37=", "patch_prefix": "69-45=", "clean_answer": " 14", "patch_answer": " 24"}
+{"clean_prefix": "78-70=", "patch_prefix": "60-25=", "clean_answer": " 8", "patch_answer": " 35"}
+{"clean_prefix": "The difference between 40 and 30 is:", "patch_prefix": "The difference between 96 and 82 is:", "clean_answer": " 10", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 75 minus 34? A:", "patch_prefix": "Q: What is 44 minus 11? A:", "clean_answer": " 41", "patch_answer": " 33"}
+{"clean_prefix": "92-25=", "patch_prefix": "77-74=", "clean_answer": " 67", "patch_answer": " 3"}
+{"clean_prefix": "69 - 26 =", "patch_prefix": "35 - 27 =", "clean_answer": " 43", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is 90 minus 18? A:", "patch_prefix": "Q: What is 74 minus 54? A:", "clean_answer": " 72", "patch_answer": " 20"}
+{"clean_prefix": "Q: How much is 67 minus 53? A:", "patch_prefix": "Q: How much is 61 minus 24? A:", "clean_answer": " 14", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 39 minus 26? A:", "patch_prefix": "Q: How much is 53 minus 51? A:", "clean_answer": " 13", "patch_answer": " 2"}
+{"clean_prefix": "The difference between 82 and 79 is:", "patch_prefix": "The difference between 22 and 14 is:", "clean_answer": " 3", "patch_answer": " 8"}
+{"clean_prefix": "85 - 82 =", "patch_prefix": "87 - 77 =", "clean_answer": " 3", "patch_answer": " 10"}
+{"clean_prefix": "Q: How much is 91 minus 25? A:", "patch_prefix": "Q: How much is 28 minus 16? A:", "clean_answer": " 66", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is the result of 89 minus 39? A:", "patch_prefix": "Q: What is the result of 56 minus 24? A:", "clean_answer": " 50", "patch_answer": " 32"}
+{"clean_prefix": "Q: How much is 64 minus 64? A:", "patch_prefix": "Q: How much is 76 minus 46? A:", "clean_answer": " 0", "patch_answer": " 30"}
+{"clean_prefix": "Q: What is 78 minus 39? A:", "patch_prefix": "Q: What is 92 minus 85? A:", "clean_answer": " 39", "patch_answer": " 7"}
+{"clean_prefix": "75-34=", "patch_prefix": "51-23=", "clean_answer": " 41", "patch_answer": " 28"}
+{"clean_prefix": "Q: What is the result of 84 minus 53? A:", "patch_prefix": "Q: What is the result of 88 minus 20? A:", "clean_answer": " 31", "patch_answer": " 68"}
+{"clean_prefix": "39-26=", "patch_prefix": "86-50=", "clean_answer": " 13", "patch_answer": " 36"}
+{"clean_prefix": "88-68=", "patch_prefix": "96-20=", "clean_answer": " 20", "patch_answer": " 76"}
+{"clean_prefix": "47 - 12 =", "patch_prefix": "55 - 39 =", "clean_answer": " 35", "patch_answer": " 16"}
+{"clean_prefix": "Q: What is 35 minus 33? A:", "patch_prefix": "Q: What is 82 minus 77? A:", "clean_answer": " 2", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 78 minus 78? A:", "patch_prefix": "Q: How much is 33 minus 20? A:", "clean_answer": " 0", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is 48 minus 25? A:", "patch_prefix": "Q: What is 92 minus 58? A:", "clean_answer": " 23", "patch_answer": " 34"}
+{"clean_prefix": "50 - 10 =", "patch_prefix": "71 - 31 =", "clean_answer": " 40", "patch_answer": " 40"}
+{"clean_prefix": "Q: How much is 70 minus 68? A:", "patch_prefix": "Q: How much is 49 minus 35? A:", "clean_answer": " 2", "patch_answer": " 14"}
+{"clean_prefix": "87 - 44 =", "patch_prefix": "82 - 81 =", "clean_answer": " 43", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is the result of 83 minus 11? A:", "patch_prefix": "Q: What is the result of 88 minus 72? A:", "clean_answer": " 72", "patch_answer": " 16"}
+{"clean_prefix": "99 - 16 =", "patch_prefix": "98 - 45 =", "clean_answer": " 83", "patch_answer": " 53"}
+{"clean_prefix": "Q: How much is 78 minus 38? A:", "patch_prefix": "Q: How much is 28 minus 22? A:", "clean_answer": " 40", "patch_answer": " 6"}
+{"clean_prefix": "The difference between 38 and 20 is:", "patch_prefix": "The difference between 78 and 22 is:", "clean_answer": " 18", "patch_answer": " 56"}
+{"clean_prefix": "The difference between 32 and 28 is:", "patch_prefix": "The difference between 64 and 56 is:", "clean_answer": " 4", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 47 and 12 is:", "patch_prefix": "The difference between 65 and 42 is:", "clean_answer": " 35", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is 40 minus 34? A:", "patch_prefix": "Q: What is 84 minus 37? A:", "clean_answer": " 6", "patch_answer": " 47"}
+{"clean_prefix": "Q: What is the result of 78 minus 69? A:", "patch_prefix": "Q: What is the result of 76 minus 26? A:", "clean_answer": " 9", "patch_answer": " 50"}
+{"clean_prefix": "99-18=", "patch_prefix": "89-60=", "clean_answer": " 81", "patch_answer": " 29"}
+{"clean_prefix": "Q: What is the result of 57 minus 34? A:", "patch_prefix": "Q: What is the result of 73 minus 63? A:", "clean_answer": " 23", "patch_answer": " 10"}
+{"clean_prefix": "The difference between 95 and 10 is:", "patch_prefix": "The difference between 90 and 21 is:", "clean_answer": " 85", "patch_answer": " 69"}
+{"clean_prefix": "The difference between 75 and 18 is:", "patch_prefix": "The difference between 53 and 32 is:", "clean_answer": " 57", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 76 minus 67? A:", "patch_prefix": "Q: What is the result of 82 minus 47? A:", "clean_answer": " 9", "patch_answer": " 35"}
+{"clean_prefix": "Q: What is 24 minus 24? A:", "patch_prefix": "Q: What is 29 minus 25? A:", "clean_answer": " 0", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 39 minus 14? A:", "patch_prefix": "Q: What is 93 minus 31? A:", "clean_answer": " 25", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is 93 minus 70? A:", "patch_prefix": "Q: What is 82 minus 21? A:", "clean_answer": " 23", "patch_answer": " 61"}
+{"clean_prefix": "The difference between 91 and 42 is:", "patch_prefix": "The difference between 76 and 25 is:", "clean_answer": " 49", "patch_answer": " 51"}
+{"clean_prefix": "The difference between 88 and 54 is:", "patch_prefix": "The difference between 71 and 34 is:", "clean_answer": " 34", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 46 minus 14? A:", "patch_prefix": "Q: How much is 97 minus 24? A:", "clean_answer": " 32", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is the result of 36 minus 11? A:", "patch_prefix": "Q: What is the result of 33 minus 27? A:", "clean_answer": " 25", "patch_answer": " 6"}
+{"clean_prefix": "18 - 16 =", "patch_prefix": "76 - 64 =", "clean_answer": " 2", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is 47 minus 47? A:", "patch_prefix": "Q: What is 99 minus 83? A:", "clean_answer": " 0", "patch_answer": " 16"}
+{"clean_prefix": "Q: How much is 49 minus 46? A:", "patch_prefix": "Q: How much is 55 minus 38? A:", "clean_answer": " 3", "patch_answer": " 17"}
+{"clean_prefix": "40-34=", "patch_prefix": "37-29=", "clean_answer": " 6", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is the result of 49 minus 45? A:", "patch_prefix": "Q: What is the result of 80 minus 56? A:", "clean_answer": " 4", "patch_answer": " 24"}
+{"clean_prefix": "Q: How much is 57 minus 43? A:", "patch_prefix": "Q: How much is 88 minus 85? A:", "clean_answer": " 14", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 92 minus 12? A:", "patch_prefix": "Q: What is 48 minus 19? A:", "clean_answer": " 80", "patch_answer": " 29"}
+{"clean_prefix": "Q: How much is 39 minus 16? A:", "patch_prefix": "Q: How much is 87 minus 29? A:", "clean_answer": " 23", "patch_answer": " 58"}
+{"clean_prefix": "Q: How much is 38 minus 23? A:", "patch_prefix": "Q: How much is 98 minus 88? A:", "clean_answer": " 15", "patch_answer": " 10"}
+{"clean_prefix": "Q: What is 34 minus 24? A:", "patch_prefix": "Q: What is 76 minus 63? A:", "clean_answer": " 10", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 64 minus 30? A:", "patch_prefix": "Q: How much is 92 minus 39? A:", "clean_answer": " 34", "patch_answer": " 53"}
+{"clean_prefix": "74 - 36 =", "patch_prefix": "50 - 44 =", "clean_answer": " 38", "patch_answer": " 6"}
+{"clean_prefix": "67-25=", "patch_prefix": "76-23=", "clean_answer": " 42", "patch_answer": " 53"}
+{"clean_prefix": "78 - 32 =", "patch_prefix": "73 - 10 =", "clean_answer": " 46", "patch_answer": " 63"}
+{"clean_prefix": "Q: How much is 59 minus 44? A:", "patch_prefix": "Q: How much is 90 minus 63? A:", "clean_answer": " 15", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is 68 minus 39? A:", "patch_prefix": "Q: What is 88 minus 28? A:", "clean_answer": " 29", "patch_answer": " 60"}
+{"clean_prefix": "Q: What is the result of 67 minus 66? A:", "patch_prefix": "Q: What is the result of 84 minus 22? A:", "clean_answer": " 1", "patch_answer": " 62"}
+{"clean_prefix": "The difference between 21 and 21 is:", "patch_prefix": "The difference between 57 and 27 is:", "clean_answer": " 0", "patch_answer": " 30"}
+{"clean_prefix": "The difference between 88 and 66 is:", "patch_prefix": "The difference between 27 and 20 is:", "clean_answer": " 22", "patch_answer": " 7"}
+{"clean_prefix": "The difference between 59 and 32 is:", "patch_prefix": "The difference between 39 and 25 is:", "clean_answer": " 27", "patch_answer": " 14"}
+{"clean_prefix": "24 - 21 =", "patch_prefix": "26 - 17 =", "clean_answer": " 3", "patch_answer": " 9"}
+{"clean_prefix": "Q: What is the result of 96 minus 21? A:", "patch_prefix": "Q: What is the result of 72 minus 50? A:", "clean_answer": " 75", "patch_answer": " 22"}
+{"clean_prefix": "Q: How much is 52 minus 26? A:", "patch_prefix": "Q: How much is 91 minus 54? A:", "clean_answer": " 26", "patch_answer": " 37"}
+{"clean_prefix": "The difference between 56 and 40 is:", "patch_prefix": "The difference between 79 and 45 is:", "clean_answer": " 16", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is 8 minus 3? A:", "patch_prefix": "Q: What is 5 minus 2? A:", "clean_answer": " 5", "patch_answer": " 3"}
+{"clean_prefix": "60 - 12 =", "patch_prefix": "56 - 29 =", "clean_answer": " 48", "patch_answer": " 27"}
+{"clean_prefix": "Q: How much is 27 minus 23? A:", "patch_prefix": "Q: How much is 69 minus 25? A:", "clean_answer": " 4", "patch_answer": " 44"}
+{"clean_prefix": "41-21=", "patch_prefix": "91-53=", "clean_answer": " 20", "patch_answer": " 38"}
+{"clean_prefix": "43-36=", "patch_prefix": "30-17=", "clean_answer": " 7", "patch_answer": " 13"}
+{"clean_prefix": "The difference between 49 and 45 is:", "patch_prefix": "The difference between 78 and 72 is:", "clean_answer": " 4", "patch_answer": " 6"}
+{"clean_prefix": "42 - 38 =", "patch_prefix": "95 - 11 =", "clean_answer": " 4", "patch_answer": " 84"}
+{"clean_prefix": "8 - 3 =", "patch_prefix": "5 - 2 =", "clean_answer": " 5", "patch_answer": " 3"}
+{"clean_prefix": "77-67=", "patch_prefix": "55-15=", "clean_answer": " 10", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 68 minus 38? A:", "patch_prefix": "Q: What is 72 minus 21? A:", "clean_answer": " 30", "patch_answer": " 51"}
+{"clean_prefix": "38-34=", "patch_prefix": "85-43=", "clean_answer": " 4", "patch_answer": " 42"}
+{"clean_prefix": "Q: What is the result of 64 minus 64? A:", "patch_prefix": "Q: What is the result of 42 minus 41? A:", "clean_answer": " 0", "patch_answer": " 1"}
+{"clean_prefix": "Q: How much is 34 minus 22? A:", "patch_prefix": "Q: How much is 14 minus 11? A:", "clean_answer": " 12", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 80 minus 35? A:", "patch_prefix": "Q: What is the result of 69 minus 30? A:", "clean_answer": " 45", "patch_answer": " 39"}
+{"clean_prefix": "The difference between 85 and 46 is:", "patch_prefix": "The difference between 94 and 79 is:", "clean_answer": " 39", "patch_answer": " 15"}
+{"clean_prefix": "The difference between 8 and 3 is:", "patch_prefix": "The difference between 2 and 0 is:", "clean_answer": " 5", "patch_answer": " 2"}
+{"clean_prefix": "Q: How much is 86 minus 65? A:", "patch_prefix": "Q: How much is 43 minus 14? A:", "clean_answer": " 21", "patch_answer": " 29"}
+{"clean_prefix": "99 - 18 =", "patch_prefix": "32 - 23 =", "clean_answer": " 81", "patch_answer": " 9"}
+{"clean_prefix": "94-46=", "patch_prefix": "49-33=", "clean_answer": " 48", "patch_answer": " 16"}
+{"clean_prefix": "Q: How much is 91 minus 75? A:", "patch_prefix": "Q: How much is 42 minus 18? A:", "clean_answer": " 16", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 94 minus 46? A:", "patch_prefix": "Q: What is 68 minus 17? A:", "clean_answer": " 48", "patch_answer": " 51"}
+{"clean_prefix": "73 - 16 =", "patch_prefix": "77 - 37 =", "clean_answer": " 57", "patch_answer": " 40"}
+{"clean_prefix": "90-26=", "patch_prefix": "79-11=", "clean_answer": " 64", "patch_answer": " 68"}
+{"clean_prefix": "37 - 36 =", "patch_prefix": "33 - 13 =", "clean_answer": " 1", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is 79 minus 48? A:", "patch_prefix": "Q: What is 40 minus 38? A:", "clean_answer": " 31", "patch_answer": " 2"}
+{"clean_prefix": "Q: How much is 95 minus 26? A:", "patch_prefix": "Q: How much is 44 minus 24? A:", "clean_answer": " 69", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is the result of 74 minus 52? A:", "patch_prefix": "Q: What is the result of 77 minus 21? A:", "clean_answer": " 22", "patch_answer": " 56"}
+{"clean_prefix": "Q: How much is 74 minus 29? A:", "patch_prefix": "Q: How much is 78 minus 50? A:", "clean_answer": " 45", "patch_answer": " 28"}
+{"clean_prefix": "24 - 14 =", "patch_prefix": "79 - 19 =", "clean_answer": " 10", "patch_answer": " 60"}
+{"clean_prefix": "68-51=", "patch_prefix": "67-22=", "clean_answer": " 17", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is the result of 86 minus 65? A:", "patch_prefix": "Q: What is the result of 96 minus 49? A:", "clean_answer": " 21", "patch_answer": " 47"}
+{"clean_prefix": "Q: What is 28 minus 11? A:", "patch_prefix": "Q: What is 95 minus 65? A:", "clean_answer": " 17", "patch_answer": " 30"}
+{"clean_prefix": "Q: What is the result of 38 minus 34? A:", "patch_prefix": "Q: What is the result of 69 minus 12? A:", "clean_answer": " 4", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is 27 minus 23? A:", "patch_prefix": "Q: What is 75 minus 72? A:", "clean_answer": " 4", "patch_answer": " 3"}
+{"clean_prefix": "91-25=", "patch_prefix": "78-69=", "clean_answer": " 66", "patch_answer": " 9"}
+{"clean_prefix": "The difference between 75 and 53 is:", "patch_prefix": "The difference between 73 and 18 is:", "clean_answer": " 22", "patch_answer": " 55"}
+{"clean_prefix": "The difference between 86 and 65 is:", "patch_prefix": "The difference between 87 and 36 is:", "clean_answer": " 21", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is the result of 21 minus 21? A:", "patch_prefix": "Q: What is the result of 75 minus 38? A:", "clean_answer": " 0", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is the result of 93 minus 18? A:", "patch_prefix": "Q: What is the result of 67 minus 59? A:", "clean_answer": " 75", "patch_answer": " 8"}
+{"clean_prefix": "Q: How much is 73 minus 38? A:", "patch_prefix": "Q: How much is 77 minus 54? A:", "clean_answer": " 35", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is 64 minus 10? A:", "patch_prefix": "Q: What is 79 minus 34? A:", "clean_answer": " 54", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is the result of 40 minus 11? A:", "patch_prefix": "Q: What is the result of 14 minus 12? A:", "clean_answer": " 29", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is 29 minus 19? A:", "patch_prefix": "Q: What is 59 minus 14? A:", "clean_answer": " 10", "patch_answer": " 45"}
+{"clean_prefix": "52 - 26 =", "patch_prefix": "35 - 34 =", "clean_answer": " 26", "patch_answer": " 1"}
+{"clean_prefix": "9 - 8 =", "patch_prefix": "6 - 3 =", "clean_answer": " 1", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 62 and 56 is:", "patch_prefix": "The difference between 28 and 16 is:", "clean_answer": " 6", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is the result of 88 minus 61? A:", "patch_prefix": "Q: What is the result of 56 minus 35? A:", "clean_answer": " 27", "patch_answer": " 21"}
+{"clean_prefix": "91-75=", "patch_prefix": "49-12=", "clean_answer": " 16", "patch_answer": " 37"}
+{"clean_prefix": "49-23=", "patch_prefix": "87-63=", "clean_answer": " 26", "patch_answer": " 24"}
+{"clean_prefix": "34-22=", "patch_prefix": "97-11=", "clean_answer": " 12", "patch_answer": " 86"}
+{"clean_prefix": "82-23=", "patch_prefix": "88-56=", "clean_answer": " 59", "patch_answer": " 32"}
+{"clean_prefix": "The difference between 47 and 23 is:", "patch_prefix": "The difference between 98 and 80 is:", "clean_answer": " 24", "patch_answer": " 18"}
+{"clean_prefix": "Q: How much is 50 minus 31? A:", "patch_prefix": "Q: How much is 78 minus 70? A:", "clean_answer": " 19", "patch_answer": " 8"}
+{"clean_prefix": "77-48=", "patch_prefix": "93-46=", "clean_answer": " 29", "patch_answer": " 47"}
+{"clean_prefix": "Q: How much is 18 minus 16? A:", "patch_prefix": "Q: How much is 40 minus 20? A:", "clean_answer": " 2", "patch_answer": " 20"}
+{"clean_prefix": "Q: How much is 88 minus 22? A:", "patch_prefix": "Q: How much is 51 minus 36? A:", "clean_answer": " 66", "patch_answer": " 15"}
+{"clean_prefix": "99-16=", "patch_prefix": "82-65=", "clean_answer": " 83", "patch_answer": " 17"}
+{"clean_prefix": "74-29=", "patch_prefix": "92-28=", "clean_answer": " 45", "patch_answer": " 64"}
+{"clean_prefix": "Q: How much is 76 minus 26? A:", "patch_prefix": "Q: How much is 84 minus 58? A:", "clean_answer": " 50", "patch_answer": " 26"}
+{"clean_prefix": "79-44=", "patch_prefix": "50-19=", "clean_answer": " 35", "patch_answer": " 31"}
+{"clean_prefix": "The difference between 25 and 24 is:", "patch_prefix": "The difference between 44 and 40 is:", "clean_answer": " 1", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 42 minus 38? A:", "patch_prefix": "Q: What is 90 minus 22? A:", "clean_answer": " 4", "patch_answer": " 68"}
+{"clean_prefix": "The difference between 34 and 28 is:", "patch_prefix": "The difference between 37 and 21 is:", "clean_answer": " 6", "patch_answer": " 16"}
+{"clean_prefix": "97 - 21 =", "patch_prefix": "68 - 19 =", "clean_answer": " 76", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 49 minus 34? A:", "patch_prefix": "Q: What is 86 minus 81? A:", "clean_answer": " 15", "patch_answer": " 5"}
+{"clean_prefix": "Q: What is 66 minus 53? A:", "patch_prefix": "Q: What is 90 minus 88? A:", "clean_answer": " 13", "patch_answer": " 2"}
+{"clean_prefix": "88 - 56 =", "patch_prefix": "78 - 37 =", "clean_answer": " 32", "patch_answer": " 41"}
+{"clean_prefix": "72 - 21 =", "patch_prefix": "67 - 66 =", "clean_answer": " 51", "patch_answer": " 1"}
+{"clean_prefix": "73-13=", "patch_prefix": "72-31=", "clean_answer": " 60", "patch_answer": " 41"}
+{"clean_prefix": "51-26=", "patch_prefix": "99-34=", "clean_answer": " 25", "patch_answer": " 65"}
+{"clean_prefix": "The difference between 92 and 69 is:", "patch_prefix": "The difference between 55 and 37 is:", "clean_answer": " 23", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is the result of 81 minus 70? A:", "patch_prefix": "Q: What is the result of 50 minus 28? A:", "clean_answer": " 11", "patch_answer": " 22"}
+{"clean_prefix": "79-48=", "patch_prefix": "74-55=", "clean_answer": " 31", "patch_answer": " 19"}
+{"clean_prefix": "Q: How much is 45 minus 10? A:", "patch_prefix": "Q: How much is 88 minus 18? A:", "clean_answer": " 35", "patch_answer": " 70"}
+{"clean_prefix": "Q: What is 97 minus 21? A:", "patch_prefix": "Q: What is 77 minus 10? A:", "clean_answer": " 76", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is the result of 91 minus 40? A:", "patch_prefix": "Q: What is the result of 98 minus 12? A:", "clean_answer": " 51", "patch_answer": " 86"}
+{"clean_prefix": "83-80=", "patch_prefix": "86-73=", "clean_answer": " 3", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is the result of 92 minus 24? A:", "patch_prefix": "Q: What is the result of 50 minus 21? A:", "clean_answer": " 68", "patch_answer": " 29"}
+{"clean_prefix": "Q: What is the result of 74 minus 29? A:", "patch_prefix": "Q: What is the result of 79 minus 10? A:", "clean_answer": " 45", "patch_answer": " 69"}
+{"clean_prefix": "Q: How much is 97 minus 16? A:", "patch_prefix": "Q: How much is 66 minus 25? A:", "clean_answer": " 81", "patch_answer": " 41"}
+{"clean_prefix": "61-27=", "patch_prefix": "45-14=", "clean_answer": " 34", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is the result of 52 minus 26? A:", "patch_prefix": "Q: What is the result of 83 minus 71? A:", "clean_answer": " 26", "patch_answer": " 12"}
+{"clean_prefix": "79 - 47 =", "patch_prefix": "65 - 51 =", "clean_answer": " 32", "patch_answer": " 14"}
+{"clean_prefix": "The difference between 73 and 17 is:", "patch_prefix": "The difference between 97 and 36 is:", "clean_answer": " 56", "patch_answer": " 61"}
+{"clean_prefix": "Q: What is the result of 81 minus 77? A:", "patch_prefix": "Q: What is the result of 95 minus 22? A:", "clean_answer": " 4", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is 72 minus 43? A:", "patch_prefix": "Q: What is 20 minus 18? A:", "clean_answer": " 29", "patch_answer": " 2"}
+{"clean_prefix": "55 - 31 =", "patch_prefix": "86 - 72 =", "clean_answer": " 24", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 59 minus 29? A:", "patch_prefix": "Q: What is 72 minus 18? A:", "clean_answer": " 30", "patch_answer": " 54"}
+{"clean_prefix": "69-59=", "patch_prefix": "76-42=", "clean_answer": " 10", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is the result of 69 minus 40? A:", "patch_prefix": "Q: What is the result of 31 minus 22? A:", "clean_answer": " 29", "patch_answer": " 9"}
+{"clean_prefix": "Q: What is the result of 91 minus 16? A:", "patch_prefix": "Q: What is the result of 82 minus 79? A:", "clean_answer": " 75", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 50 minus 31? A:", "patch_prefix": "Q: What is the result of 97 minus 28? A:", "clean_answer": " 19", "patch_answer": " 69"}
+{"clean_prefix": "The difference between 83 and 55 is:", "patch_prefix": "The difference between 38 and 34 is:", "clean_answer": " 28", "patch_answer": " 4"}
+{"clean_prefix": "40 - 30 =", "patch_prefix": "63 - 32 =", "clean_answer": " 10", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is 68 minus 51? A:", "patch_prefix": "Q: What is 36 minus 27? A:", "clean_answer": " 17", "patch_answer": " 9"}
+{"clean_prefix": "Q: How much is 67 minus 59? A:", "patch_prefix": "Q: How much is 61 minus 54? A:", "clean_answer": " 8", "patch_answer": " 7"}
+{"clean_prefix": "16 - 16 =", "patch_prefix": "71 - 46 =", "clean_answer": " 0", "patch_answer": " 25"}
+{"clean_prefix": "The difference between 91 and 61 is:", "patch_prefix": "The difference between 47 and 16 is:", "clean_answer": " 30", "patch_answer": " 31"}
+{"clean_prefix": "55-38=", "patch_prefix": "33-11=", "clean_answer": " 17", "patch_answer": " 22"}
+{"clean_prefix": "Q: What is the result of 91 minus 59? A:", "patch_prefix": "Q: What is the result of 81 minus 72? A:", "clean_answer": " 32", "patch_answer": " 9"}
+{"clean_prefix": "Q: How much is 59 minus 32? A:", "patch_prefix": "Q: How much is 95 minus 69? A:", "clean_answer": " 27", "patch_answer": " 26"}
+{"clean_prefix": "21-21=", "patch_prefix": "35-15=", "clean_answer": " 0", "patch_answer": " 20"}
+{"clean_prefix": "69-34=", "patch_prefix": "42-41=", "clean_answer": " 35", "patch_answer": " 1"}
+{"clean_prefix": "97 - 70 =", "patch_prefix": "86 - 41 =", "clean_answer": " 27", "patch_answer": " 45"}
+{"clean_prefix": "The difference between 41 and 21 is:", "patch_prefix": "The difference between 64 and 38 is:", "clean_answer": " 20", "patch_answer": " 26"}
+{"clean_prefix": "67-66=", "patch_prefix": "99-96=", "clean_answer": " 1", "patch_answer": " 3"}
+{"clean_prefix": "95-16=", "patch_prefix": "93-58=", "clean_answer": " 79", "patch_answer": " 35"}
+{"clean_prefix": "Q: What is the result of 87 minus 63? A:", "patch_prefix": "Q: What is the result of 68 minus 30? A:", "clean_answer": " 24", "patch_answer": " 38"}
+{"clean_prefix": "72-21=", "patch_prefix": "96-36=", "clean_answer": " 51", "patch_answer": " 60"}
+{"clean_prefix": "57 - 36 =", "patch_prefix": "21 - 12 =", "clean_answer": " 21", "patch_answer": " 9"}
+{"clean_prefix": "49 - 23 =", "patch_prefix": "97 - 70 =", "clean_answer": " 26", "patch_answer": " 27"}
+{"clean_prefix": "The difference between 98 and 19 is:", "patch_prefix": "The difference between 79 and 44 is:", "clean_answer": " 79", "patch_answer": " 35"}
+{"clean_prefix": "Q: What is the result of 92 minus 29? A:", "patch_prefix": "Q: What is the result of 24 minus 21? A:", "clean_answer": " 63", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 88 and 22 is:", "patch_prefix": "The difference between 25 and 17 is:", "clean_answer": " 66", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is the result of 72 minus 70? A:", "patch_prefix": "Q: What is the result of 73 minus 16? A:", "clean_answer": " 2", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is the result of 95 minus 26? A:", "patch_prefix": "Q: What is the result of 53 minus 22? A:", "clean_answer": " 69", "patch_answer": " 31"}
+{"clean_prefix": "49 - 45 =", "patch_prefix": "34 - 13 =", "clean_answer": " 4", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 54 minus 22? A:", "patch_prefix": "Q: What is the result of 78 minus 13? A:", "clean_answer": " 32", "patch_answer": " 65"}
+{"clean_prefix": "95-62=", "patch_prefix": "75-74=", "clean_answer": " 33", "patch_answer": " 1"}
+{"clean_prefix": "71-27=", "patch_prefix": "85-84=", "clean_answer": " 44", "patch_answer": " 1"}
+{"clean_prefix": "94-75=", "patch_prefix": "54-39=", "clean_answer": " 19", "patch_answer": " 15"}
+{"clean_prefix": "The difference between 71 and 40 is:", "patch_prefix": "The difference between 65 and 48 is:", "clean_answer": " 31", "patch_answer": " 17"}
+{"clean_prefix": "63 - 63 =", "patch_prefix": "97 - 20 =", "clean_answer": " 0", "patch_answer": " 77"}
+{"clean_prefix": "The difference between 67 and 12 is:", "patch_prefix": "The difference between 68 and 54 is:", "clean_answer": " 55", "patch_answer": " 14"}
+{"clean_prefix": "63 - 19 =", "patch_prefix": "84 - 67 =", "clean_answer": " 44", "patch_answer": " 17"}
+{"clean_prefix": "Q: What is 82 minus 79? A:", "patch_prefix": "Q: What is 63 minus 16? A:", "clean_answer": " 3", "patch_answer": " 47"}
+{"clean_prefix": "87 - 43 =", "patch_prefix": "59 - 24 =", "clean_answer": " 44", "patch_answer": " 35"}
+{"clean_prefix": "Q: What is the result of 32 minus 30? A:", "patch_prefix": "Q: What is the result of 86 minus 39? A:", "clean_answer": " 2", "patch_answer": " 47"}
+{"clean_prefix": "88-54=", "patch_prefix": "95-87=", "clean_answer": " 34", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is 52 minus 26? A:", "patch_prefix": "Q: What is 63 minus 11? A:", "clean_answer": " 26", "patch_answer": " 52"}
+{"clean_prefix": "79-54=", "patch_prefix": "35-24=", "clean_answer": " 25", "patch_answer": " 11"}
+{"clean_prefix": "29 - 19 =", "patch_prefix": "96 - 80 =", "clean_answer": " 10", "patch_answer": " 16"}
+{"clean_prefix": "84-44=", "patch_prefix": "94-20=", "clean_answer": " 40", "patch_answer": " 74"}
+{"clean_prefix": "74-33=", "patch_prefix": "90-24=", "clean_answer": " 41", "patch_answer": " 66"}
+{"clean_prefix": "Q: How much is 97 minus 97? A:", "patch_prefix": "Q: How much is 90 minus 84? A:", "clean_answer": " 0", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is the result of 68 minus 36? A:", "patch_prefix": "Q: What is the result of 91 minus 15? A:", "clean_answer": " 32", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 92 minus 72? A:", "patch_prefix": "Q: What is 44 minus 34? A:", "clean_answer": " 20", "patch_answer": " 10"}
+{"clean_prefix": "97 - 56 =", "patch_prefix": "83 - 61 =", "clean_answer": " 41", "patch_answer": " 22"}
+{"clean_prefix": "93 - 80 =", "patch_prefix": "51 - 33 =", "clean_answer": " 13", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is the result of 76 minus 56? A:", "patch_prefix": "Q: What is the result of 83 minus 32? A:", "clean_answer": " 20", "patch_answer": " 51"}
+{"clean_prefix": "The difference between 83 and 70 is:", "patch_prefix": "The difference between 67 and 43 is:", "clean_answer": " 13", "patch_answer": " 24"}
+{"clean_prefix": "The difference between 90 and 57 is:", "patch_prefix": "The difference between 95 and 94 is:", "clean_answer": " 33", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is the result of 88 minus 26? A:", "patch_prefix": "Q: What is the result of 93 minus 71? A:", "clean_answer": " 62", "patch_answer": " 22"}
+{"clean_prefix": "Q: How much is 71 minus 11? A:", "patch_prefix": "Q: How much is 65 minus 42? A:", "clean_answer": " 60", "patch_answer": " 23"}
+{"clean_prefix": "62 - 56 =", "patch_prefix": "67 - 65 =", "clean_answer": " 6", "patch_answer": " 2"}
+{"clean_prefix": "The difference between 37 and 36 is:", "patch_prefix": "The difference between 59 and 51 is:", "clean_answer": " 1", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is the result of 68 minus 51? A:", "patch_prefix": "Q: What is the result of 96 minus 48? A:", "clean_answer": " 17", "patch_answer": " 48"}
+{"clean_prefix": "54-22=", "patch_prefix": "57-20=", "clean_answer": " 32", "patch_answer": " 37"}
+{"clean_prefix": "75 - 53 =", "patch_prefix": "92 - 28 =", "clean_answer": " 22", "patch_answer": " 64"}
+{"clean_prefix": "Q: What is 60 minus 11? A:", "patch_prefix": "Q: What is 93 minus 35? A:", "clean_answer": " 49", "patch_answer": " 58"}
+{"clean_prefix": "The difference between 87 and 37 is:", "patch_prefix": "The difference between 59 and 36 is:", "clean_answer": " 50", "patch_answer": " 23"}
+{"clean_prefix": "82 - 79 =", "patch_prefix": "92 - 67 =", "clean_answer": " 3", "patch_answer": " 25"}
+{"clean_prefix": "The difference between 93 and 77 is:", "patch_prefix": "The difference between 38 and 22 is:", "clean_answer": " 16", "patch_answer": " 16"}
+{"clean_prefix": "Q: What is the result of 14 minus 10? A:", "patch_prefix": "Q: What is the result of 77 minus 30? A:", "clean_answer": " 4", "patch_answer": " 47"}
+{"clean_prefix": "Q: How much is 70 minus 66? A:", "patch_prefix": "Q: How much is 68 minus 57? A:", "clean_answer": " 4", "patch_answer": " 11"}
+{"clean_prefix": "The difference between 84 and 53 is:", "patch_prefix": "The difference between 79 and 70 is:", "clean_answer": " 31", "patch_answer": " 9"}
+{"clean_prefix": "Q: How much is 32 minus 22? A:", "patch_prefix": "Q: How much is 65 minus 45? A:", "clean_answer": " 10", "patch_answer": " 20"}
+{"clean_prefix": "Q: How much is 85 minus 46? A:", "patch_prefix": "Q: How much is 65 minus 19? A:", "clean_answer": " 39", "patch_answer": " 46"}
+{"clean_prefix": "Q: What is the result of 84 minus 65? A:", "patch_prefix": "Q: What is the result of 57 minus 27? A:", "clean_answer": " 19", "patch_answer": " 30"}
+{"clean_prefix": "21-15=", "patch_prefix": "65-50=", "clean_answer": " 6", "patch_answer": " 15"}
+{"clean_prefix": "42-36=", "patch_prefix": "46-43=", "clean_answer": " 6", "patch_answer": " 3"}
+{"clean_prefix": "Q: How much is 34 minus 28? A:", "patch_prefix": "Q: How much is 75 minus 15? A:", "clean_answer": " 6", "patch_answer": " 60"}
+{"clean_prefix": "39 - 37 =", "patch_prefix": "87 - 66 =", "clean_answer": " 2", "patch_answer": " 21"}
+{"clean_prefix": "The difference between 88 and 51 is:", "patch_prefix": "The difference between 59 and 53 is:", "clean_answer": " 37", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is the result of 41 minus 27? A:", "patch_prefix": "Q: What is the result of 66 minus 36? A:", "clean_answer": " 14", "patch_answer": " 30"}
+{"clean_prefix": "59 - 32 =", "patch_prefix": "87 - 69 =", "clean_answer": " 27", "patch_answer": " 18"}
+{"clean_prefix": "The difference between 70 and 68 is:", "patch_prefix": "The difference between 86 and 37 is:", "clean_answer": " 2", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is the result of 91 minus 35? A:", "patch_prefix": "Q: What is the result of 54 minus 33? A:", "clean_answer": " 56", "patch_answer": " 21"}
+{"clean_prefix": "82-79=", "patch_prefix": "98-27=", "clean_answer": " 3", "patch_answer": " 71"}
+{"clean_prefix": "51-25=", "patch_prefix": "36-13=", "clean_answer": " 26", "patch_answer": " 23"}
+{"clean_prefix": "73-62=", "patch_prefix": "92-48=", "clean_answer": " 11", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 88 minus 11? A:", "patch_prefix": "Q: How much is 84 minus 36? A:", "clean_answer": " 77", "patch_answer": " 48"}
+{"clean_prefix": "56-47=", "patch_prefix": "27-10=", "clean_answer": " 9", "patch_answer": " 17"}
+{"clean_prefix": "Q: How much is 35 minus 33? A:", "patch_prefix": "Q: How much is 94 minus 68? A:", "clean_answer": " 2", "patch_answer": " 26"}
+{"clean_prefix": "Q: How much is 92 minus 69? A:", "patch_prefix": "Q: How much is 64 minus 46? A:", "clean_answer": " 23", "patch_answer": " 18"}
+{"clean_prefix": "46 - 14 =", "patch_prefix": "19 - 11 =", "clean_answer": " 32", "patch_answer": " 8"}
+{"clean_prefix": "88 - 19 =", "patch_prefix": "54 - 18 =", "clean_answer": " 69", "patch_answer": " 36"}
+{"clean_prefix": "Q: What is the result of 68 minus 38? A:", "patch_prefix": "Q: What is the result of 81 minus 48? A:", "clean_answer": " 30", "patch_answer": " 33"}
+{"clean_prefix": "Q: What is 84 minus 78? A:", "patch_prefix": "Q: What is 76 minus 37? A:", "clean_answer": " 6", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 95 minus 49? A:", "patch_prefix": "Q: What is the result of 61 minus 22? A:", "clean_answer": " 46", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 94 minus 76? A:", "patch_prefix": "Q: What is the result of 86 minus 61? A:", "clean_answer": " 18", "patch_answer": " 25"}
+{"clean_prefix": "The difference between 83 and 39 is:", "patch_prefix": "The difference between 72 and 34 is:", "clean_answer": " 44", "patch_answer": " 38"}
+{"clean_prefix": "Q: How much is 59 minus 29? A:", "patch_prefix": "Q: How much is 36 minus 15? A:", "clean_answer": " 30", "patch_answer": " 21"}
+{"clean_prefix": "Q: How much is 72 minus 43? A:", "patch_prefix": "Q: How much is 80 minus 69? A:", "clean_answer": " 29", "patch_answer": " 11"}
+{"clean_prefix": "88-55=", "patch_prefix": "62-25=", "clean_answer": " 33", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is 24 minus 22? A:", "patch_prefix": "Q: What is 94 minus 64? A:", "clean_answer": " 2", "patch_answer": " 30"}
+{"clean_prefix": "65-33=", "patch_prefix": "79-32=", "clean_answer": " 32", "patch_answer": " 47"}
+{"clean_prefix": "91 - 35 =", "patch_prefix": "86 - 49 =", "clean_answer": " 56", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 83 minus 55? A:", "patch_prefix": "Q: How much is 72 minus 32? A:", "clean_answer": " 28", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 97 minus 15? A:", "patch_prefix": "Q: What is 78 minus 12? A:", "clean_answer": " 82", "patch_answer": " 66"}
+{"clean_prefix": "84-81=", "patch_prefix": "90-26=", "clean_answer": " 3", "patch_answer": " 64"}
+{"clean_prefix": "68 - 51 =", "patch_prefix": "87 - 22 =", "clean_answer": " 17", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is 85 minus 18? A:", "patch_prefix": "Q: What is 79 minus 16? A:", "clean_answer": " 67", "patch_answer": " 63"}
+{"clean_prefix": "Q: What is 62 minus 33? A:", "patch_prefix": "Q: What is 61 minus 58? A:", "clean_answer": " 29", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 59 minus 14? A:", "patch_prefix": "Q: What is 68 minus 66? A:", "clean_answer": " 45", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is the result of 19 minus 17? A:", "patch_prefix": "Q: What is the result of 47 minus 14? A:", "clean_answer": " 2", "patch_answer": " 33"}
+{"clean_prefix": "Q: What is 51 minus 26? A:", "patch_prefix": "Q: What is 46 minus 40? A:", "clean_answer": " 25", "patch_answer": " 6"}
+{"clean_prefix": "The difference between 74 and 36 is:", "patch_prefix": "The difference between 50 and 16 is:", "clean_answer": " 38", "patch_answer": " 34"}
+{"clean_prefix": "Q: How much is 71 minus 68? A:", "patch_prefix": "Q: How much is 49 minus 43? A:", "clean_answer": " 3", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is 88 minus 66? A:", "patch_prefix": "Q: What is 42 minus 41? A:", "clean_answer": " 22", "patch_answer": " 1"}
+{"clean_prefix": "The difference between 84 and 54 is:", "patch_prefix": "The difference between 62 and 47 is:", "clean_answer": " 30", "patch_answer": " 15"}
+{"clean_prefix": "90-70=", "patch_prefix": "48-11=", "clean_answer": " 20", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is the result of 88 minus 11? A:", "patch_prefix": "Q: What is the result of 77 minus 25? A:", "clean_answer": " 77", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 68 minus 65? A:", "patch_prefix": "Q: How much is 56 minus 28? A:", "clean_answer": " 3", "patch_answer": " 28"}
+{"clean_prefix": "94 - 75 =", "patch_prefix": "84 - 51 =", "clean_answer": " 19", "patch_answer": " 33"}
+{"clean_prefix": "86 - 15 =", "patch_prefix": "56 - 21 =", "clean_answer": " 71", "patch_answer": " 35"}
+{"clean_prefix": "56 - 48 =", "patch_prefix": "59 - 50 =", "clean_answer": " 8", "patch_answer": " 9"}
+{"clean_prefix": "Q: What is the result of 91 minus 61? A:", "patch_prefix": "Q: What is the result of 54 minus 48? A:", "clean_answer": " 30", "patch_answer": " 6"}
+{"clean_prefix": "Q: How much is 94 minus 26? A:", "patch_prefix": "Q: How much is 88 minus 80? A:", "clean_answer": " 68", "patch_answer": " 8"}
+{"clean_prefix": "87-43=", "patch_prefix": "89-35=", "clean_answer": " 44", "patch_answer": " 54"}
+{"clean_prefix": "Q: What is 54 minus 10? A:", "patch_prefix": "Q: What is 68 minus 30? A:", "clean_answer": " 44", "patch_answer": " 38"}
+{"clean_prefix": "45-37=", "patch_prefix": "97-75=", "clean_answer": " 8", "patch_answer": " 22"}
+{"clean_prefix": "73-44=", "patch_prefix": "15-11=", "clean_answer": " 29", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is the result of 97 minus 56? A:", "patch_prefix": "Q: What is the result of 53 minus 23? A:", "clean_answer": " 41", "patch_answer": " 30"}
+{"clean_prefix": "Q: How much is 40 minus 32? A:", "patch_prefix": "Q: How much is 85 minus 29? A:", "clean_answer": " 8", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is 66 minus 31? A:", "patch_prefix": "Q: What is 79 minus 12? A:", "clean_answer": " 35", "patch_answer": " 67"}
+{"clean_prefix": "Q: How much is 91 minus 35? A:", "patch_prefix": "Q: How much is 85 minus 40? A:", "clean_answer": " 56", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is the result of 64 minus 30? A:", "patch_prefix": "Q: What is the result of 98 minus 91? A:", "clean_answer": " 34", "patch_answer": " 7"}
+{"clean_prefix": "The difference between 91 and 59 is:", "patch_prefix": "The difference between 50 and 26 is:", "clean_answer": " 32", "patch_answer": " 24"}
+{"clean_prefix": "Q: How much is 71 minus 27? A:", "patch_prefix": "Q: How much is 79 minus 33? A:", "clean_answer": " 44", "patch_answer": " 46"}
+{"clean_prefix": "Q: What is the result of 39 minus 26? A:", "patch_prefix": "Q: What is the result of 49 minus 27? A:", "clean_answer": " 13", "patch_answer": " 22"}
+{"clean_prefix": "64 - 64 =", "patch_prefix": "71 - 55 =", "clean_answer": " 0", "patch_answer": " 16"}
+{"clean_prefix": "80 - 35 =", "patch_prefix": "95 - 29 =", "clean_answer": " 45", "patch_answer": " 66"}
+{"clean_prefix": "Q: How much is 62 minus 58? A:", "patch_prefix": "Q: How much is 92 minus 90? A:", "clean_answer": " 4", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is the result of 91 minus 75? A:", "patch_prefix": "Q: What is the result of 22 minus 13? A:", "clean_answer": " 16", "patch_answer": " 9"}
+{"clean_prefix": "45 - 37 =", "patch_prefix": "84 - 23 =", "clean_answer": " 8", "patch_answer": " 61"}
+{"clean_prefix": "Q: What is 79 minus 14? A:", "patch_prefix": "Q: What is 61 minus 48? A:", "clean_answer": " 65", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is the result of 43 minus 37? A:", "patch_prefix": "Q: What is the result of 81 minus 31? A:", "clean_answer": " 6", "patch_answer": " 50"}
+{"clean_prefix": "Q: How much is 71 minus 54? A:", "patch_prefix": "Q: How much is 27 minus 25? A:", "clean_answer": " 17", "patch_answer": " 2"}
+{"clean_prefix": "95 - 16 =", "patch_prefix": "64 - 59 =", "clean_answer": " 79", "patch_answer": " 5"}
+{"clean_prefix": "Q: What is 75 minus 31? A:", "patch_prefix": "Q: What is 94 minus 84? A:", "clean_answer": " 44", "patch_answer": " 10"}
+{"clean_prefix": "63-60=", "patch_prefix": "56-42=", "clean_answer": " 3", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 84 minus 52? A:", "patch_prefix": "Q: What is 83 minus 44? A:", "clean_answer": " 32", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 93 minus 46? A:", "patch_prefix": "Q: What is the result of 25 minus 11? A:", "clean_answer": " 47", "patch_answer": " 14"}
+{"clean_prefix": "Q: How much is 83 minus 67? A:", "patch_prefix": "Q: How much is 76 minus 44? A:", "clean_answer": " 16", "patch_answer": " 32"}
+{"clean_prefix": "The difference between 71 and 27 is:", "patch_prefix": "The difference between 72 and 53 is:", "clean_answer": " 44", "patch_answer": " 19"}
+{"clean_prefix": "Q: How much is 56 minus 47? A:", "patch_prefix": "Q: How much is 90 minus 42? A:", "clean_answer": " 9", "patch_answer": " 48"}
+{"clean_prefix": "Q: What is the result of 70 minus 66? A:", "patch_prefix": "Q: What is the result of 82 minus 17? A:", "clean_answer": " 4", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is the result of 45 minus 13? A:", "patch_prefix": "Q: What is the result of 78 minus 67? A:", "clean_answer": " 32", "patch_answer": " 11"}
+{"clean_prefix": "The difference between 39 and 26 is:", "patch_prefix": "The difference between 89 and 19 is:", "clean_answer": " 13", "patch_answer": " 70"}
+{"clean_prefix": "Q: What is 61 minus 57? A:", "patch_prefix": "Q: What is 47 minus 27? A:", "clean_answer": " 4", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is the result of 71 minus 17? A:", "patch_prefix": "Q: What is the result of 87 minus 30? A:", "clean_answer": " 54", "patch_answer": " 57"}
+{"clean_prefix": "57 - 22 =", "patch_prefix": "53 - 52 =", "clean_answer": " 35", "patch_answer": " 1"}
+{"clean_prefix": "The difference between 92 and 29 is:", "patch_prefix": "The difference between 41 and 19 is:", "clean_answer": " 63", "patch_answer": " 22"}
+{"clean_prefix": "Q: How much is 86 minus 55? A:", "patch_prefix": "Q: How much is 52 minus 15? A:", "clean_answer": " 31", "patch_answer": " 37"}
+{"clean_prefix": "48-42=", "patch_prefix": "61-18=", "clean_answer": " 6", "patch_answer": " 43"}
+{"clean_prefix": "The difference between 67 and 65 is:", "patch_prefix": "The difference between 95 and 32 is:", "clean_answer": " 2", "patch_answer": " 63"}
+{"clean_prefix": "95-26=", "patch_prefix": "67-54=", "clean_answer": " 69", "patch_answer": " 13"}
+{"clean_prefix": "80-35=", "patch_prefix": "54-53=", "clean_answer": " 45", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is 51 minus 37? A:", "patch_prefix": "Q: What is 67 minus 49? A:", "clean_answer": " 14", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is 77 minus 67? A:", "patch_prefix": "Q: What is 56 minus 51? A:", "clean_answer": " 10", "patch_answer": " 5"}
+{"clean_prefix": "The difference between 48 and 25 is:", "patch_prefix": "The difference between 98 and 29 is:", "clean_answer": " 23", "patch_answer": " 69"}
+{"clean_prefix": "92 - 12 =", "patch_prefix": "89 - 15 =", "clean_answer": " 80", "patch_answer": " 74"}
+{"clean_prefix": "The difference between 96 and 14 is:", "patch_prefix": "The difference between 45 and 10 is:", "clean_answer": " 82", "patch_answer": " 35"}
+{"clean_prefix": "Q: How much is 34 minus 31? A:", "patch_prefix": "Q: How much is 79 minus 22? A:", "clean_answer": " 3", "patch_answer": " 57"}
+{"clean_prefix": "Q: How much is 76 minus 75? A:", "patch_prefix": "Q: How much is 33 minus 11? A:", "clean_answer": " 1", "patch_answer": " 22"}
+{"clean_prefix": "98-21=", "patch_prefix": "62-55=", "clean_answer": " 77", "patch_answer": " 7"}
+{"clean_prefix": "40 - 33 =", "patch_prefix": "98 - 72 =", "clean_answer": " 7", "patch_answer": " 26"}
+{"clean_prefix": "Q: How much is 25 minus 24? A:", "patch_prefix": "Q: How much is 62 minus 33? A:", "clean_answer": " 1", "patch_answer": " 29"}
+{"clean_prefix": "Q: What is 89 minus 54? A:", "patch_prefix": "Q: What is 97 minus 11? A:", "clean_answer": " 35", "patch_answer": " 86"}
+{"clean_prefix": "86-41=", "patch_prefix": "93-29=", "clean_answer": " 45", "patch_answer": " 64"}
+{"clean_prefix": "Q: What is the result of 67 minus 65? A:", "patch_prefix": "Q: What is the result of 53 minus 32? A:", "clean_answer": " 2", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 24 minus 14? A:", "patch_prefix": "Q: What is the result of 29 minus 28? A:", "clean_answer": " 10", "patch_answer": " 1"}
+{"clean_prefix": "87 - 60 =", "patch_prefix": "56 - 50 =", "clean_answer": " 27", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is the result of 82 minus 60? A:", "patch_prefix": "Q: What is the result of 21 minus 16? A:", "clean_answer": " 22", "patch_answer": " 5"}
+{"clean_prefix": "28 - 11 =", "patch_prefix": "76 - 75 =", "clean_answer": " 17", "patch_answer": " 1"}
+{"clean_prefix": "The difference between 57 and 18 is:", "patch_prefix": "The difference between 53 and 39 is:", "clean_answer": " 39", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 55 minus 31? A:", "patch_prefix": "Q: What is 75 minus 48? A:", "clean_answer": " 24", "patch_answer": " 27"}
+{"clean_prefix": "83 - 11 =", "patch_prefix": "81 - 26 =", "clean_answer": " 72", "patch_answer": " 55"}
+{"clean_prefix": "70-51=", "patch_prefix": "65-44=", "clean_answer": " 19", "patch_answer": " 21"}
+{"clean_prefix": "Q: How much is 91 minus 59? A:", "patch_prefix": "Q: How much is 69 minus 30? A:", "clean_answer": " 32", "patch_answer": " 39"}
+{"clean_prefix": "Q: How much is 36 minus 11? A:", "patch_prefix": "Q: How much is 96 minus 86? A:", "clean_answer": " 25", "patch_answer": " 10"}
+{"clean_prefix": "The difference between 92 and 16 is:", "patch_prefix": "The difference between 62 and 24 is:", "clean_answer": " 76", "patch_answer": " 38"}
+{"clean_prefix": "72-71=", "patch_prefix": "97-68=", "clean_answer": " 1", "patch_answer": " 29"}
+{"clean_prefix": "Q: How much is 97 minus 52? A:", "patch_prefix": "Q: How much is 48 minus 45? A:", "clean_answer": " 45", "patch_answer": " 3"}
+{"clean_prefix": "18-16=", "patch_prefix": "30-19=", "clean_answer": " 2", "patch_answer": " 11"}
+{"clean_prefix": "79 - 14 =", "patch_prefix": "56 - 44 =", "clean_answer": " 65", "patch_answer": " 12"}
+{"clean_prefix": "The difference between 79 and 13 is:", "patch_prefix": "The difference between 72 and 67 is:", "clean_answer": " 66", "patch_answer": " 5"}
+{"clean_prefix": "80 - 37 =", "patch_prefix": "89 - 62 =", "clean_answer": " 43", "patch_answer": " 27"}
+{"clean_prefix": "Q: How much is 90 minus 26? A:", "patch_prefix": "Q: How much is 51 minus 19? A:", "clean_answer": " 64", "patch_answer": " 32"}
+{"clean_prefix": "66 - 37 =", "patch_prefix": "88 - 67 =", "clean_answer": " 29", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 90 minus 50? A:", "patch_prefix": "Q: What is the result of 75 minus 19? A:", "clean_answer": " 40", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is the result of 59 minus 44? A:", "patch_prefix": "Q: What is the result of 94 minus 41? A:", "clean_answer": " 15", "patch_answer": " 53"}
+{"clean_prefix": "Q: How much is 91 minus 73? A:", "patch_prefix": "Q: How much is 94 minus 89? A:", "clean_answer": " 18", "patch_answer": " 5"}
+{"clean_prefix": "The difference between 51 and 37 is:", "patch_prefix": "The difference between 29 and 18 is:", "clean_answer": " 14", "patch_answer": " 11"}
+{"clean_prefix": "Q: What is 97 minus 97? A:", "patch_prefix": "Q: What is 56 minus 18? A:", "clean_answer": " 0", "patch_answer": " 38"}
+{"clean_prefix": "85-58=", "patch_prefix": "86-11=", "clean_answer": " 27", "patch_answer": " 75"}
+{"clean_prefix": "58-16=", "patch_prefix": "57-25=", "clean_answer": " 42", "patch_answer": " 32"}
+{"clean_prefix": "Q: How much is 98 minus 97? A:", "patch_prefix": "Q: How much is 99 minus 78? A:", "clean_answer": " 1", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is 98 minus 97? A:", "patch_prefix": "Q: What is 44 minus 14? A:", "clean_answer": " 1", "patch_answer": " 30"}
+{"clean_prefix": "Q: What is the result of 73 minus 38? A:", "patch_prefix": "Q: What is the result of 79 minus 58? A:", "clean_answer": " 35", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 70 minus 68? A:", "patch_prefix": "Q: What is the result of 57 minus 39? A:", "clean_answer": " 2", "patch_answer": " 18"}
+{"clean_prefix": "95-49=", "patch_prefix": "39-36=", "clean_answer": " 46", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 90 and 26 is:", "patch_prefix": "The difference between 39 and 19 is:", "clean_answer": " 64", "patch_answer": " 20"}
+{"clean_prefix": "Q: What is the result of 40 minus 34? A:", "patch_prefix": "Q: What is the result of 64 minus 33? A:", "clean_answer": " 6", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is 87 minus 60? A:", "patch_prefix": "Q: What is 38 minus 17? A:", "clean_answer": " 27", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 83 minus 43? A:", "patch_prefix": "Q: What is the result of 90 minus 50? A:", "clean_answer": " 40", "patch_answer": " 40"}
+{"clean_prefix": "48-30=", "patch_prefix": "71-54=", "clean_answer": " 18", "patch_answer": " 17"}
+{"clean_prefix": "Q: How much is 54 minus 10? A:", "patch_prefix": "Q: How much is 91 minus 65? A:", "clean_answer": " 44", "patch_answer": " 26"}
+{"clean_prefix": "Q: How much is 46 minus 11? A:", "patch_prefix": "Q: How much is 54 minus 34? A:", "clean_answer": " 35", "patch_answer": " 20"}
+{"clean_prefix": "28 - 13 =", "patch_prefix": "95 - 54 =", "clean_answer": " 15", "patch_answer": " 41"}
+{"clean_prefix": "Q: What is 75 minus 18? A:", "patch_prefix": "Q: What is 94 minus 34? A:", "clean_answer": " 57", "patch_answer": " 60"}
+{"clean_prefix": "Q: What is 39 minus 37? A:", "patch_prefix": "Q: What is 59 minus 13? A:", "clean_answer": " 2", "patch_answer": " 46"}
+{"clean_prefix": "Q: What is the result of 75 minus 34? A:", "patch_prefix": "Q: What is the result of 99 minus 71? A:", "clean_answer": " 41", "patch_answer": " 28"}
+{"clean_prefix": "Q: How much is 77 minus 48? A:", "patch_prefix": "Q: How much is 93 minus 79? A:", "clean_answer": " 29", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is the result of 55 minus 11? A:", "patch_prefix": "Q: What is the result of 93 minus 38? A:", "clean_answer": " 44", "patch_answer": " 55"}
+{"clean_prefix": "Q: What is 85 minus 69? A:", "patch_prefix": "Q: What is 75 minus 35? A:", "clean_answer": " 16", "patch_answer": " 40"}
+{"clean_prefix": "78-78=", "patch_prefix": "80-49=", "clean_answer": " 0", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is 78 minus 38? A:", "patch_prefix": "Q: What is 71 minus 12? A:", "clean_answer": " 40", "patch_answer": " 59"}
+{"clean_prefix": "68 - 38 =", "patch_prefix": "33 - 25 =", "clean_answer": " 30", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is 39 minus 16? A:", "patch_prefix": "Q: What is 90 minus 87? A:", "clean_answer": " 23", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 79 and 31 is:", "patch_prefix": "The difference between 41 and 35 is:", "clean_answer": " 48", "patch_answer": " 6"}
+{"clean_prefix": "88 - 66 =", "patch_prefix": "92 - 67 =", "clean_answer": " 22", "patch_answer": " 25"}
+{"clean_prefix": "The difference between 79 and 59 is:", "patch_prefix": "The difference between 70 and 10 is:", "clean_answer": " 20", "patch_answer": " 60"}
+{"clean_prefix": "Q: What is 56 minus 45? A:", "patch_prefix": "Q: What is 59 minus 11? A:", "clean_answer": " 11", "patch_answer": " 48"}
+{"clean_prefix": "83 - 61 =", "patch_prefix": "59 - 13 =", "clean_answer": " 22", "patch_answer": " 46"}
+{"clean_prefix": "The difference between 74 and 34 is:", "patch_prefix": "The difference between 50 and 45 is:", "clean_answer": " 40", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 52 minus 39? A:", "patch_prefix": "Q: How much is 80 minus 68? A:", "clean_answer": " 13", "patch_answer": " 12"}
+{"clean_prefix": "67 - 44 =", "patch_prefix": "63 - 15 =", "clean_answer": " 23", "patch_answer": " 48"}
+{"clean_prefix": "Q: What is 64 minus 64? A:", "patch_prefix": "Q: What is 41 minus 33? A:", "clean_answer": " 0", "patch_answer": " 8"}
+{"clean_prefix": "Q: How much is 45 minus 13? A:", "patch_prefix": "Q: How much is 42 minus 39? A:", "clean_answer": " 32", "patch_answer": " 3"}
+{"clean_prefix": "Q: How much is 51 minus 25? A:", "patch_prefix": "Q: How much is 84 minus 67? A:", "clean_answer": " 26", "patch_answer": " 17"}
+{"clean_prefix": "59 - 29 =", "patch_prefix": "78 - 62 =", "clean_answer": " 30", "patch_answer": " 16"}
+{"clean_prefix": "64-53=", "patch_prefix": "78-17=", "clean_answer": " 11", "patch_answer": " 61"}
+{"clean_prefix": "Q: What is 67 minus 25? A:", "patch_prefix": "Q: What is 85 minus 11? A:", "clean_answer": " 42", "patch_answer": " 74"}
+{"clean_prefix": "Q: What is 57 minus 43? A:", "patch_prefix": "Q: What is 35 minus 10? A:", "clean_answer": " 14", "patch_answer": " 25"}
+{"clean_prefix": "Q: How much is 67 minus 66? A:", "patch_prefix": "Q: How much is 97 minus 22? A:", "clean_answer": " 1", "patch_answer": " 75"}
+{"clean_prefix": "The difference between 81 and 61 is:", "patch_prefix": "The difference between 99 and 95 is:", "clean_answer": " 20", "patch_answer": " 4"}
+{"clean_prefix": "Q: How much is 40 minus 11? A:", "patch_prefix": "Q: How much is 72 minus 18? A:", "clean_answer": " 29", "patch_answer": " 54"}
+{"clean_prefix": "Q: What is the result of 62 minus 58? A:", "patch_prefix": "Q: What is the result of 99 minus 30? A:", "clean_answer": " 4", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 64 minus 53? A:", "patch_prefix": "Q: What is the result of 49 minus 46? A:", "clean_answer": " 11", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 87 minus 56? A:", "patch_prefix": "Q: What is 93 minus 46? A:", "clean_answer": " 31", "patch_answer": " 47"}
+{"clean_prefix": "63-63=", "patch_prefix": "74-19=", "clean_answer": " 0", "patch_answer": " 55"}
+{"clean_prefix": "72 - 71 =", "patch_prefix": "81 - 15 =", "clean_answer": " 1", "patch_answer": " 66"}
+{"clean_prefix": "79 - 24 =", "patch_prefix": "85 - 66 =", "clean_answer": " 55", "patch_answer": " 19"}
+{"clean_prefix": "Q: How much is 86 minus 86? A:", "patch_prefix": "Q: How much is 52 minus 44? A:", "clean_answer": " 0", "patch_answer": " 8"}
+{"clean_prefix": "88 - 54 =", "patch_prefix": "56 - 25 =", "clean_answer": " 34", "patch_answer": " 31"}
+{"clean_prefix": "27 - 23 =", "patch_prefix": "51 - 30 =", "clean_answer": " 4", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is the result of 87 minus 37? A:", "patch_prefix": "Q: What is the result of 94 minus 55? A:", "clean_answer": " 50", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 40 minus 33? A:", "patch_prefix": "Q: What is the result of 99 minus 73? A:", "clean_answer": " 7", "patch_answer": " 26"}
+{"clean_prefix": "Q: How much is 84 minus 52? A:", "patch_prefix": "Q: How much is 65 minus 64? A:", "clean_answer": " 32", "patch_answer": " 1"}
+{"clean_prefix": "64 - 30 =", "patch_prefix": "70 - 50 =", "clean_answer": " 34", "patch_answer": " 20"}
+{"clean_prefix": "The difference between 88 and 68 is:", "patch_prefix": "The difference between 82 and 59 is:", "clean_answer": " 20", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is the result of 72 minus 43? A:", "patch_prefix": "Q: What is the result of 97 minus 42? A:", "clean_answer": " 29", "patch_answer": " 55"}
+{"clean_prefix": "The difference between 72 and 66 is:", "patch_prefix": "The difference between 62 and 25 is:", "clean_answer": " 6", "patch_answer": " 37"}
+{"clean_prefix": "91 - 73 =", "patch_prefix": "52 - 16 =", "clean_answer": " 18", "patch_answer": " 36"}
+{"clean_prefix": "97 - 13 =", "patch_prefix": "70 - 24 =", "clean_answer": " 84", "patch_answer": " 46"}
+{"clean_prefix": "96-21=", "patch_prefix": "69-66=", "clean_answer": " 75", "patch_answer": " 3"}
+{"clean_prefix": "Q: How much is 24 minus 14? A:", "patch_prefix": "Q: How much is 39 minus 29? A:", "clean_answer": " 10", "patch_answer": " 10"}
+{"clean_prefix": "Q: What is 83 minus 39? A:", "patch_prefix": "Q: What is 84 minus 50? A:", "clean_answer": " 44", "patch_answer": " 34"}
+{"clean_prefix": "92 - 24 =", "patch_prefix": "77 - 27 =", "clean_answer": " 68", "patch_answer": " 50"}
+{"clean_prefix": "Q: How much is 81 minus 60? A:", "patch_prefix": "Q: How much is 89 minus 54? A:", "clean_answer": " 21", "patch_answer": " 35"}
+{"clean_prefix": "83 - 39 =", "patch_prefix": "66 - 11 =", "clean_answer": " 44", "patch_answer": " 55"}
+{"clean_prefix": "Q: What is the result of 92 minus 12? A:", "patch_prefix": "Q: What is the result of 71 minus 59? A:", "clean_answer": " 80", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is 74 minus 70? A:", "patch_prefix": "Q: What is 53 minus 46? A:", "clean_answer": " 4", "patch_answer": " 7"}
+{"clean_prefix": "Q: What is the result of 84 minus 54? A:", "patch_prefix": "Q: What is the result of 96 minus 20? A:", "clean_answer": " 30", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 71 minus 54? A:", "patch_prefix": "Q: What is 75 minus 25? A:", "clean_answer": " 17", "patch_answer": " 50"}
+{"clean_prefix": "70-66=", "patch_prefix": "60-24=", "clean_answer": " 4", "patch_answer": " 36"}
+{"clean_prefix": "95-45=", "patch_prefix": "91-26=", "clean_answer": " 50", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is 64 minus 53? A:", "patch_prefix": "Q: What is 63 minus 59? A:", "clean_answer": " 11", "patch_answer": " 4"}
+{"clean_prefix": "59-14=", "patch_prefix": "97-64=", "clean_answer": " 45", "patch_answer": " 33"}
+{"clean_prefix": "63 - 60 =", "patch_prefix": "66 - 16 =", "clean_answer": " 3", "patch_answer": " 50"}
+{"clean_prefix": "Q: What is the result of 51 minus 37? A:", "patch_prefix": "Q: What is the result of 79 minus 36? A:", "clean_answer": " 14", "patch_answer": " 43"}
+{"clean_prefix": "88-61=", "patch_prefix": "94-58=", "clean_answer": " 27", "patch_answer": " 36"}
+{"clean_prefix": "Q: How much is 63 minus 37? A:", "patch_prefix": "Q: How much is 95 minus 14? A:", "clean_answer": " 26", "patch_answer": " 81"}
+{"clean_prefix": "Q: What is 94 minus 40? A:", "patch_prefix": "Q: What is 64 minus 17? A:", "clean_answer": " 54", "patch_answer": " 47"}
+{"clean_prefix": "Q: How much is 43 minus 36? A:", "patch_prefix": "Q: How much is 65 minus 27? A:", "clean_answer": " 7", "patch_answer": " 38"}
+{"clean_prefix": "The difference between 44 and 13 is:", "patch_prefix": "The difference between 95 and 57 is:", "clean_answer": " 31", "patch_answer": " 38"}
+{"clean_prefix": "Q: What is 91 minus 35? A:", "patch_prefix": "Q: What is 93 minus 61? A:", "clean_answer": " 56", "patch_answer": " 32"}
+{"clean_prefix": "69 - 40 =", "patch_prefix": "81 - 28 =", "clean_answer": " 29", "patch_answer": " 53"}
+{"clean_prefix": "The difference between 93 and 46 is:", "patch_prefix": "The difference between 97 and 71 is:", "clean_answer": " 47", "patch_answer": " 26"}
+{"clean_prefix": "Q: What is 83 minus 80? A:", "patch_prefix": "Q: What is 97 minus 28? A:", "clean_answer": " 3", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is 98 minus 19? A:", "patch_prefix": "Q: What is 55 minus 40? A:", "clean_answer": " 79", "patch_answer": " 15"}
+{"clean_prefix": "The difference between 20 and 12 is:", "patch_prefix": "The difference between 83 and 44 is:", "clean_answer": " 8", "patch_answer": " 39"}
+{"clean_prefix": "The difference between 95 and 62 is:", "patch_prefix": "The difference between 56 and 12 is:", "clean_answer": " 33", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 88 minus 47? A:", "patch_prefix": "Q: How much is 69 minus 61? A:", "clean_answer": " 41", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 97 and 13 is:", "patch_prefix": "The difference between 88 and 61 is:", "clean_answer": " 84", "patch_answer": " 27"}
+{"clean_prefix": "81 - 70 =", "patch_prefix": "85 - 54 =", "clean_answer": " 11", "patch_answer": " 31"}
+{"clean_prefix": "63 - 21 =", "patch_prefix": "44 - 23 =", "clean_answer": " 42", "patch_answer": " 21"}
+{"clean_prefix": "97-52=", "patch_prefix": "59-56=", "clean_answer": " 45", "patch_answer": " 3"}
+{"clean_prefix": "40-30=", "patch_prefix": "42-27=", "clean_answer": " 10", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is the result of 79 minus 14? A:", "patch_prefix": "Q: What is the result of 36 minus 34? A:", "clean_answer": " 65", "patch_answer": " 2"}
+{"clean_prefix": "Q: How much is 57 minus 22? A:", "patch_prefix": "Q: How much is 18 minus 13? A:", "clean_answer": " 35", "patch_answer": " 5"}
+{"clean_prefix": "90 - 56 =", "patch_prefix": "41 - 19 =", "clean_answer": " 34", "patch_answer": " 22"}
+{"clean_prefix": "85-69=", "patch_prefix": "65-26=", "clean_answer": " 16", "patch_answer": " 39"}
+{"clean_prefix": "The difference between 16 and 16 is:", "patch_prefix": "The difference between 31 and 18 is:", "clean_answer": " 0", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 73 minus 55? A:", "patch_prefix": "Q: How much is 72 minus 44? A:", "clean_answer": " 18", "patch_answer": " 28"}
+{"clean_prefix": "Q: What is 30 minus 16? A:", "patch_prefix": "Q: What is 79 minus 10? A:", "clean_answer": " 14", "patch_answer": " 69"}
+{"clean_prefix": "94-16=", "patch_prefix": "86-28=", "clean_answer": " 78", "patch_answer": " 58"}
+{"clean_prefix": "24-22=", "patch_prefix": "72-64=", "clean_answer": " 2", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 68 and 38 is:", "patch_prefix": "The difference between 86 and 34 is:", "clean_answer": " 30", "patch_answer": " 52"}
+{"clean_prefix": "Q: How much is 77 minus 22? A:", "patch_prefix": "Q: How much is 78 minus 52? A:", "clean_answer": " 55", "patch_answer": " 26"}
+{"clean_prefix": "Q: How much is 62 minus 56? A:", "patch_prefix": "Q: How much is 72 minus 26? A:", "clean_answer": " 6", "patch_answer": " 46"}
+{"clean_prefix": "Q: How much is 75 minus 65? A:", "patch_prefix": "Q: How much is 69 minus 37? A:", "clean_answer": " 10", "patch_answer": " 32"}
+{"clean_prefix": "49-34=", "patch_prefix": "68-10=", "clean_answer": " 15", "patch_answer": " 58"}
+{"clean_prefix": "Q: What is the result of 86 minus 54? A:", "patch_prefix": "Q: What is the result of 74 minus 63? A:", "clean_answer": " 32", "patch_answer": " 11"}
+{"clean_prefix": "Q: What is 37 minus 37? A:", "patch_prefix": "Q: What is 60 minus 44? A:", "clean_answer": " 0", "patch_answer": " 16"}
+{"clean_prefix": "The difference between 77 and 48 is:", "patch_prefix": "The difference between 67 and 51 is:", "clean_answer": " 29", "patch_answer": " 16"}
+{"clean_prefix": "94 - 46 =", "patch_prefix": "81 - 19 =", "clean_answer": " 48", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is 48 minus 19? A:", "patch_prefix": "Q: What is 60 minus 15? A:", "clean_answer": " 29", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is the result of 71 minus 54? A:", "patch_prefix": "Q: What is the result of 23 minus 19? A:", "clean_answer": " 17", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 62 minus 56? A:", "patch_prefix": "Q: What is 53 minus 20? A:", "clean_answer": " 6", "patch_answer": " 33"}
+{"clean_prefix": "The difference between 31 and 18 is:", "patch_prefix": "The difference between 97 and 90 is:", "clean_answer": " 13", "patch_answer": " 7"}
+{"clean_prefix": "88-26=", "patch_prefix": "76-33=", "clean_answer": " 62", "patch_answer": " 43"}
+{"clean_prefix": "58 - 19 =", "patch_prefix": "86 - 48 =", "clean_answer": " 39", "patch_answer": " 38"}
+{"clean_prefix": "The difference between 67 and 53 is:", "patch_prefix": "The difference between 77 and 58 is:", "clean_answer": " 14", "patch_answer": " 19"}
+{"clean_prefix": "Q: What is 77 minus 48? A:", "patch_prefix": "Q: What is 80 minus 11? A:", "clean_answer": " 29", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 57 minus 36? A:", "patch_prefix": "Q: What is the result of 66 minus 26? A:", "clean_answer": " 21", "patch_answer": " 40"}
+{"clean_prefix": "Q: How much is 64 minus 26? A:", "patch_prefix": "Q: How much is 61 minus 17? A:", "clean_answer": " 38", "patch_answer": " 44"}
+{"clean_prefix": "93 - 18 =", "patch_prefix": "90 - 87 =", "clean_answer": " 75", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 89 minus 54? A:", "patch_prefix": "Q: What is the result of 62 minus 51? A:", "clean_answer": " 35", "patch_answer": " 11"}
+{"clean_prefix": "72 - 66 =", "patch_prefix": "93 - 58 =", "clean_answer": " 6", "patch_answer": " 35"}
+{"clean_prefix": "47 - 41 =", "patch_prefix": "72 - 35 =", "clean_answer": " 6", "patch_answer": " 37"}
+{"clean_prefix": "75-31=", "patch_prefix": "78-12=", "clean_answer": " 44", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is 72 minus 25? A:", "patch_prefix": "Q: What is 44 minus 27? A:", "clean_answer": " 47", "patch_answer": " 17"}
+{"clean_prefix": "94-40=", "patch_prefix": "82-66=", "clean_answer": " 54", "patch_answer": " 16"}
+{"clean_prefix": "Q: What is the result of 25 minus 24? A:", "patch_prefix": "Q: What is the result of 79 minus 35? A:", "clean_answer": " 1", "patch_answer": " 44"}
+{"clean_prefix": "93-18=", "patch_prefix": "95-30=", "clean_answer": " 75", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is the result of 70 minus 51? A:", "patch_prefix": "Q: What is the result of 76 minus 65? A:", "clean_answer": " 19", "patch_answer": " 11"}
+{"clean_prefix": "42-42=", "patch_prefix": "62-13=", "clean_answer": " 0", "patch_answer": " 49"}
+{"clean_prefix": "Q: How much is 31 minus 18? A:", "patch_prefix": "Q: How much is 19 minus 16? A:", "clean_answer": " 13", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 37 minus 37? A:", "patch_prefix": "Q: What is the result of 75 minus 19? A:", "clean_answer": " 0", "patch_answer": " 56"}
+{"clean_prefix": "Q: How much is 91 minus 40? A:", "patch_prefix": "Q: How much is 51 minus 36? A:", "clean_answer": " 51", "patch_answer": " 15"}
+{"clean_prefix": "Q: How much is 37 minus 27? A:", "patch_prefix": "Q: How much is 55 minus 23? A:", "clean_answer": " 10", "patch_answer": " 32"}
+{"clean_prefix": "Q: What is the result of 73 minus 16? A:", "patch_prefix": "Q: What is the result of 72 minus 64? A:", "clean_answer": " 57", "patch_answer": " 8"}
+{"clean_prefix": "93 - 46 =", "patch_prefix": "79 - 60 =", "clean_answer": " 47", "patch_answer": " 19"}
+{"clean_prefix": "Q: What is the result of 41 minus 21? A:", "patch_prefix": "Q: What is the result of 92 minus 89? A:", "clean_answer": " 20", "patch_answer": " 3"}
+{"clean_prefix": "74 - 34 =", "patch_prefix": "36 - 22 =", "clean_answer": " 40", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is the result of 21 minus 15? A:", "patch_prefix": "Q: What is the result of 85 minus 41? A:", "clean_answer": " 6", "patch_answer": " 44"}
+{"clean_prefix": "The difference between 60 and 12 is:", "patch_prefix": "The difference between 36 and 32 is:", "clean_answer": " 48", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is the result of 67 minus 34? A:", "patch_prefix": "Q: What is the result of 98 minus 64? A:", "clean_answer": " 33", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is the result of 31 minus 18? A:", "patch_prefix": "Q: What is the result of 60 minus 47? A:", "clean_answer": " 13", "patch_answer": " 13"}
+{"clean_prefix": "The difference between 45 and 37 is:", "patch_prefix": "The difference between 60 and 27 is:", "clean_answer": " 8", "patch_answer": " 33"}
+{"clean_prefix": "97-70=", "patch_prefix": "83-32=", "clean_answer": " 27", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 39 minus 32? A:", "patch_prefix": "Q: How much is 62 minus 21? A:", "clean_answer": " 7", "patch_answer": " 41"}
+{"clean_prefix": "76-75=", "patch_prefix": "39-36=", "clean_answer": " 1", "patch_answer": " 3"}
+{"clean_prefix": "90-57=", "patch_prefix": "47-16=", "clean_answer": " 33", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is the result of 37 minus 36? A:", "patch_prefix": "Q: What is the result of 84 minus 58? A:", "clean_answer": " 1", "patch_answer": " 26"}
+{"clean_prefix": "95 - 49 =", "patch_prefix": "98 - 43 =", "clean_answer": " 46", "patch_answer": " 55"}
+{"clean_prefix": "48 - 42 =", "patch_prefix": "67 - 22 =", "clean_answer": " 6", "patch_answer": " 45"}
+{"clean_prefix": "76 - 75 =", "patch_prefix": "81 - 46 =", "clean_answer": " 1", "patch_answer": " 35"}
+{"clean_prefix": "62-33=", "patch_prefix": "99-57=", "clean_answer": " 29", "patch_answer": " 42"}
+{"clean_prefix": "88-56=", "patch_prefix": "57-37=", "clean_answer": " 32", "patch_answer": " 20"}
+{"clean_prefix": "29-19=", "patch_prefix": "97-52=", "clean_answer": " 10", "patch_answer": " 45"}
+{"clean_prefix": "60 - 30 =", "patch_prefix": "52 - 40 =", "clean_answer": " 30", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is the result of 94 minus 16? A:", "patch_prefix": "Q: What is the result of 89 minus 77? A:", "clean_answer": " 78", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is 86 minus 86? A:", "patch_prefix": "Q: What is 47 minus 10? A:", "clean_answer": " 0", "patch_answer": " 37"}
+{"clean_prefix": "Q: How much is 93 minus 82? A:", "patch_prefix": "Q: How much is 85 minus 73? A:", "clean_answer": " 11", "patch_answer": " 12"}
+{"clean_prefix": "67 - 66 =", "patch_prefix": "64 - 39 =", "clean_answer": " 1", "patch_answer": " 25"}
+{"clean_prefix": "41-41=", "patch_prefix": "78-29=", "clean_answer": " 0", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 78 minus 61? A:", "patch_prefix": "Q: What is 90 minus 36? A:", "clean_answer": " 17", "patch_answer": " 54"}
+{"clean_prefix": "Q: What is 97 minus 16? A:", "patch_prefix": "Q: What is 67 minus 59? A:", "clean_answer": " 81", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 72 and 25 is:", "patch_prefix": "The difference between 97 and 28 is:", "clean_answer": " 47", "patch_answer": " 69"}
+{"clean_prefix": "90 - 70 =", "patch_prefix": "97 - 21 =", "clean_answer": " 20", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 94 minus 16? A:", "patch_prefix": "Q: What is 95 minus 32? A:", "clean_answer": " 78", "patch_answer": " 63"}
+{"clean_prefix": "81 - 26 =", "patch_prefix": "40 - 12 =", "clean_answer": " 55", "patch_answer": " 28"}
+{"clean_prefix": "Q: What is the result of 88 minus 54? A:", "patch_prefix": "Q: What is the result of 78 minus 61? A:", "clean_answer": " 34", "patch_answer": " 17"}
+{"clean_prefix": "Q: How much is 63 minus 19? A:", "patch_prefix": "Q: How much is 92 minus 61? A:", "clean_answer": " 44", "patch_answer": " 31"}
+{"clean_prefix": "67 - 12 =", "patch_prefix": "89 - 40 =", "clean_answer": " 55", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is the result of 32 minus 28? A:", "patch_prefix": "Q: What is the result of 93 minus 53? A:", "clean_answer": " 4", "patch_answer": " 40"}
+{"clean_prefix": "Q: How much is 87 minus 43? A:", "patch_prefix": "Q: How much is 86 minus 53? A:", "clean_answer": " 44", "patch_answer": " 33"}
+{"clean_prefix": "Q: What is the result of 97 minus 52? A:", "patch_prefix": "Q: What is the result of 91 minus 10? A:", "clean_answer": " 45", "patch_answer": " 81"}
+{"clean_prefix": "Q: What is 21 minus 21? A:", "patch_prefix": "Q: What is 95 minus 72? A:", "clean_answer": " 0", "patch_answer": " 23"}
+{"clean_prefix": "Q: How much is 90 minus 57? A:", "patch_prefix": "Q: How much is 62 minus 18? A:", "clean_answer": " 33", "patch_answer": " 44"}
+{"clean_prefix": "The difference between 66 and 54 is:", "patch_prefix": "The difference between 63 and 32 is:", "clean_answer": " 12", "patch_answer": " 31"}
+{"clean_prefix": "The difference between 91 and 35 is:", "patch_prefix": "The difference between 63 and 50 is:", "clean_answer": " 56", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 24 minus 24? A:", "patch_prefix": "Q: How much is 89 minus 52? A:", "clean_answer": " 0", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is the result of 91 minus 25? A:", "patch_prefix": "Q: What is the result of 87 minus 70? A:", "clean_answer": " 66", "patch_answer": " 17"}
+{"clean_prefix": "The difference between 45 and 13 is:", "patch_prefix": "The difference between 69 and 20 is:", "clean_answer": " 32", "patch_answer": " 49"}
+{"clean_prefix": "Q: How much is 49 minus 49? A:", "patch_prefix": "Q: How much is 78 minus 21? A:", "clean_answer": " 0", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is 63 minus 19? A:", "patch_prefix": "Q: What is 93 minus 77? A:", "clean_answer": " 44", "patch_answer": " 16"}
+{"clean_prefix": "Q: How much is 96 minus 14? A:", "patch_prefix": "Q: How much is 76 minus 46? A:", "clean_answer": " 82", "patch_answer": " 30"}
+{"clean_prefix": "Q: What is 63 minus 32? A:", "patch_prefix": "Q: What is 87 minus 65? A:", "clean_answer": " 31", "patch_answer": " 22"}
+{"clean_prefix": "69 - 59 =", "patch_prefix": "68 - 64 =", "clean_answer": " 10", "patch_answer": " 4"}
+{"clean_prefix": "75-16=", "patch_prefix": "62-61=", "clean_answer": " 59", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is the result of 38 minus 20? A:", "patch_prefix": "Q: What is the result of 90 minus 60? A:", "clean_answer": " 18", "patch_answer": " 30"}
+{"clean_prefix": "79-14=", "patch_prefix": "95-80=", "clean_answer": " 65", "patch_answer": " 15"}
+{"clean_prefix": "36-21=", "patch_prefix": "87-49=", "clean_answer": " 15", "patch_answer": " 38"}
+{"clean_prefix": "Q: What is the result of 74 minus 70? A:", "patch_prefix": "Q: What is the result of 87 minus 68? A:", "clean_answer": " 4", "patch_answer": " 19"}
+{"clean_prefix": "The difference between 39 and 14 is:", "patch_prefix": "The difference between 85 and 41 is:", "clean_answer": " 25", "patch_answer": " 44"}
+{"clean_prefix": "Q: What is 87 minus 43? A:", "patch_prefix": "Q: What is 75 minus 31? A:", "clean_answer": " 44", "patch_answer": " 44"}
+{"clean_prefix": "98 - 21 =", "patch_prefix": "83 - 17 =", "clean_answer": " 77", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is 75 minus 16? A:", "patch_prefix": "Q: What is 84 minus 24? A:", "clean_answer": " 59", "patch_answer": " 60"}
+{"clean_prefix": "Q: What is the result of 58 minus 24? A:", "patch_prefix": "Q: What is the result of 86 minus 46? A:", "clean_answer": " 34", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is the result of 73 minus 55? A:", "patch_prefix": "Q: What is the result of 77 minus 20? A:", "clean_answer": " 18", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is 36 minus 21? A:", "patch_prefix": "Q: What is 55 minus 17? A:", "clean_answer": " 15", "patch_answer": " 38"}
+{"clean_prefix": "Q: What is the result of 30 minus 16? A:", "patch_prefix": "Q: What is the result of 84 minus 39? A:", "clean_answer": " 14", "patch_answer": " 45"}
+{"clean_prefix": "64 - 53 =", "patch_prefix": "68 - 46 =", "clean_answer": " 11", "patch_answer": " 22"}
+{"clean_prefix": "Q: What is 83 minus 43? A:", "patch_prefix": "Q: What is 58 minus 54? A:", "clean_answer": " 40", "patch_answer": " 4"}
+{"clean_prefix": "95-10=", "patch_prefix": "63-57=", "clean_answer": " 85", "patch_answer": " 6"}
+{"clean_prefix": "93-46=", "patch_prefix": "75-23=", "clean_answer": " 47", "patch_answer": " 52"}
+{"clean_prefix": "Q: What is the result of 92 minus 69? A:", "patch_prefix": "Q: What is the result of 54 minus 44? A:", "clean_answer": " 23", "patch_answer": " 10"}
+{"clean_prefix": "The difference between 28 and 11 is:", "patch_prefix": "The difference between 19 and 17 is:", "clean_answer": " 17", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is the result of 53 minus 17? A:", "patch_prefix": "Q: What is the result of 51 minus 38? A:", "clean_answer": " 36", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 92 minus 25? A:", "patch_prefix": "Q: How much is 89 minus 40? A:", "clean_answer": " 67", "patch_answer": " 49"}
+{"clean_prefix": "75 - 44 =", "patch_prefix": "68 - 14 =", "clean_answer": " 31", "patch_answer": " 54"}
+{"clean_prefix": "Q: How much is 62 minus 33? A:", "patch_prefix": "Q: How much is 32 minus 17? A:", "clean_answer": " 29", "patch_answer": " 15"}
+{"clean_prefix": "97 - 97 =", "patch_prefix": "91 - 46 =", "clean_answer": " 0", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is the result of 72 minus 25? A:", "patch_prefix": "Q: What is the result of 51 minus 18? A:", "clean_answer": " 47", "patch_answer": " 33"}
+{"clean_prefix": "The difference between 40 and 22 is:", "patch_prefix": "The difference between 60 and 51 is:", "clean_answer": " 18", "patch_answer": " 9"}
+{"clean_prefix": "The difference between 60 and 22 is:", "patch_prefix": "The difference between 92 and 51 is:", "clean_answer": " 38", "patch_answer": " 41"}
+{"clean_prefix": "Q: How much is 62 minus 25? A:", "patch_prefix": "Q: How much is 42 minus 38? A:", "clean_answer": " 37", "patch_answer": " 4"}
+{"clean_prefix": "The difference between 36 and 11 is:", "patch_prefix": "The difference between 79 and 78 is:", "clean_answer": " 25", "patch_answer": " 1"}
+{"clean_prefix": "The difference between 72 and 21 is:", "patch_prefix": "The difference between 98 and 48 is:", "clean_answer": " 51", "patch_answer": " 50"}
+{"clean_prefix": "Q: What is the result of 96 minus 24? A:", "patch_prefix": "Q: What is the result of 50 minus 46? A:", "clean_answer": " 72", "patch_answer": " 4"}
+{"clean_prefix": "98 - 43 =", "patch_prefix": "48 - 38 =", "clean_answer": " 55", "patch_answer": " 10"}
+{"clean_prefix": "Q: What is 40 minus 32? A:", "patch_prefix": "Q: What is 84 minus 49? A:", "clean_answer": " 8", "patch_answer": " 35"}
+{"clean_prefix": "9-0=", "patch_prefix": "6-1=", "clean_answer": " 9", "patch_answer": " 5"}
+{"clean_prefix": "Q: How much is 97 minus 44? A:", "patch_prefix": "Q: How much is 92 minus 89? A:", "clean_answer": " 53", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 48 minus 25? A:", "patch_prefix": "Q: What is the result of 92 minus 76? A:", "clean_answer": " 23", "patch_answer": " 16"}
+{"clean_prefix": "Q: What is 46 minus 11? A:", "patch_prefix": "Q: What is 90 minus 37? A:", "clean_answer": " 35", "patch_answer": " 53"}
+{"clean_prefix": "The difference between 67 and 34 is:", "patch_prefix": "The difference between 72 and 46 is:", "clean_answer": " 33", "patch_answer": " 26"}
+{"clean_prefix": "Q: What is 67 minus 44? A:", "patch_prefix": "Q: What is 60 minus 42? A:", "clean_answer": " 23", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is the result of 97 minus 19? A:", "patch_prefix": "Q: What is the result of 73 minus 33? A:", "clean_answer": " 78", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is the result of 93 minus 80? A:", "patch_prefix": "Q: What is the result of 63 minus 10? A:", "clean_answer": " 13", "patch_answer": " 53"}
+{"clean_prefix": "Q: What is 66 minus 54? A:", "patch_prefix": "Q: What is 85 minus 59? A:", "clean_answer": " 12", "patch_answer": " 26"}
+{"clean_prefix": "74 - 29 =", "patch_prefix": "88 - 34 =", "clean_answer": " 45", "patch_answer": " 54"}
+{"clean_prefix": "59 - 14 =", "patch_prefix": "70 - 58 =", "clean_answer": " 45", "patch_answer": " 12"}
+{"clean_prefix": "The difference between 9 and 0 is:", "patch_prefix": "The difference between 5 and 1 is:", "clean_answer": " 9", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is the result of 85 minus 18? A:", "patch_prefix": "Q: What is the result of 93 minus 60? A:", "clean_answer": " 67", "patch_answer": " 33"}
+{"clean_prefix": "Q: What is 90 minus 70? A:", "patch_prefix": "Q: What is 80 minus 32? A:", "clean_answer": " 20", "patch_answer": " 48"}
+{"clean_prefix": "The difference between 98 and 97 is:", "patch_prefix": "The difference between 84 and 34 is:", "clean_answer": " 1", "patch_answer": " 50"}
+{"clean_prefix": "Q: What is 74 minus 52? A:", "patch_prefix": "Q: What is 96 minus 41? A:", "clean_answer": " 22", "patch_answer": " 55"}
+{"clean_prefix": "Q: What is 59 minus 44? A:", "patch_prefix": "Q: What is 68 minus 28? A:", "clean_answer": " 15", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 77 minus 14? A:", "patch_prefix": "Q: What is 85 minus 45? A:", "clean_answer": " 63", "patch_answer": " 40"}
+{"clean_prefix": "Q: What is 58 minus 12? A:", "patch_prefix": "Q: What is 78 minus 69? A:", "clean_answer": " 46", "patch_answer": " 9"}
+{"clean_prefix": "Q: How much is 75 minus 44? A:", "patch_prefix": "Q: How much is 86 minus 65? A:", "clean_answer": " 31", "patch_answer": " 21"}
+{"clean_prefix": "78-38=", "patch_prefix": "81-18=", "clean_answer": " 40", "patch_answer": " 63"}
+{"clean_prefix": "32 - 30 =", "patch_prefix": "80 - 77 =", "clean_answer": " 2", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 72 minus 66? A:", "patch_prefix": "Q: What is 82 minus 40? A:", "clean_answer": " 6", "patch_answer": " 42"}
+{"clean_prefix": "76-26=", "patch_prefix": "84-23=", "clean_answer": " 50", "patch_answer": " 61"}
+{"clean_prefix": "97 - 44 =", "patch_prefix": "73 - 29 =", "clean_answer": " 53", "patch_answer": " 44"}
+{"clean_prefix": "The difference between 99 and 97 is:", "patch_prefix": "The difference between 91 and 88 is:", "clean_answer": " 2", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 74 minus 34? A:", "patch_prefix": "Q: What is the result of 59 minus 28? A:", "clean_answer": " 40", "patch_answer": " 31"}
+{"clean_prefix": "73-55=", "patch_prefix": "24-11=", "clean_answer": " 18", "patch_answer": " 13"}
+{"clean_prefix": "Q: What is the result of 92 minus 16? A:", "patch_prefix": "Q: What is the result of 90 minus 65? A:", "clean_answer": " 76", "patch_answer": " 25"}
+{"clean_prefix": "91-35=", "patch_prefix": "94-45=", "clean_answer": " 56", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 99 minus 51? A:", "patch_prefix": "Q: What is 97 minus 64? A:", "clean_answer": " 48", "patch_answer": " 33"}
+{"clean_prefix": "The difference between 55 and 31 is:", "patch_prefix": "The difference between 98 and 75 is:", "clean_answer": " 24", "patch_answer": " 23"}
+{"clean_prefix": "Q: How much is 67 minus 34? A:", "patch_prefix": "Q: How much is 36 minus 22? A:", "clean_answer": " 33", "patch_answer": " 14"}
+{"clean_prefix": "The difference between 68 and 35 is:", "patch_prefix": "The difference between 49 and 26 is:", "clean_answer": " 33", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is the result of 91 minus 42? A:", "patch_prefix": "Q: What is the result of 49 minus 39? A:", "clean_answer": " 49", "patch_answer": " 10"}
+{"clean_prefix": "91 - 75 =", "patch_prefix": "54 - 16 =", "clean_answer": " 16", "patch_answer": " 38"}
+{"clean_prefix": "93-82=", "patch_prefix": "97-94=", "clean_answer": " 11", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is 96 minus 24? A:", "patch_prefix": "Q: What is 31 minus 29? A:", "clean_answer": " 72", "patch_answer": " 2"}
+{"clean_prefix": "Q: How much is 97 minus 89? A:", "patch_prefix": "Q: How much is 54 minus 22? A:", "clean_answer": " 8", "patch_answer": " 32"}
+{"clean_prefix": "Q: What is the result of 97 minus 70? A:", "patch_prefix": "Q: What is the result of 95 minus 85? A:", "clean_answer": " 27", "patch_answer": " 10"}
+{"clean_prefix": "The difference between 63 and 32 is:", "patch_prefix": "The difference between 56 and 49 is:", "clean_answer": " 31", "patch_answer": " 7"}
+{"clean_prefix": "32-27=", "patch_prefix": "57-51=", "clean_answer": " 5", "patch_answer": " 6"}
+{"clean_prefix": "Q: What is 63 minus 37? A:", "patch_prefix": "Q: What is 42 minus 35? A:", "clean_answer": " 26", "patch_answer": " 7"}
+{"clean_prefix": "38 - 23 =", "patch_prefix": "85 - 84 =", "clean_answer": " 15", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is the result of 66 minus 37? A:", "patch_prefix": "Q: What is the result of 88 minus 12? A:", "clean_answer": " 29", "patch_answer": " 76"}
+{"clean_prefix": "42-19=", "patch_prefix": "41-21=", "clean_answer": " 23", "patch_answer": " 20"}
+{"clean_prefix": "The difference between 76 and 75 is:", "patch_prefix": "The difference between 93 and 74 is:", "clean_answer": " 1", "patch_answer": " 19"}
+{"clean_prefix": "24-14=", "patch_prefix": "53-17=", "clean_answer": " 10", "patch_answer": " 36"}
+{"clean_prefix": "Q: What is the result of 84 minus 44? A:", "patch_prefix": "Q: What is the result of 82 minus 64? A:", "clean_answer": " 40", "patch_answer": " 18"}
+{"clean_prefix": "The difference between 39 and 32 is:", "patch_prefix": "The difference between 65 and 61 is:", "clean_answer": " 7", "patch_answer": " 4"}
+{"clean_prefix": "Q: How much is 99 minus 38? A:", "patch_prefix": "Q: How much is 28 minus 11? A:", "clean_answer": " 61", "patch_answer": " 17"}
+{"clean_prefix": "68 - 39 =", "patch_prefix": "78 - 27 =", "clean_answer": " 29", "patch_answer": " 51"}
+{"clean_prefix": "87-60=", "patch_prefix": "45-43=", "clean_answer": " 27", "patch_answer": " 2"}
+{"clean_prefix": "Q: What is 85 minus 58? A:", "patch_prefix": "Q: What is 96 minus 78? A:", "clean_answer": " 27", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is the result of 88 minus 66? A:", "patch_prefix": "Q: What is the result of 25 minus 18? A:", "clean_answer": " 22", "patch_answer": " 7"}
+{"clean_prefix": "93-70=", "patch_prefix": "86-68=", "clean_answer": " 23", "patch_answer": " 18"}
+{"clean_prefix": "Q: What is the result of 97 minus 97? A:", "patch_prefix": "Q: What is the result of 78 minus 47? A:", "clean_answer": " 0", "patch_answer": " 31"}
+{"clean_prefix": "The difference between 78 and 39 is:", "patch_prefix": "The difference between 98 and 21 is:", "clean_answer": " 39", "patch_answer": " 77"}
+{"clean_prefix": "3 - 0 =", "patch_prefix": "8 - 2 =", "clean_answer": " 3", "patch_answer": " 6"}
+{"clean_prefix": "79 - 44 =", "patch_prefix": "27 - 16 =", "clean_answer": " 35", "patch_answer": " 11"}
+{"clean_prefix": "The difference between 87 and 43 is:", "patch_prefix": "The difference between 44 and 39 is:", "clean_answer": " 44", "patch_answer": " 5"}
+{"clean_prefix": "Q: What is the result of 86 minus 41? A:", "patch_prefix": "Q: What is the result of 87 minus 77? A:", "clean_answer": " 45", "patch_answer": " 10"}
+{"clean_prefix": "60 - 44 =", "patch_prefix": "93 - 32 =", "clean_answer": " 16", "patch_answer": " 61"}
+{"clean_prefix": "The difference between 68 and 39 is:", "patch_prefix": "The difference between 34 and 21 is:", "clean_answer": " 29", "patch_answer": " 13"}
+{"clean_prefix": "The difference between 74 and 33 is:", "patch_prefix": "The difference between 71 and 69 is:", "clean_answer": " 41", "patch_answer": " 2"}
+{"clean_prefix": "The difference between 61 and 27 is:", "patch_prefix": "The difference between 95 and 84 is:", "clean_answer": " 34", "patch_answer": " 11"}
+{"clean_prefix": "Q: How much is 88 minus 68? A:", "patch_prefix": "Q: How much is 89 minus 48? A:", "clean_answer": " 20", "patch_answer": " 41"}
+{"clean_prefix": "40 - 22 =", "patch_prefix": "57 - 34 =", "clean_answer": " 18", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is the result of 95 minus 89? A:", "patch_prefix": "Q: What is the result of 74 minus 42? A:", "clean_answer": " 6", "patch_answer": " 32"}
+{"clean_prefix": "Q: What is 59 minus 32? A:", "patch_prefix": "Q: What is 87 minus 53? A:", "clean_answer": " 27", "patch_answer": " 34"}
+{"clean_prefix": "96 - 22 =", "patch_prefix": "72 - 31 =", "clean_answer": " 74", "patch_answer": " 41"}
+{"clean_prefix": "The difference between 90 and 10 is:", "patch_prefix": "The difference between 87 and 62 is:", "clean_answer": " 80", "patch_answer": " 25"}
+{"clean_prefix": "Q: How much is 92 minus 13? A:", "patch_prefix": "Q: How much is 97 minus 94? A:", "clean_answer": " 79", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 99 minus 51? A:", "patch_prefix": "Q: What is the result of 95 minus 66? A:", "clean_answer": " 48", "patch_answer": " 29"}
+{"clean_prefix": "Q: What is 95 minus 38? A:", "patch_prefix": "Q: What is 72 minus 41? A:", "clean_answer": " 57", "patch_answer": " 31"}
+{"clean_prefix": "Q: How much is 51 minus 37? A:", "patch_prefix": "Q: How much is 88 minus 44? A:", "clean_answer": " 14", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 53 minus 17? A:", "patch_prefix": "Q: How much is 88 minus 70? A:", "clean_answer": " 36", "patch_answer": " 18"}
+{"clean_prefix": "The difference between 49 and 23 is:", "patch_prefix": "The difference between 69 and 14 is:", "clean_answer": " 26", "patch_answer": " 55"}
+{"clean_prefix": "52 - 12 =", "patch_prefix": "86 - 18 =", "clean_answer": " 40", "patch_answer": " 68"}
+{"clean_prefix": "The difference between 41 and 27 is:", "patch_prefix": "The difference between 78 and 13 is:", "clean_answer": " 14", "patch_answer": " 65"}
+{"clean_prefix": "Q: How much is 55 minus 31? A:", "patch_prefix": "Q: How much is 44 minus 30? A:", "clean_answer": " 24", "patch_answer": " 14"}
+{"clean_prefix": "Q: What is 93 minus 77? A:", "patch_prefix": "Q: What is 89 minus 49? A:", "clean_answer": " 16", "patch_answer": " 40"}
+{"clean_prefix": "Q: How much is 91 minus 42? A:", "patch_prefix": "Q: How much is 94 minus 81? A:", "clean_answer": " 49", "patch_answer": " 13"}
+{"clean_prefix": "62 - 33 =", "patch_prefix": "66 - 30 =", "clean_answer": " 29", "patch_answer": " 36"}
+{"clean_prefix": "The difference between 92 and 13 is:", "patch_prefix": "The difference between 79 and 75 is:", "clean_answer": " 79", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 60 minus 56? A:", "patch_prefix": "Q: What is 97 minus 65? A:", "clean_answer": " 4", "patch_answer": " 32"}
+{"clean_prefix": "52 - 39 =", "patch_prefix": "84 - 63 =", "clean_answer": " 13", "patch_answer": " 21"}
+{"clean_prefix": "The difference between 62 and 58 is:", "patch_prefix": "The difference between 57 and 52 is:", "clean_answer": " 4", "patch_answer": " 5"}
+{"clean_prefix": "37-27=", "patch_prefix": "54-12=", "clean_answer": " 10", "patch_answer": " 42"}
+{"clean_prefix": "72 - 70 =", "patch_prefix": "85 - 52 =", "clean_answer": " 2", "patch_answer": " 33"}
+{"clean_prefix": "The difference between 99 and 79 is:", "patch_prefix": "The difference between 82 and 28 is:", "clean_answer": " 20", "patch_answer": " 54"}
+{"clean_prefix": "Q: How much is 41 minus 41? A:", "patch_prefix": "Q: How much is 34 minus 13? A:", "clean_answer": " 0", "patch_answer": " 21"}
+{"clean_prefix": "The difference between 69 and 40 is:", "patch_prefix": "The difference between 53 and 20 is:", "clean_answer": " 29", "patch_answer": " 33"}
+{"clean_prefix": "The difference between 75 and 31 is:", "patch_prefix": "The difference between 98 and 52 is:", "clean_answer": " 44", "patch_answer": " 46"}
+{"clean_prefix": "79-42=", "patch_prefix": "56-55=", "clean_answer": " 37", "patch_answer": " 1"}
+{"clean_prefix": "Q: What is the result of 50 minus 41? A:", "patch_prefix": "Q: What is the result of 86 minus 82? A:", "clean_answer": " 9", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is 93 minus 82? A:", "patch_prefix": "Q: What is 73 minus 61? A:", "clean_answer": " 11", "patch_answer": " 12"}
+{"clean_prefix": "47 - 47 =", "patch_prefix": "81 - 58 =", "clean_answer": " 0", "patch_answer": " 23"}
+{"clean_prefix": "43-37=", "patch_prefix": "73-44=", "clean_answer": " 6", "patch_answer": " 29"}
+{"clean_prefix": "The difference between 83 and 11 is:", "patch_prefix": "The difference between 95 and 75 is:", "clean_answer": " 72", "patch_answer": " 20"}
+{"clean_prefix": "Q: How much is 81 minus 61? A:", "patch_prefix": "Q: How much is 25 minus 17? A:", "clean_answer": " 20", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 84 and 52 is:", "patch_prefix": "The difference between 78 and 56 is:", "clean_answer": " 32", "patch_answer": " 22"}
+{"clean_prefix": "55-11=", "patch_prefix": "93-81=", "clean_answer": " 44", "patch_answer": " 12"}
+{"clean_prefix": "Q: What is 50 minus 41? A:", "patch_prefix": "Q: What is 25 minus 21? A:", "clean_answer": " 9", "patch_answer": " 4"}
+{"clean_prefix": "36 - 11 =", "patch_prefix": "84 - 81 =", "clean_answer": " 25", "patch_answer": " 3"}
+{"clean_prefix": "85-36=", "patch_prefix": "97-35=", "clean_answer": " 49", "patch_answer": " 62"}
+{"clean_prefix": "28-16=", "patch_prefix": "45-14=", "clean_answer": " 12", "patch_answer": " 31"}
+{"clean_prefix": "92 - 72 =", "patch_prefix": "38 - 37 =", "clean_answer": " 20", "patch_answer": " 1"}
+{"clean_prefix": "40-11=", "patch_prefix": "32-23=", "clean_answer": " 29", "patch_answer": " 9"}
+{"clean_prefix": "Q: What is the result of 99 minus 16? A:", "patch_prefix": "Q: What is the result of 17 minus 13? A:", "clean_answer": " 83", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is the result of 92 minus 68? A:", "patch_prefix": "Q: What is the result of 84 minus 54? A:", "clean_answer": " 24", "patch_answer": " 30"}
+{"clean_prefix": "Q: How much is 91 minus 61? A:", "patch_prefix": "Q: How much is 94 minus 12? A:", "clean_answer": " 30", "patch_answer": " 82"}
+{"clean_prefix": "60-30=", "patch_prefix": "86-27=", "clean_answer": " 30", "patch_answer": " 59"}
+{"clean_prefix": "Q: What is the result of 50 minus 10? A:", "patch_prefix": "Q: What is the result of 27 minus 23? A:", "clean_answer": " 40", "patch_answer": " 4"}
+{"clean_prefix": "Q: What is the result of 55 minus 31? A:", "patch_prefix": "Q: What is the result of 68 minus 18? A:", "clean_answer": " 24", "patch_answer": " 50"}
+{"clean_prefix": "Q: What is the result of 49 minus 49? A:", "patch_prefix": "Q: What is the result of 54 minus 16? A:", "clean_answer": " 0", "patch_answer": " 38"}
+{"clean_prefix": "Q: How much is 38 minus 34? A:", "patch_prefix": "Q: How much is 23 minus 21? A:", "clean_answer": " 4", "patch_answer": " 2"}
+{"clean_prefix": "Q: How much is 97 minus 32? A:", "patch_prefix": "Q: How much is 67 minus 66? A:", "clean_answer": " 65", "patch_answer": " 1"}
+{"clean_prefix": "79-26=", "patch_prefix": "77-33=", "clean_answer": " 53", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 61 minus 57? A:", "patch_prefix": "Q: How much is 48 minus 42? A:", "clean_answer": " 4", "patch_answer": " 6"}
+{"clean_prefix": "33-19=", "patch_prefix": "88-44=", "clean_answer": " 14", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 96 minus 21? A:", "patch_prefix": "Q: How much is 87 minus 23? A:", "clean_answer": " 75", "patch_answer": " 64"}
+{"clean_prefix": "40 - 34 =", "patch_prefix": "72 - 25 =", "clean_answer": " 6", "patch_answer": " 47"}
+{"clean_prefix": "Q: How much is 52 minus 32? A:", "patch_prefix": "Q: How much is 66 minus 36? A:", "clean_answer": " 20", "patch_answer": " 30"}
+{"clean_prefix": "Q: How much is 79 minus 13? A:", "patch_prefix": "Q: How much is 27 minus 12? A:", "clean_answer": " 66", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is 79 minus 26? A:", "patch_prefix": "Q: What is 94 minus 12? A:", "clean_answer": " 53", "patch_answer": " 82"}
+{"clean_prefix": "The difference between 93 and 18 is:", "patch_prefix": "The difference between 81 and 55 is:", "clean_answer": " 75", "patch_answer": " 26"}
+{"clean_prefix": "The difference between 84 and 49 is:", "patch_prefix": "The difference between 82 and 57 is:", "clean_answer": " 35", "patch_answer": " 25"}
+{"clean_prefix": "Q: What is 69 minus 26? A:", "patch_prefix": "Q: What is 97 minus 89? A:", "clean_answer": " 43", "patch_answer": " 8"}
+{"clean_prefix": "The difference between 97 and 70 is:", "patch_prefix": "The difference between 48 and 45 is:", "clean_answer": " 27", "patch_answer": " 3"}
+{"clean_prefix": "89-23=", "patch_prefix": "41-26=", "clean_answer": " 66", "patch_answer": " 15"}
+{"clean_prefix": "Q: What is 40 minus 11? A:", "patch_prefix": "Q: What is 83 minus 28? A:", "clean_answer": " 29", "patch_answer": " 55"}
+{"clean_prefix": "Q: What is 21 minus 15? A:", "patch_prefix": "Q: What is 94 minus 63? A:", "clean_answer": " 6", "patch_answer": " 31"}
+{"clean_prefix": "Q: What is 88 minus 61? A:", "patch_prefix": "Q: What is 90 minus 85? A:", "clean_answer": " 27", "patch_answer": " 5"}
+{"clean_prefix": "84-42=", "patch_prefix": "46-19=", "clean_answer": " 42", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is the result of 77 minus 58? A:", "patch_prefix": "Q: What is the result of 36 minus 12? A:", "clean_answer": " 19", "patch_answer": " 24"}
+{"clean_prefix": "Q: What is 88 minus 54? A:", "patch_prefix": "Q: What is 72 minus 37? A:", "clean_answer": " 34", "patch_answer": " 35"}
+{"clean_prefix": "9 - 0 =", "patch_prefix": "7 - 4 =", "clean_answer": " 9", "patch_answer": " 3"}
+{"clean_prefix": "Q: What is the result of 41 minus 22? A:", "patch_prefix": "Q: What is the result of 82 minus 69? A:", "clean_answer": " 19", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 81 minus 77? A:", "patch_prefix": "Q: How much is 91 minus 15? A:", "clean_answer": " 4", "patch_answer": " 76"}
+{"clean_prefix": "91-59=", "patch_prefix": "74-13=", "clean_answer": " 32", "patch_answer": " 61"}
+{"clean_prefix": "Q: What is 47 minus 23? A:", "patch_prefix": "Q: What is 67 minus 35? A:", "clean_answer": " 24", "patch_answer": " 32"}
+{"clean_prefix": "Q: How much is 37 minus 37? A:", "patch_prefix": "Q: How much is 96 minus 90? A:", "clean_answer": " 0", "patch_answer": " 6"}
+{"clean_prefix": "45 - 10 =", "patch_prefix": "71 - 59 =", "clean_answer": " 35", "patch_answer": " 12"}
+{"clean_prefix": "67 - 54 =", "patch_prefix": "47 - 44 =", "clean_answer": " 13", "patch_answer": " 3"}
+{"clean_prefix": "64 - 26 =", "patch_prefix": "85 - 14 =", "clean_answer": " 38", "patch_answer": " 71"}
+{"clean_prefix": "62 - 58 =", "patch_prefix": "78 - 67 =", "clean_answer": " 4", "patch_answer": " 11"}
+{"clean_prefix": "The difference between 9 and 8 is:", "patch_prefix": "The difference between 5 and 2 is:", "clean_answer": " 1", "patch_answer": " 3"}
+{"clean_prefix": "The difference between 97 and 89 is:", "patch_prefix": "The difference between 27 and 17 is:", "clean_answer": " 8", "patch_answer": " 10"}
+{"clean_prefix": "Q: What is the result of 84 minus 52? A:", "patch_prefix": "Q: What is the result of 49 minus 17? A:", "clean_answer": " 32", "patch_answer": " 32"}
+{"clean_prefix": "The difference between 21 and 15 is:", "patch_prefix": "The difference between 49 and 44 is:", "clean_answer": " 6", "patch_answer": " 5"}
+{"clean_prefix": "41 - 20 =", "patch_prefix": "80 - 29 =", "clean_answer": " 21", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 85 minus 36? A:", "patch_prefix": "Q: How much is 68 minus 38? A:", "clean_answer": " 49", "patch_answer": " 30"}
+{"clean_prefix": "97-32=", "patch_prefix": "96-74=", "clean_answer": " 65", "patch_answer": " 22"}
+{"clean_prefix": "64-14=", "patch_prefix": "39-38=", "clean_answer": " 50", "patch_answer": " 1"}
+{"clean_prefix": "71-11=", "patch_prefix": "65-43=", "clean_answer": " 60", "patch_answer": " 22"}
+{"clean_prefix": "87-56=", "patch_prefix": "71-22=", "clean_answer": " 31", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 25 minus 24? A:", "patch_prefix": "Q: What is 19 minus 11? A:", "clean_answer": " 1", "patch_answer": " 8"}
+{"clean_prefix": "Q: What is 34 minus 22? A:", "patch_prefix": "Q: What is 94 minus 82? A:", "clean_answer": " 12", "patch_answer": " 12"}
+{"clean_prefix": "The difference between 83 and 43 is:", "patch_prefix": "The difference between 52 and 20 is:", "clean_answer": " 40", "patch_answer": " 32"}
+{"clean_prefix": "42 - 42 =", "patch_prefix": "59 - 40 =", "clean_answer": " 0", "patch_answer": " 19"}
+{"clean_prefix": "The difference between 92 and 24 is:", "patch_prefix": "The difference between 82 and 36 is:", "clean_answer": " 68", "patch_answer": " 46"}
+{"clean_prefix": "Q: How much is 48 minus 25? A:", "patch_prefix": "Q: How much is 68 minus 41? A:", "clean_answer": " 23", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is 89 minus 39? A:", "patch_prefix": "Q: What is 68 minus 12? A:", "clean_answer": " 50", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is 93 minus 80? A:", "patch_prefix": "Q: What is 27 minus 14? A:", "clean_answer": " 13", "patch_answer": " 13"}
+{"clean_prefix": "Q: How much is 84 minus 16? A:", "patch_prefix": "Q: How much is 76 minus 40? A:", "clean_answer": " 68", "patch_answer": " 36"}
+{"clean_prefix": "77 - 58 =", "patch_prefix": "36 - 15 =", "clean_answer": " 19", "patch_answer": " 21"}
+{"clean_prefix": "The difference between 79 and 42 is:", "patch_prefix": "The difference between 61 and 56 is:", "clean_answer": " 37", "patch_answer": " 5"}
+{"clean_prefix": "58-12=", "patch_prefix": "64-49=", "clean_answer": " 46", "patch_answer": " 15"}

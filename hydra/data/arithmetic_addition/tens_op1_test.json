@@ -1,0 +1,986 @@
+{"clean_prefix": "Q: How much is 47 plus 65? A:", "patch_prefix": "Q: How much is 77 plus 65? A:", "clean_answer": " 112", "patch_answer": " 142"}
+{"clean_prefix": "Q: How much is 51 plus 61? A:", "patch_prefix": "Q: How much is 31 plus 61? A:", "clean_answer": " 112", "patch_answer": " 92"}
+{"clean_prefix": "The sum of 80 and 85 is:", "patch_prefix": "The sum of 30 and 85 is:", "clean_answer": " 165", "patch_answer": " 115"}
+{"clean_prefix": "Q: How much is 60 plus 88? A:", "patch_prefix": "Q: How much is 70 plus 88? A:", "clean_answer": " 148", "patch_answer": " 158"}
+{"clean_prefix": "49 + 86 =", "patch_prefix": "89 + 86 =", "clean_answer": " 135", "patch_answer": " 175"}
+{"clean_prefix": "86 + 28 =", "patch_prefix": "6 + 28 =", "clean_answer": " 114", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is 73 plus 70? A:", "patch_prefix": "Q: What is 43 plus 70? A:", "clean_answer": " 143", "patch_answer": " 113"}
+{"clean_prefix": "25 + 34 =", "patch_prefix": "95 + 34 =", "clean_answer": " 59", "patch_answer": " 129"}
+{"clean_prefix": "Q: What is 56 plus 85? A:", "patch_prefix": "Q: What is 76 plus 85? A:", "clean_answer": " 141", "patch_answer": " 161"}
+{"clean_prefix": "Q: How much is 96 plus 15? A:", "patch_prefix": "Q: How much is 76 plus 15? A:", "clean_answer": " 111", "patch_answer": " 91"}
+{"clean_prefix": "The sum of 52 and 79 is:", "patch_prefix": "The sum of 2 and 79 is:", "clean_answer": " 131", "patch_answer": " 81"}
+{"clean_prefix": "39 + 30 =", "patch_prefix": "89 + 30 =", "clean_answer": " 69", "patch_answer": " 119"}
+{"clean_prefix": "41 + 15 =", "patch_prefix": "21 + 15 =", "clean_answer": " 56", "patch_answer": " 36"}
+{"clean_prefix": "90 + 94 =", "patch_prefix": "0 + 94 =", "clean_answer": " 184", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is 12 plus 84? A:", "patch_prefix": "Q: What is 52 plus 84? A:", "clean_answer": " 96", "patch_answer": " 136"}
+{"clean_prefix": "Q: What is the result of 97 plus 52? A:", "patch_prefix": "Q: What is the result of 67 plus 52? A:", "clean_answer": " 149", "patch_answer": " 119"}
+{"clean_prefix": "97 + 52 =", "patch_prefix": "37 + 52 =", "clean_answer": " 149", "patch_answer": " 89"}
+{"clean_prefix": "Q: How much is 24 plus 14? A:", "patch_prefix": "Q: How much is 94 plus 14? A:", "clean_answer": " 38", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is 26 plus 12? A:", "patch_prefix": "Q: What is 96 plus 12? A:", "clean_answer": " 38", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is the result of 61 plus 88? A:", "patch_prefix": "Q: What is the result of 81 plus 88? A:", "clean_answer": " 149", "patch_answer": " 169"}
+{"clean_prefix": "91 + 31 =", "patch_prefix": "61 + 31 =", "clean_answer": " 122", "patch_answer": " 92"}
+{"clean_prefix": "Q: What is 52 plus 84? A:", "patch_prefix": "Q: What is 22 plus 84? A:", "clean_answer": " 136", "patch_answer": " 106"}
+{"clean_prefix": "Q: What is the result of 32 plus 63? A:", "patch_prefix": "Q: What is the result of 2 plus 63? A:", "clean_answer": " 95", "patch_answer": " 65"}
+{"clean_prefix": "13+69=", "patch_prefix": "73+69=", "clean_answer": " 82", "patch_answer": " 142"}
+{"clean_prefix": "Q: How much is 79 plus 35? A:", "patch_prefix": "Q: How much is 69 plus 35? A:", "clean_answer": " 114", "patch_answer": " 104"}
+{"clean_prefix": "Q: How much is 53 plus 61? A:", "patch_prefix": "Q: How much is 23 plus 61? A:", "clean_answer": " 114", "patch_answer": " 84"}
+{"clean_prefix": "43 + 63 =", "patch_prefix": "83 + 63 =", "clean_answer": " 106", "patch_answer": " 146"}
+{"clean_prefix": "Q: What is 97 plus 82? A:", "patch_prefix": "Q: What is 57 plus 82? A:", "clean_answer": " 179", "patch_answer": " 139"}
+{"clean_prefix": "87+71=", "patch_prefix": "17+71=", "clean_answer": " 158", "patch_answer": " 88"}
+{"clean_prefix": "The sum of 23 and 62 is:", "patch_prefix": "The sum of 93 and 62 is:", "clean_answer": " 85", "patch_answer": " 155"}
+{"clean_prefix": "Q: What is the result of 13 plus 43? A:", "patch_prefix": "Q: What is the result of 23 plus 43? A:", "clean_answer": " 56", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is 50 plus 16? A:", "patch_prefix": "Q: What is 30 plus 16? A:", "clean_answer": " 66", "patch_answer": " 46"}
+{"clean_prefix": "Q: What is 79 plus 51? A:", "patch_prefix": "Q: What is 9 plus 51? A:", "clean_answer": " 130", "patch_answer": " 60"}
+{"clean_prefix": "Q: What is 76 plus 17? A:", "patch_prefix": "Q: What is 46 plus 17? A:", "clean_answer": " 93", "patch_answer": " 63"}
+{"clean_prefix": "The sum of 45 and 54 is:", "patch_prefix": "The sum of 65 and 54 is:", "clean_answer": " 99", "patch_answer": " 119"}
+{"clean_prefix": "28+84=", "patch_prefix": "78+84=", "clean_answer": " 112", "patch_answer": " 162"}
+{"clean_prefix": "Q: What is the result of 32 plus 98? A:", "patch_prefix": "Q: What is the result of 42 plus 98? A:", "clean_answer": " 130", "patch_answer": " 140"}
+{"clean_prefix": "The sum of 54 and 47 is:", "patch_prefix": "The sum of 4 and 47 is:", "clean_answer": " 101", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 99 plus 64? A:", "patch_prefix": "Q: How much is 29 plus 64? A:", "clean_answer": " 163", "patch_answer": " 93"}
+{"clean_prefix": "80 + 80 =", "patch_prefix": "60 + 80 =", "clean_answer": " 160", "patch_answer": " 140"}
+{"clean_prefix": "11+45=", "patch_prefix": "31+45=", "clean_answer": " 56", "patch_answer": " 76"}
+{"clean_prefix": "87+17=", "patch_prefix": "37+17=", "clean_answer": " 104", "patch_answer": " 54"}
+{"clean_prefix": "The sum of 64 and 33 is:", "patch_prefix": "The sum of 34 and 33 is:", "clean_answer": " 97", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is 40 plus 11? A:", "patch_prefix": "Q: What is 20 plus 11? A:", "clean_answer": " 51", "patch_answer": " 31"}
+{"clean_prefix": "Q: How much is 30 plus 73? A:", "patch_prefix": "Q: How much is 60 plus 73? A:", "clean_answer": " 103", "patch_answer": " 133"}
+{"clean_prefix": "82 + 77 =", "patch_prefix": "2 + 77 =", "clean_answer": " 159", "patch_answer": " 79"}
+{"clean_prefix": "Q: What is 95 plus 62? A:", "patch_prefix": "Q: What is 55 plus 62? A:", "clean_answer": " 157", "patch_answer": " 117"}
+{"clean_prefix": "Q: What is 18 plus 53? A:", "patch_prefix": "Q: What is 68 plus 53? A:", "clean_answer": " 71", "patch_answer": " 121"}
+{"clean_prefix": "The sum of 49 and 55 is:", "patch_prefix": "The sum of 69 and 55 is:", "clean_answer": " 104", "patch_answer": " 124"}
+{"clean_prefix": "50+28=", "patch_prefix": "20+28=", "clean_answer": " 78", "patch_answer": " 48"}
+{"clean_prefix": "The sum of 54 and 61 is:", "patch_prefix": "The sum of 94 and 61 is:", "clean_answer": " 115", "patch_answer": " 155"}
+{"clean_prefix": "Q: How much is 84 plus 61? A:", "patch_prefix": "Q: How much is 14 plus 61? A:", "clean_answer": " 145", "patch_answer": " 75"}
+{"clean_prefix": "The sum of 14 and 89 is:", "patch_prefix": "The sum of 64 and 89 is:", "clean_answer": " 103", "patch_answer": " 153"}
+{"clean_prefix": "Q: What is 42 plus 16? A:", "patch_prefix": "Q: What is 92 plus 16? A:", "clean_answer": " 58", "patch_answer": " 108"}
+{"clean_prefix": "36+73=", "patch_prefix": "6+73=", "clean_answer": " 109", "patch_answer": " 79"}
+{"clean_prefix": "The sum of 22 and 22 is:", "patch_prefix": "The sum of 62 and 22 is:", "clean_answer": " 44", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is 96 plus 21? A:", "patch_prefix": "Q: What is 86 plus 21? A:", "clean_answer": " 117", "patch_answer": " 107"}
+{"clean_prefix": "52+76=", "patch_prefix": "82+76=", "clean_answer": " 128", "patch_answer": " 158"}
+{"clean_prefix": "The sum of 74 and 41 is:", "patch_prefix": "The sum of 54 and 41 is:", "clean_answer": " 115", "patch_answer": " 95"}
+{"clean_prefix": "Q: What is 16 plus 82? A:", "patch_prefix": "Q: What is 96 plus 82? A:", "clean_answer": " 98", "patch_answer": " 178"}
+{"clean_prefix": "The sum of 51 and 61 is:", "patch_prefix": "The sum of 31 and 61 is:", "clean_answer": " 112", "patch_answer": " 92"}
+{"clean_prefix": "Q: How much is 14 plus 51? A:", "patch_prefix": "Q: How much is 94 plus 51? A:", "clean_answer": " 65", "patch_answer": " 145"}
+{"clean_prefix": "16 + 76 =", "patch_prefix": "6 + 76 =", "clean_answer": " 92", "patch_answer": " 82"}
+{"clean_prefix": "Q: What is 69 plus 37? A:", "patch_prefix": "Q: What is 49 plus 37? A:", "clean_answer": " 106", "patch_answer": " 86"}
+{"clean_prefix": "30+73=", "patch_prefix": "0+73=", "clean_answer": " 103", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is the result of 78 plus 37? A:", "patch_prefix": "Q: What is the result of 88 plus 37? A:", "clean_answer": " 115", "patch_answer": " 125"}
+{"clean_prefix": "Q: What is 21 plus 38? A:", "patch_prefix": "Q: What is 81 plus 38? A:", "clean_answer": " 59", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is the result of 15 plus 86? A:", "patch_prefix": "Q: What is the result of 65 plus 86? A:", "clean_answer": " 101", "patch_answer": " 151"}
+{"clean_prefix": "The sum of 68 and 81 is:", "patch_prefix": "The sum of 48 and 81 is:", "clean_answer": " 149", "patch_answer": " 129"}
+{"clean_prefix": "Q: What is the result of 36 plus 34? A:", "patch_prefix": "Q: What is the result of 66 plus 34? A:", "clean_answer": " 70", "patch_answer": " 100"}
+{"clean_prefix": "The sum of 11 and 80 is:", "patch_prefix": "The sum of 61 and 80 is:", "clean_answer": " 91", "patch_answer": " 141"}
+{"clean_prefix": "Q: What is 63 plus 90? A:", "patch_prefix": "Q: What is 13 plus 90? A:", "clean_answer": " 153", "patch_answer": " 103"}
+{"clean_prefix": "Q: What is 89 plus 58? A:", "patch_prefix": "Q: What is 69 plus 58? A:", "clean_answer": " 147", "patch_answer": " 127"}
+{"clean_prefix": "39 + 91 =", "patch_prefix": "99 + 91 =", "clean_answer": " 130", "patch_answer": " 190"}
+{"clean_prefix": "Q: What is the result of 70 plus 46? A:", "patch_prefix": "Q: What is the result of 0 plus 46? A:", "clean_answer": " 116", "patch_answer": " 46"}
+{"clean_prefix": "Q: What is the result of 14 plus 51? A:", "patch_prefix": "Q: What is the result of 24 plus 51? A:", "clean_answer": " 65", "patch_answer": " 75"}
+{"clean_prefix": "51+97=", "patch_prefix": "21+97=", "clean_answer": " 148", "patch_answer": " 118"}
+{"clean_prefix": "60+88=", "patch_prefix": "20+88=", "clean_answer": " 148", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is the result of 87 plus 98? A:", "patch_prefix": "Q: What is the result of 57 plus 98? A:", "clean_answer": " 185", "patch_answer": " 155"}
+{"clean_prefix": "Q: What is 36 plus 73? A:", "patch_prefix": "Q: What is 86 plus 73? A:", "clean_answer": " 109", "patch_answer": " 159"}
+{"clean_prefix": "The sum of 16 and 32 is:", "patch_prefix": "The sum of 56 and 32 is:", "clean_answer": " 48", "patch_answer": " 88"}
+{"clean_prefix": "Q: How much is 66 plus 57? A:", "patch_prefix": "Q: How much is 16 plus 57? A:", "clean_answer": " 123", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is 44 plus 24? A:", "patch_prefix": "Q: What is 24 plus 24? A:", "clean_answer": " 68", "patch_answer": " 48"}
+{"clean_prefix": "Q: What is the result of 88 plus 79? A:", "patch_prefix": "Q: What is the result of 58 plus 79? A:", "clean_answer": " 167", "patch_answer": " 137"}
+{"clean_prefix": "Q: How much is 70 plus 72? A:", "patch_prefix": "Q: How much is 50 plus 72? A:", "clean_answer": " 142", "patch_answer": " 122"}
+{"clean_prefix": "34 + 69 =", "patch_prefix": "44 + 69 =", "clean_answer": " 103", "patch_answer": " 113"}
+{"clean_prefix": "Q: What is 20 plus 50? A:", "patch_prefix": "Q: What is 10 plus 50? A:", "clean_answer": " 70", "patch_answer": " 60"}
+{"clean_prefix": "23 + 60 =", "patch_prefix": "13 + 60 =", "clean_answer": " 83", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is 48 plus 65? A:", "patch_prefix": "Q: What is 78 plus 65? A:", "clean_answer": " 113", "patch_answer": " 143"}
+{"clean_prefix": "The sum of 52 and 98 is:", "patch_prefix": "The sum of 62 and 98 is:", "clean_answer": " 150", "patch_answer": " 160"}
+{"clean_prefix": "21 + 93 =", "patch_prefix": "31 + 93 =", "clean_answer": " 114", "patch_answer": " 124"}
+{"clean_prefix": "23+82=", "patch_prefix": "3+82=", "clean_answer": " 105", "patch_answer": " 85"}
+{"clean_prefix": "Q: What is 71 plus 70? A:", "patch_prefix": "Q: What is 51 plus 70? A:", "clean_answer": " 141", "patch_answer": " 121"}
+{"clean_prefix": "41+15=", "patch_prefix": "91+15=", "clean_answer": " 56", "patch_answer": " 106"}
+{"clean_prefix": "Q: How much is 52 plus 12? A:", "patch_prefix": "Q: How much is 62 plus 12? A:", "clean_answer": " 64", "patch_answer": " 74"}
+{"clean_prefix": "Q: What is the result of 59 plus 77? A:", "patch_prefix": "Q: What is the result of 9 plus 77? A:", "clean_answer": " 136", "patch_answer": " 86"}
+{"clean_prefix": "43+63=", "patch_prefix": "83+63=", "clean_answer": " 106", "patch_answer": " 146"}
+{"clean_prefix": "52+12=", "patch_prefix": "12+12=", "clean_answer": " 64", "patch_answer": " 24"}
+{"clean_prefix": "35 + 31 =", "patch_prefix": "25 + 31 =", "clean_answer": " 66", "patch_answer": " 56"}
+{"clean_prefix": "The sum of 60 and 76 is:", "patch_prefix": "The sum of 40 and 76 is:", "clean_answer": " 136", "patch_answer": " 116"}
+{"clean_prefix": "Q: How much is 90 plus 20? A:", "patch_prefix": "Q: How much is 20 plus 20? A:", "clean_answer": " 110", "patch_answer": " 40"}
+{"clean_prefix": "32+55=", "patch_prefix": "72+55=", "clean_answer": " 87", "patch_answer": " 127"}
+{"clean_prefix": "Q: How much is 67 plus 36? A:", "patch_prefix": "Q: How much is 97 plus 36? A:", "clean_answer": " 103", "patch_answer": " 133"}
+{"clean_prefix": "94 + 58 =", "patch_prefix": "44 + 58 =", "clean_answer": " 152", "patch_answer": " 102"}
+{"clean_prefix": "Q: What is 54 plus 17? A:", "patch_prefix": "Q: What is 84 plus 17? A:", "clean_answer": " 71", "patch_answer": " 101"}
+{"clean_prefix": "Q: How much is 77 plus 72? A:", "patch_prefix": "Q: How much is 67 plus 72? A:", "clean_answer": " 149", "patch_answer": " 139"}
+{"clean_prefix": "Q: What is the result of 13 plus 97? A:", "patch_prefix": "Q: What is the result of 3 plus 97? A:", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "73 + 24 =", "patch_prefix": "13 + 24 =", "clean_answer": " 97", "patch_answer": " 37"}
+{"clean_prefix": "The sum of 13 and 40 is:", "patch_prefix": "The sum of 43 and 40 is:", "clean_answer": " 53", "patch_answer": " 83"}
+{"clean_prefix": "Q: How much is 75 plus 58? A:", "patch_prefix": "Q: How much is 65 plus 58? A:", "clean_answer": " 133", "patch_answer": " 123"}
+{"clean_prefix": "Q: What is 60 plus 34? A:", "patch_prefix": "Q: What is 50 plus 34? A:", "clean_answer": " 94", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is the result of 28 plus 92? A:", "patch_prefix": "Q: What is the result of 8 plus 92? A:", "clean_answer": " 120", "patch_answer": " 100"}
+{"clean_prefix": "85+24=", "patch_prefix": "45+24=", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is 87 plus 39? A:", "patch_prefix": "Q: What is 67 plus 39? A:", "clean_answer": " 126", "patch_answer": " 106"}
+{"clean_prefix": "68 + 94 =", "patch_prefix": "78 + 94 =", "clean_answer": " 162", "patch_answer": " 172"}
+{"clean_prefix": "68+15=", "patch_prefix": "78+15=", "clean_answer": " 83", "patch_answer": " 93"}
+{"clean_prefix": "14 + 94 =", "patch_prefix": "4 + 94 =", "clean_answer": " 108", "patch_answer": " 98"}
+{"clean_prefix": "Q: What is 45 plus 87? A:", "patch_prefix": "Q: What is 25 plus 87? A:", "clean_answer": " 132", "patch_answer": " 112"}
+{"clean_prefix": "Q: How much is 85 plus 99? A:", "patch_prefix": "Q: How much is 65 plus 99? A:", "clean_answer": " 184", "patch_answer": " 164"}
+{"clean_prefix": "93 + 12 =", "patch_prefix": "53 + 12 =", "clean_answer": " 105", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is 50 plus 13? A:", "patch_prefix": "Q: What is 70 plus 13? A:", "clean_answer": " 63", "patch_answer": " 83"}
+{"clean_prefix": "Q: What is the result of 29 plus 85? A:", "patch_prefix": "Q: What is the result of 59 plus 85? A:", "clean_answer": " 114", "patch_answer": " 144"}
+{"clean_prefix": "Q: What is 33 plus 20? A:", "patch_prefix": "Q: What is 43 plus 20? A:", "clean_answer": " 53", "patch_answer": " 63"}
+{"clean_prefix": "72+77=", "patch_prefix": "92+77=", "clean_answer": " 149", "patch_answer": " 169"}
+{"clean_prefix": "Q: What is 73 plus 22? A:", "patch_prefix": "Q: What is 13 plus 22? A:", "clean_answer": " 95", "patch_answer": " 35"}
+{"clean_prefix": "Q: How much is 36 plus 10? A:", "patch_prefix": "Q: How much is 96 plus 10? A:", "clean_answer": " 46", "patch_answer": " 106"}
+{"clean_prefix": "Q: What is 76 plus 87? A:", "patch_prefix": "Q: What is 16 plus 87? A:", "clean_answer": " 163", "patch_answer": " 103"}
+{"clean_prefix": "99 + 44 =", "patch_prefix": "9 + 44 =", "clean_answer": " 143", "patch_answer": " 53"}
+{"clean_prefix": "31+14=", "patch_prefix": "61+14=", "clean_answer": " 45", "patch_answer": " 75"}
+{"clean_prefix": "Q: What is the result of 67 plus 71? A:", "patch_prefix": "Q: What is the result of 27 plus 71? A:", "clean_answer": " 138", "patch_answer": " 98"}
+{"clean_prefix": "81 + 97 =", "patch_prefix": "21 + 97 =", "clean_answer": " 178", "patch_answer": " 118"}
+{"clean_prefix": "Q: What is 70 plus 94? A:", "patch_prefix": "Q: What is 40 plus 94? A:", "clean_answer": " 164", "patch_answer": " 134"}
+{"clean_prefix": "64 + 27 =", "patch_prefix": "34 + 27 =", "clean_answer": " 91", "patch_answer": " 61"}
+{"clean_prefix": "The sum of 93 and 40 is:", "patch_prefix": "The sum of 3 and 40 is:", "clean_answer": " 133", "patch_answer": " 43"}
+{"clean_prefix": "The sum of 50 and 18 is:", "patch_prefix": "The sum of 90 and 18 is:", "clean_answer": " 68", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is 34 plus 69? A:", "patch_prefix": "Q: What is 24 plus 69? A:", "clean_answer": " 103", "patch_answer": " 93"}
+{"clean_prefix": "Q: How much is 78 plus 68? A:", "patch_prefix": "Q: How much is 48 plus 68? A:", "clean_answer": " 146", "patch_answer": " 116"}
+{"clean_prefix": "The sum of 51 and 10 is:", "patch_prefix": "The sum of 81 and 10 is:", "clean_answer": " 61", "patch_answer": " 91"}
+{"clean_prefix": "Q: What is the result of 77 plus 90? A:", "patch_prefix": "Q: What is the result of 67 plus 90? A:", "clean_answer": " 167", "patch_answer": " 157"}
+{"clean_prefix": "The sum of 74 and 95 is:", "patch_prefix": "The sum of 44 and 95 is:", "clean_answer": " 169", "patch_answer": " 139"}
+{"clean_prefix": "Q: What is the result of 80 plus 85? A:", "patch_prefix": "Q: What is the result of 40 plus 85? A:", "clean_answer": " 165", "patch_answer": " 125"}
+{"clean_prefix": "Q: How much is 51 plus 62? A:", "patch_prefix": "Q: How much is 11 plus 62? A:", "clean_answer": " 113", "patch_answer": " 73"}
+{"clean_prefix": "30 + 51 =", "patch_prefix": "90 + 51 =", "clean_answer": " 81", "patch_answer": " 141"}
+{"clean_prefix": "Q: What is the result of 85 plus 24? A:", "patch_prefix": "Q: What is the result of 45 plus 24? A:", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "16 + 92 =", "patch_prefix": "86 + 92 =", "clean_answer": " 108", "patch_answer": " 178"}
+{"clean_prefix": "95+79=", "patch_prefix": "15+79=", "clean_answer": " 174", "patch_answer": " 94"}
+{"clean_prefix": "93+11=", "patch_prefix": "83+11=", "clean_answer": " 104", "patch_answer": " 94"}
+{"clean_prefix": "Q: How much is 57 plus 88? A:", "patch_prefix": "Q: How much is 47 plus 88? A:", "clean_answer": " 145", "patch_answer": " 135"}
+{"clean_prefix": "Q: What is 49 plus 51? A:", "patch_prefix": "Q: What is 69 plus 51? A:", "clean_answer": " 100", "patch_answer": " 120"}
+{"clean_prefix": "39+40=", "patch_prefix": "79+40=", "clean_answer": " 79", "patch_answer": " 119"}
+{"clean_prefix": "The sum of 23 and 57 is:", "patch_prefix": "The sum of 83 and 57 is:", "clean_answer": " 80", "patch_answer": " 140"}
+{"clean_prefix": "Q: What is 41 plus 64? A:", "patch_prefix": "Q: What is 1 plus 64? A:", "clean_answer": " 105", "patch_answer": " 65"}
+{"clean_prefix": "The sum of 47 and 86 is:", "patch_prefix": "The sum of 87 and 86 is:", "clean_answer": " 133", "patch_answer": " 173"}
+{"clean_prefix": "Q: How much is 81 plus 19? A:", "patch_prefix": "Q: How much is 11 plus 19? A:", "clean_answer": " 100", "patch_answer": " 30"}
+{"clean_prefix": "Q: How much is 84 plus 86? A:", "patch_prefix": "Q: How much is 94 plus 86? A:", "clean_answer": " 170", "patch_answer": " 180"}
+{"clean_prefix": "Q: What is 11 plus 89? A:", "patch_prefix": "Q: What is 31 plus 89? A:", "clean_answer": " 100", "patch_answer": " 120"}
+{"clean_prefix": "Q: How much is 89 plus 32? A:", "patch_prefix": "Q: How much is 79 plus 32? A:", "clean_answer": " 121", "patch_answer": " 111"}
+{"clean_prefix": "31 + 16 =", "patch_prefix": "21 + 16 =", "clean_answer": " 47", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is the result of 30 plus 16? A:", "patch_prefix": "Q: What is the result of 80 plus 16? A:", "clean_answer": " 46", "patch_answer": " 96"}
+{"clean_prefix": "Q: How much is 97 plus 19? A:", "patch_prefix": "Q: How much is 67 plus 19? A:", "clean_answer": " 116", "patch_answer": " 86"}
+{"clean_prefix": "34+57=", "patch_prefix": "24+57=", "clean_answer": " 91", "patch_answer": " 81"}
+{"clean_prefix": "Q: What is 52 plus 41? A:", "patch_prefix": "Q: What is 32 plus 41? A:", "clean_answer": " 93", "patch_answer": " 73"}
+{"clean_prefix": "97 + 65 =", "patch_prefix": "57 + 65 =", "clean_answer": " 162", "patch_answer": " 122"}
+{"clean_prefix": "Q: How much is 11 plus 99? A:", "patch_prefix": "Q: How much is 51 plus 99? A:", "clean_answer": " 110", "patch_answer": " 150"}
+{"clean_prefix": "The sum of 63 and 48 is:", "patch_prefix": "The sum of 33 and 48 is:", "clean_answer": " 111", "patch_answer": " 81"}
+{"clean_prefix": "The sum of 36 and 26 is:", "patch_prefix": "The sum of 76 and 26 is:", "clean_answer": " 62", "patch_answer": " 102"}
+{"clean_prefix": "The sum of 36 and 24 is:", "patch_prefix": "The sum of 96 and 24 is:", "clean_answer": " 60", "patch_answer": " 120"}
+{"clean_prefix": "14 + 51 =", "patch_prefix": "74 + 51 =", "clean_answer": " 65", "patch_answer": " 125"}
+{"clean_prefix": "74+41=", "patch_prefix": "4+41=", "clean_answer": " 115", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is 27 plus 16? A:", "patch_prefix": "Q: What is 77 plus 16? A:", "clean_answer": " 43", "patch_answer": " 93"}
+{"clean_prefix": "Q: How much is 38 plus 89? A:", "patch_prefix": "Q: How much is 58 plus 89? A:", "clean_answer": " 127", "patch_answer": " 147"}
+{"clean_prefix": "Q: What is the result of 72 plus 77? A:", "patch_prefix": "Q: What is the result of 92 plus 77? A:", "clean_answer": " 149", "patch_answer": " 169"}
+{"clean_prefix": "77+90=", "patch_prefix": "47+90=", "clean_answer": " 167", "patch_answer": " 137"}
+{"clean_prefix": "47+26=", "patch_prefix": "37+26=", "clean_answer": " 73", "patch_answer": " 63"}
+{"clean_prefix": "85 + 80 =", "patch_prefix": "95 + 80 =", "clean_answer": " 165", "patch_answer": " 175"}
+{"clean_prefix": "Q: What is the result of 79 plus 21? A:", "patch_prefix": "Q: What is the result of 69 plus 21? A:", "clean_answer": " 100", "patch_answer": " 90"}
+{"clean_prefix": "The sum of 62 and 15 is:", "patch_prefix": "The sum of 72 and 15 is:", "clean_answer": " 77", "patch_answer": " 87"}
+{"clean_prefix": "Q: What is the result of 17 plus 50? A:", "patch_prefix": "Q: What is the result of 77 plus 50? A:", "clean_answer": " 67", "patch_answer": " 127"}
+{"clean_prefix": "The sum of 23 and 32 is:", "patch_prefix": "The sum of 73 and 32 is:", "clean_answer": " 55", "patch_answer": " 105"}
+{"clean_prefix": "Q: How much is 82 plus 11? A:", "patch_prefix": "Q: How much is 32 plus 11? A:", "clean_answer": " 93", "patch_answer": " 43"}
+{"clean_prefix": "Q: What is 64 plus 91? A:", "patch_prefix": "Q: What is 24 plus 91? A:", "clean_answer": " 155", "patch_answer": " 115"}
+{"clean_prefix": "85+80=", "patch_prefix": "75+80=", "clean_answer": " 165", "patch_answer": " 155"}
+{"clean_prefix": "37 + 25 =", "patch_prefix": "67 + 25 =", "clean_answer": " 62", "patch_answer": " 92"}
+{"clean_prefix": "12 + 41 =", "patch_prefix": "82 + 41 =", "clean_answer": " 53", "patch_answer": " 123"}
+{"clean_prefix": "58+54=", "patch_prefix": "88+54=", "clean_answer": " 112", "patch_answer": " 142"}
+{"clean_prefix": "Q: What is the result of 25 plus 83? A:", "patch_prefix": "Q: What is the result of 85 plus 83? A:", "clean_answer": " 108", "patch_answer": " 168"}
+{"clean_prefix": "Q: How much is 28 plus 92? A:", "patch_prefix": "Q: How much is 88 plus 92? A:", "clean_answer": " 120", "patch_answer": " 180"}
+{"clean_prefix": "38+96=", "patch_prefix": "18+96=", "clean_answer": " 134", "patch_answer": " 114"}
+{"clean_prefix": "Q: What is the result of 18 plus 53? A:", "patch_prefix": "Q: What is the result of 28 plus 53? A:", "clean_answer": " 71", "patch_answer": " 81"}
+{"clean_prefix": "13+34=", "patch_prefix": "63+34=", "clean_answer": " 47", "patch_answer": " 97"}
+{"clean_prefix": "18 + 53 =", "patch_prefix": "8 + 53 =", "clean_answer": " 71", "patch_answer": " 61"}
+{"clean_prefix": "75 + 78 =", "patch_prefix": "55 + 78 =", "clean_answer": " 153", "patch_answer": " 133"}
+{"clean_prefix": "Q: How much is 58 plus 54? A:", "patch_prefix": "Q: How much is 18 plus 54? A:", "clean_answer": " 112", "patch_answer": " 72"}
+{"clean_prefix": "Q: How much is 14 plus 26? A:", "patch_prefix": "Q: How much is 34 plus 26? A:", "clean_answer": " 40", "patch_answer": " 60"}
+{"clean_prefix": "29+37=", "patch_prefix": "69+37=", "clean_answer": " 66", "patch_answer": " 106"}
+{"clean_prefix": "The sum of 13 and 97 is:", "patch_prefix": "The sum of 3 and 97 is:", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "Q: What is the result of 16 plus 76? A:", "patch_prefix": "Q: What is the result of 66 plus 76? A:", "clean_answer": " 92", "patch_answer": " 142"}
+{"clean_prefix": "46+81=", "patch_prefix": "76+81=", "clean_answer": " 127", "patch_answer": " 157"}
+{"clean_prefix": "Q: What is the result of 67 plus 36? A:", "patch_prefix": "Q: What is the result of 87 plus 36? A:", "clean_answer": " 103", "patch_answer": " 123"}
+{"clean_prefix": "Q: What is the result of 86 plus 22? A:", "patch_prefix": "Q: What is the result of 66 plus 22? A:", "clean_answer": " 108", "patch_answer": " 88"}
+{"clean_prefix": "Q: What is 43 plus 61? A:", "patch_prefix": "Q: What is 93 plus 61? A:", "clean_answer": " 104", "patch_answer": " 154"}
+{"clean_prefix": "Q: How much is 58 plus 99? A:", "patch_prefix": "Q: How much is 98 plus 99? A:", "clean_answer": " 157", "patch_answer": " 197"}
+{"clean_prefix": "Q: What is 78 plus 13? A:", "patch_prefix": "Q: What is 98 plus 13? A:", "clean_answer": " 91", "patch_answer": " 111"}
+{"clean_prefix": "Q: What is 35 plus 25? A:", "patch_prefix": "Q: What is 65 plus 25? A:", "clean_answer": " 60", "patch_answer": " 90"}
+{"clean_prefix": "Q: What is 82 plus 11? A:", "patch_prefix": "Q: What is 72 plus 11? A:", "clean_answer": " 93", "patch_answer": " 83"}
+{"clean_prefix": "Q: How much is 19 plus 16? A:", "patch_prefix": "Q: How much is 9 plus 16? A:", "clean_answer": " 35", "patch_answer": " 25"}
+{"clean_prefix": "Q: What is the result of 26 plus 80? A:", "patch_prefix": "Q: What is the result of 46 plus 80? A:", "clean_answer": " 106", "patch_answer": " 126"}
+{"clean_prefix": "Q: How much is 88 plus 47? A:", "patch_prefix": "Q: How much is 68 plus 47? A:", "clean_answer": " 135", "patch_answer": " 115"}
+{"clean_prefix": "Q: How much is 36 plus 31? A:", "patch_prefix": "Q: How much is 76 plus 31? A:", "clean_answer": " 67", "patch_answer": " 107"}
+{"clean_prefix": "98+77=", "patch_prefix": "58+77=", "clean_answer": " 175", "patch_answer": " 135"}
+{"clean_prefix": "Q: How much is 93 plus 12? A:", "patch_prefix": "Q: How much is 83 plus 12? A:", "clean_answer": " 105", "patch_answer": " 95"}
+{"clean_prefix": "36+93=", "patch_prefix": "26+93=", "clean_answer": " 129", "patch_answer": " 119"}
+{"clean_prefix": "Q: How much is 69 plus 92? A:", "patch_prefix": "Q: How much is 49 plus 92? A:", "clean_answer": " 161", "patch_answer": " 141"}
+{"clean_prefix": "74 + 41 =", "patch_prefix": "14 + 41 =", "clean_answer": " 115", "patch_answer": " 55"}
+{"clean_prefix": "Q: How much is 95 plus 14? A:", "patch_prefix": "Q: How much is 85 plus 14? A:", "clean_answer": " 109", "patch_answer": " 99"}
+{"clean_prefix": "70 + 37 =", "patch_prefix": "20 + 37 =", "clean_answer": " 107", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is 64 plus 60? A:", "patch_prefix": "Q: What is 84 plus 60? A:", "clean_answer": " 124", "patch_answer": " 144"}
+{"clean_prefix": "25 + 52 =", "patch_prefix": "75 + 52 =", "clean_answer": " 77", "patch_answer": " 127"}
+{"clean_prefix": "The sum of 16 and 30 is:", "patch_prefix": "The sum of 46 and 30 is:", "clean_answer": " 46", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is the result of 75 plus 17? A:", "patch_prefix": "Q: What is the result of 25 plus 17? A:", "clean_answer": " 92", "patch_answer": " 42"}
+{"clean_prefix": "97+65=", "patch_prefix": "37+65=", "clean_answer": " 162", "patch_answer": " 102"}
+{"clean_prefix": "The sum of 66 and 59 is:", "patch_prefix": "The sum of 46 and 59 is:", "clean_answer": " 125", "patch_answer": " 105"}
+{"clean_prefix": "62+80=", "patch_prefix": "52+80=", "clean_answer": " 142", "patch_answer": " 132"}
+{"clean_prefix": "The sum of 74 and 36 is:", "patch_prefix": "The sum of 64 and 36 is:", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "The sum of 97 and 44 is:", "patch_prefix": "The sum of 7 and 44 is:", "clean_answer": " 141", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is 84 plus 79? A:", "patch_prefix": "Q: What is 94 plus 79? A:", "clean_answer": " 163", "patch_answer": " 173"}
+{"clean_prefix": "Q: What is 63 plus 74? A:", "patch_prefix": "Q: What is 83 plus 74? A:", "clean_answer": " 137", "patch_answer": " 157"}
+{"clean_prefix": "Q: What is the result of 39 plus 57? A:", "patch_prefix": "Q: What is the result of 49 plus 57? A:", "clean_answer": " 96", "patch_answer": " 106"}
+{"clean_prefix": "87 + 17 =", "patch_prefix": "57 + 17 =", "clean_answer": " 104", "patch_answer": " 74"}
+{"clean_prefix": "Q: What is 79 plus 25? A:", "patch_prefix": "Q: What is 39 plus 25? A:", "clean_answer": " 104", "patch_answer": " 64"}
+{"clean_prefix": "52+75=", "patch_prefix": "32+75=", "clean_answer": " 127", "patch_answer": " 107"}
+{"clean_prefix": "16+82=", "patch_prefix": "86+82=", "clean_answer": " 98", "patch_answer": " 168"}
+{"clean_prefix": "Q: How much is 27 plus 70? A:", "patch_prefix": "Q: How much is 97 plus 70? A:", "clean_answer": " 97", "patch_answer": " 167"}
+{"clean_prefix": "Q: What is the result of 65 plus 34? A:", "patch_prefix": "Q: What is the result of 35 plus 34? A:", "clean_answer": " 99", "patch_answer": " 69"}
+{"clean_prefix": "23 + 62 =", "patch_prefix": "33 + 62 =", "clean_answer": " 85", "patch_answer": " 95"}
+{"clean_prefix": "The sum of 54 and 65 is:", "patch_prefix": "The sum of 44 and 65 is:", "clean_answer": " 119", "patch_answer": " 109"}
+{"clean_prefix": "Q: What is the result of 63 plus 74? A:", "patch_prefix": "Q: What is the result of 43 plus 74? A:", "clean_answer": " 137", "patch_answer": " 117"}
+{"clean_prefix": "49 + 67 =", "patch_prefix": "79 + 67 =", "clean_answer": " 116", "patch_answer": " 146"}
+{"clean_prefix": "The sum of 97 and 12 is:", "patch_prefix": "The sum of 27 and 12 is:", "clean_answer": " 109", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is the result of 57 plus 50? A:", "patch_prefix": "Q: What is the result of 7 plus 50? A:", "clean_answer": " 107", "patch_answer": " 57"}
+{"clean_prefix": "57+31=", "patch_prefix": "47+31=", "clean_answer": " 88", "patch_answer": " 78"}
+{"clean_prefix": "86+47=", "patch_prefix": "96+47=", "clean_answer": " 133", "patch_answer": " 143"}
+{"clean_prefix": "53+53=", "patch_prefix": "13+53=", "clean_answer": " 106", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is the result of 31 plus 84? A:", "patch_prefix": "Q: What is the result of 1 plus 84? A:", "clean_answer": " 115", "patch_answer": " 85"}
+{"clean_prefix": "Q: What is the result of 54 plus 71? A:", "patch_prefix": "Q: What is the result of 34 plus 71? A:", "clean_answer": " 125", "patch_answer": " 105"}
+{"clean_prefix": "Q: How much is 67 plus 41? A:", "patch_prefix": "Q: How much is 87 plus 41? A:", "clean_answer": " 108", "patch_answer": " 128"}
+{"clean_prefix": "23 + 88 =", "patch_prefix": "73 + 88 =", "clean_answer": " 111", "patch_answer": " 161"}
+{"clean_prefix": "Q: What is the result of 12 plus 50? A:", "patch_prefix": "Q: What is the result of 82 plus 50? A:", "clean_answer": " 62", "patch_answer": " 132"}
+{"clean_prefix": "69+25=", "patch_prefix": "59+25=", "clean_answer": " 94", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is the result of 69 plus 28? A:", "patch_prefix": "Q: What is the result of 59 plus 28? A:", "clean_answer": " 97", "patch_answer": " 87"}
+{"clean_prefix": "37 + 54 =", "patch_prefix": "57 + 54 =", "clean_answer": " 91", "patch_answer": " 111"}
+{"clean_prefix": "59 + 99 =", "patch_prefix": "29 + 99 =", "clean_answer": " 158", "patch_answer": " 128"}
+{"clean_prefix": "The sum of 75 and 47 is:", "patch_prefix": "The sum of 65 and 47 is:", "clean_answer": " 122", "patch_answer": " 112"}
+{"clean_prefix": "Q: What is 91 plus 94? A:", "patch_prefix": "Q: What is 61 plus 94? A:", "clean_answer": " 185", "patch_answer": " 155"}
+{"clean_prefix": "The sum of 41 and 86 is:", "patch_prefix": "The sum of 71 and 86 is:", "clean_answer": " 127", "patch_answer": " 157"}
+{"clean_prefix": "The sum of 91 and 72 is:", "patch_prefix": "The sum of 81 and 72 is:", "clean_answer": " 163", "patch_answer": " 153"}
+{"clean_prefix": "Q: What is 82 plus 52? A:", "patch_prefix": "Q: What is 92 plus 52? A:", "clean_answer": " 134", "patch_answer": " 144"}
+{"clean_prefix": "The sum of 40 and 33 is:", "patch_prefix": "The sum of 50 and 33 is:", "clean_answer": " 73", "patch_answer": " 83"}
+{"clean_prefix": "58 + 98 =", "patch_prefix": "38 + 98 =", "clean_answer": " 156", "patch_answer": " 136"}
+{"clean_prefix": "79+62=", "patch_prefix": "89+62=", "clean_answer": " 141", "patch_answer": " 151"}
+{"clean_prefix": "23+86=", "patch_prefix": "53+86=", "clean_answer": " 109", "patch_answer": " 139"}
+{"clean_prefix": "54 + 70 =", "patch_prefix": "74 + 70 =", "clean_answer": " 124", "patch_answer": " 144"}
+{"clean_prefix": "Q: How much is 61 plus 40? A:", "patch_prefix": "Q: How much is 41 plus 40? A:", "clean_answer": " 101", "patch_answer": " 81"}
+{"clean_prefix": "Q: What is the result of 31 plus 32? A:", "patch_prefix": "Q: What is the result of 21 plus 32? A:", "clean_answer": " 63", "patch_answer": " 53"}
+{"clean_prefix": "The sum of 22 and 48 is:", "patch_prefix": "The sum of 12 and 48 is:", "clean_answer": " 70", "patch_answer": " 60"}
+{"clean_prefix": "Q: How much is 66 plus 70? A:", "patch_prefix": "Q: How much is 16 plus 70? A:", "clean_answer": " 136", "patch_answer": " 86"}
+{"clean_prefix": "Q: What is 86 plus 22? A:", "patch_prefix": "Q: What is 56 plus 22? A:", "clean_answer": " 108", "patch_answer": " 78"}
+{"clean_prefix": "Q: What is 54 plus 95? A:", "patch_prefix": "Q: What is 44 plus 95? A:", "clean_answer": " 149", "patch_answer": " 139"}
+{"clean_prefix": "Q: How much is 94 plus 16? A:", "patch_prefix": "Q: How much is 4 plus 16? A:", "clean_answer": " 110", "patch_answer": " 20"}
+{"clean_prefix": "12 + 40 =", "patch_prefix": "62 + 40 =", "clean_answer": " 52", "patch_answer": " 102"}
+{"clean_prefix": "Q: What is 49 plus 97? A:", "patch_prefix": "Q: What is 89 plus 97? A:", "clean_answer": " 146", "patch_answer": " 186"}
+{"clean_prefix": "Q: What is 56 plus 38? A:", "patch_prefix": "Q: What is 86 plus 38? A:", "clean_answer": " 94", "patch_answer": " 124"}
+{"clean_prefix": "Q: How much is 10 plus 93? A:", "patch_prefix": "Q: How much is 0 plus 93? A:", "clean_answer": " 103", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is 77 plus 93? A:", "patch_prefix": "Q: What is 67 plus 93? A:", "clean_answer": " 170", "patch_answer": " 160"}
+{"clean_prefix": "48+31=", "patch_prefix": "18+31=", "clean_answer": " 79", "patch_answer": " 49"}
+{"clean_prefix": "The sum of 79 and 43 is:", "patch_prefix": "The sum of 19 and 43 is:", "clean_answer": " 122", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is the result of 38 plus 35? A:", "patch_prefix": "Q: What is the result of 98 plus 35? A:", "clean_answer": " 73", "patch_answer": " 133"}
+{"clean_prefix": "The sum of 38 and 89 is:", "patch_prefix": "The sum of 98 and 89 is:", "clean_answer": " 127", "patch_answer": " 187"}
+{"clean_prefix": "11 + 99 =", "patch_prefix": "41 + 99 =", "clean_answer": " 110", "patch_answer": " 140"}
+{"clean_prefix": "Q: What is 97 plus 12? A:", "patch_prefix": "Q: What is 57 plus 12? A:", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 65 plus 78? A:", "patch_prefix": "Q: What is the result of 55 plus 78? A:", "clean_answer": " 143", "patch_answer": " 133"}
+{"clean_prefix": "The sum of 34 and 17 is:", "patch_prefix": "The sum of 74 and 17 is:", "clean_answer": " 51", "patch_answer": " 91"}
+{"clean_prefix": "The sum of 12 and 84 is:", "patch_prefix": "The sum of 52 and 84 is:", "clean_answer": " 96", "patch_answer": " 136"}
+{"clean_prefix": "47+22=", "patch_prefix": "17+22=", "clean_answer": " 69", "patch_answer": " 39"}
+{"clean_prefix": "Q: What is 78 plus 50? A:", "patch_prefix": "Q: What is 18 plus 50? A:", "clean_answer": " 128", "patch_answer": " 68"}
+{"clean_prefix": "32+26=", "patch_prefix": "22+26=", "clean_answer": " 58", "patch_answer": " 48"}
+{"clean_prefix": "31+74=", "patch_prefix": "91+74=", "clean_answer": " 105", "patch_answer": " 165"}
+{"clean_prefix": "99+44=", "patch_prefix": "89+44=", "clean_answer": " 143", "patch_answer": " 133"}
+{"clean_prefix": "The sum of 85 and 99 is:", "patch_prefix": "The sum of 55 and 99 is:", "clean_answer": " 184", "patch_answer": " 154"}
+{"clean_prefix": "Q: What is the result of 95 plus 65? A:", "patch_prefix": "Q: What is the result of 45 plus 65? A:", "clean_answer": " 160", "patch_answer": " 110"}
+{"clean_prefix": "29+85=", "patch_prefix": "49+85=", "clean_answer": " 114", "patch_answer": " 134"}
+{"clean_prefix": "Q: What is the result of 81 plus 97? A:", "patch_prefix": "Q: What is the result of 41 plus 97? A:", "clean_answer": " 178", "patch_answer": " 138"}
+{"clean_prefix": "70 + 89 =", "patch_prefix": "0 + 89 =", "clean_answer": " 159", "patch_answer": " 89"}
+{"clean_prefix": "96+15=", "patch_prefix": "86+15=", "clean_answer": " 111", "patch_answer": " 101"}
+{"clean_prefix": "The sum of 58 and 39 is:", "patch_prefix": "The sum of 88 and 39 is:", "clean_answer": " 97", "patch_answer": " 127"}
+{"clean_prefix": "Q: What is 99 plus 87? A:", "patch_prefix": "Q: What is 39 plus 87? A:", "clean_answer": " 186", "patch_answer": " 126"}
+{"clean_prefix": "Q: How much is 23 plus 91? A:", "patch_prefix": "Q: How much is 63 plus 91? A:", "clean_answer": " 114", "patch_answer": " 154"}
+{"clean_prefix": "Q: How much is 30 plus 58? A:", "patch_prefix": "Q: How much is 40 plus 58? A:", "clean_answer": " 88", "patch_answer": " 98"}
+{"clean_prefix": "Q: How much is 85 plus 24? A:", "patch_prefix": "Q: How much is 25 plus 24? A:", "clean_answer": " 109", "patch_answer": " 49"}
+{"clean_prefix": "The sum of 32 and 96 is:", "patch_prefix": "The sum of 12 and 96 is:", "clean_answer": " 128", "patch_answer": " 108"}
+{"clean_prefix": "31+22=", "patch_prefix": "41+22=", "clean_answer": " 53", "patch_answer": " 63"}
+{"clean_prefix": "Q: What is the result of 61 plus 43? A:", "patch_prefix": "Q: What is the result of 71 plus 43? A:", "clean_answer": " 104", "patch_answer": " 114"}
+{"clean_prefix": "75 + 52 =", "patch_prefix": "25 + 52 =", "clean_answer": " 127", "patch_answer": " 77"}
+{"clean_prefix": "Q: What is 64 plus 49? A:", "patch_prefix": "Q: What is 44 plus 49? A:", "clean_answer": " 113", "patch_answer": " 93"}
+{"clean_prefix": "17+77=", "patch_prefix": "67+77=", "clean_answer": " 94", "patch_answer": " 144"}
+{"clean_prefix": "15+48=", "patch_prefix": "75+48=", "clean_answer": " 63", "patch_answer": " 123"}
+{"clean_prefix": "91+47=", "patch_prefix": "1+47=", "clean_answer": " 138", "patch_answer": " 48"}
+{"clean_prefix": "Q: How much is 41 plus 64? A:", "patch_prefix": "Q: How much is 1 plus 64? A:", "clean_answer": " 105", "patch_answer": " 65"}
+{"clean_prefix": "35+76=", "patch_prefix": "75+76=", "clean_answer": " 111", "patch_answer": " 151"}
+{"clean_prefix": "50 + 18 =", "patch_prefix": "0 + 18 =", "clean_answer": " 68", "patch_answer": " 18"}
+{"clean_prefix": "The sum of 12 and 67 is:", "patch_prefix": "The sum of 32 and 67 is:", "clean_answer": " 79", "patch_answer": " 99"}
+{"clean_prefix": "Q: What is the result of 94 plus 47? A:", "patch_prefix": "Q: What is the result of 4 plus 47? A:", "clean_answer": " 141", "patch_answer": " 51"}
+{"clean_prefix": "91+49=", "patch_prefix": "81+49=", "clean_answer": " 140", "patch_answer": " 130"}
+{"clean_prefix": "Q: What is the result of 29 plus 52? A:", "patch_prefix": "Q: What is the result of 49 plus 52? A:", "clean_answer": " 81", "patch_answer": " 101"}
+{"clean_prefix": "96+75=", "patch_prefix": "56+75=", "clean_answer": " 171", "patch_answer": " 131"}
+{"clean_prefix": "74+81=", "patch_prefix": "4+81=", "clean_answer": " 155", "patch_answer": " 85"}
+{"clean_prefix": "Q: How much is 64 plus 14? A:", "patch_prefix": "Q: How much is 54 plus 14? A:", "clean_answer": " 78", "patch_answer": " 68"}
+{"clean_prefix": "Q: How much is 55 plus 36? A:", "patch_prefix": "Q: How much is 65 plus 36? A:", "clean_answer": " 91", "patch_answer": " 101"}
+{"clean_prefix": "The sum of 85 and 80 is:", "patch_prefix": "The sum of 65 and 80 is:", "clean_answer": " 165", "patch_answer": " 145"}
+{"clean_prefix": "The sum of 69 and 87 is:", "patch_prefix": "The sum of 19 and 87 is:", "clean_answer": " 156", "patch_answer": " 106"}
+{"clean_prefix": "Q: What is the result of 19 plus 12? A:", "patch_prefix": "Q: What is the result of 9 plus 12? A:", "clean_answer": " 31", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is 84 plus 61? A:", "patch_prefix": "Q: What is 44 plus 61? A:", "clean_answer": " 145", "patch_answer": " 105"}
+{"clean_prefix": "29 + 33 =", "patch_prefix": "99 + 33 =", "clean_answer": " 62", "patch_answer": " 132"}
+{"clean_prefix": "Q: How much is 52 plus 46? A:", "patch_prefix": "Q: How much is 72 plus 46? A:", "clean_answer": " 98", "patch_answer": " 118"}
+{"clean_prefix": "Q: How much is 59 plus 32? A:", "patch_prefix": "Q: How much is 9 plus 32? A:", "clean_answer": " 91", "patch_answer": " 41"}
+{"clean_prefix": "Q: How much is 74 plus 41? A:", "patch_prefix": "Q: How much is 34 plus 41? A:", "clean_answer": " 115", "patch_answer": " 75"}
+{"clean_prefix": "Q: What is the result of 96 plus 94? A:", "patch_prefix": "Q: What is the result of 76 plus 94? A:", "clean_answer": " 190", "patch_answer": " 170"}
+{"clean_prefix": "58 + 99 =", "patch_prefix": "8 + 99 =", "clean_answer": " 157", "patch_answer": " 107"}
+{"clean_prefix": "24 + 91 =", "patch_prefix": "64 + 91 =", "clean_answer": " 115", "patch_answer": " 155"}
+{"clean_prefix": "Q: How much is 37 plus 88? A:", "patch_prefix": "Q: How much is 57 plus 88? A:", "clean_answer": " 125", "patch_answer": " 145"}
+{"clean_prefix": "The sum of 73 and 72 is:", "patch_prefix": "The sum of 43 and 72 is:", "clean_answer": " 145", "patch_answer": " 115"}
+{"clean_prefix": "Q: What is the result of 77 plus 65? A:", "patch_prefix": "Q: What is the result of 37 plus 65? A:", "clean_answer": " 142", "patch_answer": " 102"}
+{"clean_prefix": "68 + 55 =", "patch_prefix": "18 + 55 =", "clean_answer": " 123", "patch_answer": " 73"}
+{"clean_prefix": "The sum of 73 and 25 is:", "patch_prefix": "The sum of 33 and 25 is:", "clean_answer": " 98", "patch_answer": " 58"}
+{"clean_prefix": "94 + 76 =", "patch_prefix": "4 + 76 =", "clean_answer": " 170", "patch_answer": " 80"}
+{"clean_prefix": "Q: How much is 37 plus 25? A:", "patch_prefix": "Q: How much is 7 plus 25? A:", "clean_answer": " 62", "patch_answer": " 32"}
+{"clean_prefix": "The sum of 40 and 94 is:", "patch_prefix": "The sum of 60 and 94 is:", "clean_answer": " 134", "patch_answer": " 154"}
+{"clean_prefix": "85 + 65 =", "patch_prefix": "55 + 65 =", "clean_answer": " 150", "patch_answer": " 120"}
+{"clean_prefix": "Q: What is the result of 96 plus 37? A:", "patch_prefix": "Q: What is the result of 76 plus 37? A:", "clean_answer": " 133", "patch_answer": " 113"}
+{"clean_prefix": "Q: How much is 33 plus 63? A:", "patch_prefix": "Q: How much is 93 plus 63? A:", "clean_answer": " 96", "patch_answer": " 156"}
+{"clean_prefix": "99+87=", "patch_prefix": "9+87=", "clean_answer": " 186", "patch_answer": " 96"}
+{"clean_prefix": "Q: How much is 82 plus 65? A:", "patch_prefix": "Q: How much is 92 plus 65? A:", "clean_answer": " 147", "patch_answer": " 157"}
+{"clean_prefix": "Q: How much is 40 plus 94? A:", "patch_prefix": "Q: How much is 70 plus 94? A:", "clean_answer": " 134", "patch_answer": " 164"}
+{"clean_prefix": "89+58=", "patch_prefix": "19+58=", "clean_answer": " 147", "patch_answer": " 77"}
+{"clean_prefix": "Q: What is the result of 50 plus 44? A:", "patch_prefix": "Q: What is the result of 20 plus 44? A:", "clean_answer": " 94", "patch_answer": " 64"}
+{"clean_prefix": "The sum of 95 and 14 is:", "patch_prefix": "The sum of 55 and 14 is:", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "Q: How much is 95 plus 31? A:", "patch_prefix": "Q: How much is 25 plus 31? A:", "clean_answer": " 126", "patch_answer": " 56"}
+{"clean_prefix": "94 + 16 =", "patch_prefix": "74 + 16 =", "clean_answer": " 110", "patch_answer": " 90"}
+{"clean_prefix": "Q: How much is 68 plus 13? A:", "patch_prefix": "Q: How much is 88 plus 13? A:", "clean_answer": " 81", "patch_answer": " 101"}
+{"clean_prefix": "Q: How much is 22 plus 95? A:", "patch_prefix": "Q: How much is 72 plus 95? A:", "clean_answer": " 117", "patch_answer": " 167"}
+{"clean_prefix": "Q: What is the result of 40 plus 94? A:", "patch_prefix": "Q: What is the result of 0 plus 94? A:", "clean_answer": " 134", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is the result of 59 plus 24? A:", "patch_prefix": "Q: What is the result of 39 plus 24? A:", "clean_answer": " 83", "patch_answer": " 63"}
+{"clean_prefix": "Q: How much is 70 plus 99? A:", "patch_prefix": "Q: How much is 10 plus 99? A:", "clean_answer": " 169", "patch_answer": " 109"}
+{"clean_prefix": "The sum of 61 and 56 is:", "patch_prefix": "The sum of 11 and 56 is:", "clean_answer": " 117", "patch_answer": " 67"}
+{"clean_prefix": "95 + 65 =", "patch_prefix": "5 + 65 =", "clean_answer": " 160", "patch_answer": " 70"}
+{"clean_prefix": "20+47=", "patch_prefix": "90+47=", "clean_answer": " 67", "patch_answer": " 137"}
+{"clean_prefix": "88+65=", "patch_prefix": "28+65=", "clean_answer": " 153", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is 36 plus 55? A:", "patch_prefix": "Q: What is 16 plus 55? A:", "clean_answer": " 91", "patch_answer": " 71"}
+{"clean_prefix": "Q: What is the result of 54 plus 47? A:", "patch_prefix": "Q: What is the result of 34 plus 47? A:", "clean_answer": " 101", "patch_answer": " 81"}
+{"clean_prefix": "12+41=", "patch_prefix": "52+41=", "clean_answer": " 53", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is the result of 51 plus 37? A:", "patch_prefix": "Q: What is the result of 31 plus 37? A:", "clean_answer": " 88", "patch_answer": " 68"}
+{"clean_prefix": "11+89=", "patch_prefix": "21+89=", "clean_answer": " 100", "patch_answer": " 110"}
+{"clean_prefix": "Q: How much is 23 plus 32? A:", "patch_prefix": "Q: How much is 33 plus 32? A:", "clean_answer": " 55", "patch_answer": " 65"}
+{"clean_prefix": "The sum of 90 and 90 is:", "patch_prefix": "The sum of 60 and 90 is:", "clean_answer": " 180", "patch_answer": " 150"}
+{"clean_prefix": "50 + 16 =", "patch_prefix": "80 + 16 =", "clean_answer": " 66", "patch_answer": " 96"}
+{"clean_prefix": "The sum of 69 and 28 is:", "patch_prefix": "The sum of 39 and 28 is:", "clean_answer": " 97", "patch_answer": " 67"}
+{"clean_prefix": "The sum of 92 and 11 is:", "patch_prefix": "The sum of 42 and 11 is:", "clean_answer": " 103", "patch_answer": " 53"}
+{"clean_prefix": "Q: What is the result of 94 plus 66? A:", "patch_prefix": "Q: What is the result of 44 plus 66? A:", "clean_answer": " 160", "patch_answer": " 110"}
+{"clean_prefix": "Q: What is the result of 74 plus 41? A:", "patch_prefix": "Q: What is the result of 94 plus 41? A:", "clean_answer": " 115", "patch_answer": " 135"}
+{"clean_prefix": "The sum of 46 and 50 is:", "patch_prefix": "The sum of 16 and 50 is:", "clean_answer": " 96", "patch_answer": " 66"}
+{"clean_prefix": "47 + 83 =", "patch_prefix": "27 + 83 =", "clean_answer": " 130", "patch_answer": " 110"}
+{"clean_prefix": "Q: How much is 85 plus 80? A:", "patch_prefix": "Q: How much is 95 plus 80? A:", "clean_answer": " 165", "patch_answer": " 175"}
+{"clean_prefix": "Q: What is 52 plus 76? A:", "patch_prefix": "Q: What is 32 plus 76? A:", "clean_answer": " 128", "patch_answer": " 108"}
+{"clean_prefix": "28 + 92 =", "patch_prefix": "58 + 92 =", "clean_answer": " 120", "patch_answer": " 150"}
+{"clean_prefix": "24 + 32 =", "patch_prefix": "74 + 32 =", "clean_answer": " 56", "patch_answer": " 106"}
+{"clean_prefix": "37+54=", "patch_prefix": "97+54=", "clean_answer": " 91", "patch_answer": " 151"}
+{"clean_prefix": "Q: What is 78 plus 26? A:", "patch_prefix": "Q: What is 8 plus 26? A:", "clean_answer": " 104", "patch_answer": " 34"}
+{"clean_prefix": "Q: What is 93 plus 53? A:", "patch_prefix": "Q: What is 73 plus 53? A:", "clean_answer": " 146", "patch_answer": " 126"}
+{"clean_prefix": "Q: What is 21 plus 14? A:", "patch_prefix": "Q: What is 71 plus 14? A:", "clean_answer": " 35", "patch_answer": " 85"}
+{"clean_prefix": "The sum of 17 and 38 is:", "patch_prefix": "The sum of 57 and 38 is:", "clean_answer": " 55", "patch_answer": " 95"}
+{"clean_prefix": "Q: What is the result of 17 plus 45? A:", "patch_prefix": "Q: What is the result of 27 plus 45? A:", "clean_answer": " 62", "patch_answer": " 72"}
+{"clean_prefix": "The sum of 30 and 58 is:", "patch_prefix": "The sum of 20 and 58 is:", "clean_answer": " 88", "patch_answer": " 78"}
+{"clean_prefix": "Q: How much is 50 plus 18? A:", "patch_prefix": "Q: How much is 0 plus 18? A:", "clean_answer": " 68", "patch_answer": " 18"}
+{"clean_prefix": "The sum of 31 and 40 is:", "patch_prefix": "The sum of 41 and 40 is:", "clean_answer": " 71", "patch_answer": " 81"}
+{"clean_prefix": "The sum of 77 and 97 is:", "patch_prefix": "The sum of 57 and 97 is:", "clean_answer": " 174", "patch_answer": " 154"}
+{"clean_prefix": "48 + 31 =", "patch_prefix": "18 + 31 =", "clean_answer": " 79", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 67 plus 36? A:", "patch_prefix": "Q: What is 17 plus 36? A:", "clean_answer": " 103", "patch_answer": " 53"}
+{"clean_prefix": "Q: How much is 59 plus 51? A:", "patch_prefix": "Q: How much is 29 plus 51? A:", "clean_answer": " 110", "patch_answer": " 80"}
+{"clean_prefix": "Q: How much is 36 plus 80? A:", "patch_prefix": "Q: How much is 86 plus 80? A:", "clean_answer": " 116", "patch_answer": " 166"}
+{"clean_prefix": "Q: How much is 42 plus 36? A:", "patch_prefix": "Q: How much is 22 plus 36? A:", "clean_answer": " 78", "patch_answer": " 58"}
+{"clean_prefix": "Q: What is the result of 96 plus 21? A:", "patch_prefix": "Q: What is the result of 6 plus 21? A:", "clean_answer": " 117", "patch_answer": " 27"}
+{"clean_prefix": "41+11=", "patch_prefix": "1+11=", "clean_answer": " 52", "patch_answer": " 12"}
+{"clean_prefix": "Q: How much is 18 plus 53? A:", "patch_prefix": "Q: How much is 88 plus 53? A:", "clean_answer": " 71", "patch_answer": " 141"}
+{"clean_prefix": "38 + 45 =", "patch_prefix": "48 + 45 =", "clean_answer": " 83", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is 47 plus 55? A:", "patch_prefix": "Q: What is 67 plus 55? A:", "clean_answer": " 102", "patch_answer": " 122"}
+{"clean_prefix": "The sum of 33 and 39 is:", "patch_prefix": "The sum of 43 and 39 is:", "clean_answer": " 72", "patch_answer": " 82"}
+{"clean_prefix": "53 + 40 =", "patch_prefix": "83 + 40 =", "clean_answer": " 93", "patch_answer": " 123"}
+{"clean_prefix": "79+27=", "patch_prefix": "29+27=", "clean_answer": " 106", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is 30 plus 58? A:", "patch_prefix": "Q: What is 90 plus 58? A:", "clean_answer": " 88", "patch_answer": " 148"}
+{"clean_prefix": "Q: What is the result of 74 plus 27? A:", "patch_prefix": "Q: What is the result of 94 plus 27? A:", "clean_answer": " 101", "patch_answer": " 121"}
+{"clean_prefix": "19 + 34 =", "patch_prefix": "69 + 34 =", "clean_answer": " 53", "patch_answer": " 103"}
+{"clean_prefix": "The sum of 31 and 43 is:", "patch_prefix": "The sum of 61 and 43 is:", "clean_answer": " 74", "patch_answer": " 104"}
+{"clean_prefix": "70+99=", "patch_prefix": "40+99=", "clean_answer": " 169", "patch_answer": " 139"}
+{"clean_prefix": "54+65=", "patch_prefix": "94+65=", "clean_answer": " 119", "patch_answer": " 159"}
+{"clean_prefix": "The sum of 63 and 93 is:", "patch_prefix": "The sum of 3 and 93 is:", "clean_answer": " 156", "patch_answer": " 96"}
+{"clean_prefix": "86+90=", "patch_prefix": "96+90=", "clean_answer": " 176", "patch_answer": " 186"}
+{"clean_prefix": "37+26=", "patch_prefix": "87+26=", "clean_answer": " 63", "patch_answer": " 113"}
+{"clean_prefix": "The sum of 48 and 75 is:", "patch_prefix": "The sum of 28 and 75 is:", "clean_answer": " 123", "patch_answer": " 103"}
+{"clean_prefix": "Q: How much is 39 plus 36? A:", "patch_prefix": "Q: How much is 79 plus 36? A:", "clean_answer": " 75", "patch_answer": " 115"}
+{"clean_prefix": "49+28=", "patch_prefix": "9+28=", "clean_answer": " 77", "patch_answer": " 37"}
+{"clean_prefix": "The sum of 36 and 10 is:", "patch_prefix": "The sum of 96 and 10 is:", "clean_answer": " 46", "patch_answer": " 106"}
+{"clean_prefix": "Q: What is the result of 44 plus 20? A:", "patch_prefix": "Q: What is the result of 94 plus 20? A:", "clean_answer": " 64", "patch_answer": " 114"}
+{"clean_prefix": "Q: What is the result of 60 plus 43? A:", "patch_prefix": "Q: What is the result of 10 plus 43? A:", "clean_answer": " 103", "patch_answer": " 53"}
+{"clean_prefix": "35 + 89 =", "patch_prefix": "15 + 89 =", "clean_answer": " 124", "patch_answer": " 104"}
+{"clean_prefix": "Q: How much is 62 plus 32? A:", "patch_prefix": "Q: How much is 12 plus 32? A:", "clean_answer": " 94", "patch_answer": " 44"}
+{"clean_prefix": "Q: What is 64 plus 33? A:", "patch_prefix": "Q: What is 54 plus 33? A:", "clean_answer": " 97", "patch_answer": " 87"}
+{"clean_prefix": "70+20=", "patch_prefix": "90+20=", "clean_answer": " 90", "patch_answer": " 110"}
+{"clean_prefix": "Q: What is the result of 37 plus 50? A:", "patch_prefix": "Q: What is the result of 27 plus 50? A:", "clean_answer": " 87", "patch_answer": " 77"}
+{"clean_prefix": "25 + 94 =", "patch_prefix": "65 + 94 =", "clean_answer": " 119", "patch_answer": " 159"}
+{"clean_prefix": "Q: What is 96 plus 15? A:", "patch_prefix": "Q: What is 36 plus 15? A:", "clean_answer": " 111", "patch_answer": " 51"}
+{"clean_prefix": "92 + 84 =", "patch_prefix": "82 + 84 =", "clean_answer": " 176", "patch_answer": " 166"}
+{"clean_prefix": "96 + 94 =", "patch_prefix": "26 + 94 =", "clean_answer": " 190", "patch_answer": " 120"}
+{"clean_prefix": "Q: What is 90 plus 88? A:", "patch_prefix": "Q: What is 0 plus 88? A:", "clean_answer": " 178", "patch_answer": " 88"}
+{"clean_prefix": "The sum of 62 and 14 is:", "patch_prefix": "The sum of 92 and 14 is:", "clean_answer": " 76", "patch_answer": " 106"}
+{"clean_prefix": "The sum of 91 and 68 is:", "patch_prefix": "The sum of 51 and 68 is:", "clean_answer": " 159", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is 25 plus 34? A:", "patch_prefix": "Q: What is 35 plus 34? A:", "clean_answer": " 59", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 32 plus 55? A:", "patch_prefix": "Q: What is the result of 52 plus 55? A:", "clean_answer": " 87", "patch_answer": " 107"}
+{"clean_prefix": "Q: What is 74 plus 50? A:", "patch_prefix": "Q: What is 34 plus 50? A:", "clean_answer": " 124", "patch_answer": " 84"}
+{"clean_prefix": "52 + 79 =", "patch_prefix": "42 + 79 =", "clean_answer": " 131", "patch_answer": " 121"}
+{"clean_prefix": "32 + 97 =", "patch_prefix": "42 + 97 =", "clean_answer": " 129", "patch_answer": " 139"}
+{"clean_prefix": "The sum of 20 and 98 is:", "patch_prefix": "The sum of 60 and 98 is:", "clean_answer": " 118", "patch_answer": " 158"}
+{"clean_prefix": "The sum of 67 and 71 is:", "patch_prefix": "The sum of 87 and 71 is:", "clean_answer": " 138", "patch_answer": " 158"}
+{"clean_prefix": "58+41=", "patch_prefix": "88+41=", "clean_answer": " 99", "patch_answer": " 129"}
+{"clean_prefix": "96+72=", "patch_prefix": "66+72=", "clean_answer": " 168", "patch_answer": " 138"}
+{"clean_prefix": "Q: What is the result of 11 plus 32? A:", "patch_prefix": "Q: What is the result of 71 plus 32? A:", "clean_answer": " 43", "patch_answer": " 103"}
+{"clean_prefix": "Q: What is the result of 31 plus 97? A:", "patch_prefix": "Q: What is the result of 91 plus 97? A:", "clean_answer": " 128", "patch_answer": " 188"}
+{"clean_prefix": "34+98=", "patch_prefix": "64+98=", "clean_answer": " 132", "patch_answer": " 162"}
+{"clean_prefix": "The sum of 41 and 11 is:", "patch_prefix": "The sum of 31 and 11 is:", "clean_answer": " 52", "patch_answer": " 42"}
+{"clean_prefix": "Q: What is the result of 72 plus 83? A:", "patch_prefix": "Q: What is the result of 82 plus 83? A:", "clean_answer": " 155", "patch_answer": " 165"}
+{"clean_prefix": "87+45=", "patch_prefix": "67+45=", "clean_answer": " 132", "patch_answer": " 112"}
+{"clean_prefix": "31+43=", "patch_prefix": "91+43=", "clean_answer": " 74", "patch_answer": " 134"}
+{"clean_prefix": "The sum of 54 and 70 is:", "patch_prefix": "The sum of 14 and 70 is:", "clean_answer": " 124", "patch_answer": " 84"}
+{"clean_prefix": "The sum of 85 and 64 is:", "patch_prefix": "The sum of 15 and 64 is:", "clean_answer": " 149", "patch_answer": " 79"}
+{"clean_prefix": "Q: What is the result of 67 plus 80? A:", "patch_prefix": "Q: What is the result of 37 plus 80? A:", "clean_answer": " 147", "patch_answer": " 117"}
+{"clean_prefix": "Q: What is the result of 70 plus 94? A:", "patch_prefix": "Q: What is the result of 60 plus 94? A:", "clean_answer": " 164", "patch_answer": " 154"}
+{"clean_prefix": "52+38=", "patch_prefix": "92+38=", "clean_answer": " 90", "patch_answer": " 130"}
+{"clean_prefix": "Q: How much is 92 plus 14? A:", "patch_prefix": "Q: How much is 52 plus 14? A:", "clean_answer": " 106", "patch_answer": " 66"}
+{"clean_prefix": "32+71=", "patch_prefix": "62+71=", "clean_answer": " 103", "patch_answer": " 133"}
+{"clean_prefix": "43 + 61 =", "patch_prefix": "63 + 61 =", "clean_answer": " 104", "patch_answer": " 124"}
+{"clean_prefix": "Q: What is the result of 91 plus 17? A:", "patch_prefix": "Q: What is the result of 11 plus 17? A:", "clean_answer": " 108", "patch_answer": " 28"}
+{"clean_prefix": "The sum of 90 and 67 is:", "patch_prefix": "The sum of 30 and 67 is:", "clean_answer": " 157", "patch_answer": " 97"}
+{"clean_prefix": "24+67=", "patch_prefix": "34+67=", "clean_answer": " 91", "patch_answer": " 101"}
+{"clean_prefix": "39 + 19 =", "patch_prefix": "89 + 19 =", "clean_answer": " 58", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is 38 plus 45? A:", "patch_prefix": "Q: What is 68 plus 45? A:", "clean_answer": " 83", "patch_answer": " 113"}
+{"clean_prefix": "Q: What is 20 plus 44? A:", "patch_prefix": "Q: What is 0 plus 44? A:", "clean_answer": " 64", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 31 plus 16? A:", "patch_prefix": "Q: How much is 51 plus 16? A:", "clean_answer": " 47", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is the result of 72 plus 48? A:", "patch_prefix": "Q: What is the result of 22 plus 48? A:", "clean_answer": " 120", "patch_answer": " 70"}
+{"clean_prefix": "63 + 71 =", "patch_prefix": "53 + 71 =", "clean_answer": " 134", "patch_answer": " 124"}
+{"clean_prefix": "Q: How much is 86 plus 28? A:", "patch_prefix": "Q: How much is 6 plus 28? A:", "clean_answer": " 114", "patch_answer": " 34"}
+{"clean_prefix": "The sum of 77 and 84 is:", "patch_prefix": "The sum of 67 and 84 is:", "clean_answer": " 161", "patch_answer": " 151"}
+{"clean_prefix": "Q: What is the result of 42 plus 66? A:", "patch_prefix": "Q: What is the result of 52 plus 66? A:", "clean_answer": " 108", "patch_answer": " 118"}
+{"clean_prefix": "Q: What is 94 plus 15? A:", "patch_prefix": "Q: What is 54 plus 15? A:", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "82 + 22 =", "patch_prefix": "32 + 22 =", "clean_answer": " 104", "patch_answer": " 54"}
+{"clean_prefix": "Q: How much is 31 plus 74? A:", "patch_prefix": "Q: How much is 11 plus 74? A:", "clean_answer": " 105", "patch_answer": " 85"}
+{"clean_prefix": "Q: What is the result of 20 plus 89? A:", "patch_prefix": "Q: What is the result of 10 plus 89? A:", "clean_answer": " 109", "patch_answer": " 99"}
+{"clean_prefix": "58+99=", "patch_prefix": "48+99=", "clean_answer": " 157", "patch_answer": " 147"}
+{"clean_prefix": "Q: How much is 78 plus 62? A:", "patch_prefix": "Q: How much is 18 plus 62? A:", "clean_answer": " 140", "patch_answer": " 80"}
+{"clean_prefix": "Q: What is the result of 19 plus 23? A:", "patch_prefix": "Q: What is the result of 59 plus 23? A:", "clean_answer": " 42", "patch_answer": " 82"}
+{"clean_prefix": "Q: What is 53 plus 40? A:", "patch_prefix": "Q: What is 63 plus 40? A:", "clean_answer": " 93", "patch_answer": " 103"}
+{"clean_prefix": "Q: What is the result of 40 plus 83? A:", "patch_prefix": "Q: What is the result of 20 plus 83? A:", "clean_answer": " 123", "patch_answer": " 103"}
+{"clean_prefix": "15+53=", "patch_prefix": "65+53=", "clean_answer": " 68", "patch_answer": " 118"}
+{"clean_prefix": "77+97=", "patch_prefix": "47+97=", "clean_answer": " 174", "patch_answer": " 144"}
+{"clean_prefix": "Q: What is 87 plus 51? A:", "patch_prefix": "Q: What is 77 plus 51? A:", "clean_answer": " 138", "patch_answer": " 128"}
+{"clean_prefix": "Q: What is 79 plus 64? A:", "patch_prefix": "Q: What is 19 plus 64? A:", "clean_answer": " 143", "patch_answer": " 83"}
+{"clean_prefix": "Q: What is the result of 28 plus 10? A:", "patch_prefix": "Q: What is the result of 98 plus 10? A:", "clean_answer": " 38", "patch_answer": " 108"}
+{"clean_prefix": "51+10=", "patch_prefix": "91+10=", "clean_answer": " 61", "patch_answer": " 101"}
+{"clean_prefix": "The sum of 52 and 46 is:", "patch_prefix": "The sum of 82 and 46 is:", "clean_answer": " 98", "patch_answer": " 128"}
+{"clean_prefix": "Q: What is the result of 91 plus 72? A:", "patch_prefix": "Q: What is the result of 71 plus 72? A:", "clean_answer": " 163", "patch_answer": " 143"}
+{"clean_prefix": "The sum of 39 and 36 is:", "patch_prefix": "The sum of 49 and 36 is:", "clean_answer": " 75", "patch_answer": " 85"}
+{"clean_prefix": "The sum of 19 and 12 is:", "patch_prefix": "The sum of 49 and 12 is:", "clean_answer": " 31", "patch_answer": " 61"}
+{"clean_prefix": "The sum of 46 and 52 is:", "patch_prefix": "The sum of 56 and 52 is:", "clean_answer": " 98", "patch_answer": " 108"}
+{"clean_prefix": "84+86=", "patch_prefix": "74+86=", "clean_answer": " 170", "patch_answer": " 160"}
+{"clean_prefix": "27+70=", "patch_prefix": "47+70=", "clean_answer": " 97", "patch_answer": " 117"}
+{"clean_prefix": "Q: How much is 54 plus 49? A:", "patch_prefix": "Q: How much is 34 plus 49? A:", "clean_answer": " 103", "patch_answer": " 83"}
+{"clean_prefix": "Q: What is 42 plus 12? A:", "patch_prefix": "Q: What is 92 plus 12? A:", "clean_answer": " 54", "patch_answer": " 104"}
+{"clean_prefix": "87+57=", "patch_prefix": "77+57=", "clean_answer": " 144", "patch_answer": " 134"}
+{"clean_prefix": "Q: How much is 89 plus 27? A:", "patch_prefix": "Q: How much is 39 plus 27? A:", "clean_answer": " 116", "patch_answer": " 66"}
+{"clean_prefix": "The sum of 84 and 14 is:", "patch_prefix": "The sum of 64 and 14 is:", "clean_answer": " 98", "patch_answer": " 78"}
+{"clean_prefix": "91 + 15 =", "patch_prefix": "61 + 15 =", "clean_answer": " 106", "patch_answer": " 76"}
+{"clean_prefix": "Q: What is 84 plus 14? A:", "patch_prefix": "Q: What is 44 plus 14? A:", "clean_answer": " 98", "patch_answer": " 58"}
+{"clean_prefix": "Q: How much is 77 plus 30? A:", "patch_prefix": "Q: How much is 47 plus 30? A:", "clean_answer": " 107", "patch_answer": " 77"}
+{"clean_prefix": "49+67=", "patch_prefix": "89+67=", "clean_answer": " 116", "patch_answer": " 156"}
+{"clean_prefix": "99 + 11 =", "patch_prefix": "39 + 11 =", "clean_answer": " 110", "patch_answer": " 50"}
+{"clean_prefix": "Q: What is the result of 67 plus 18? A:", "patch_prefix": "Q: What is the result of 87 plus 18? A:", "clean_answer": " 85", "patch_answer": " 105"}
+{"clean_prefix": "Q: What is the result of 54 plus 49? A:", "patch_prefix": "Q: What is the result of 44 plus 49? A:", "clean_answer": " 103", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is the result of 61 plus 40? A:", "patch_prefix": "Q: What is the result of 91 plus 40? A:", "clean_answer": " 101", "patch_answer": " 131"}
+{"clean_prefix": "Q: What is 69 plus 41? A:", "patch_prefix": "Q: What is 89 plus 41? A:", "clean_answer": " 110", "patch_answer": " 130"}
+{"clean_prefix": "Q: What is 91 plus 86? A:", "patch_prefix": "Q: What is 1 plus 86? A:", "clean_answer": " 177", "patch_answer": " 87"}
+{"clean_prefix": "80+16=", "patch_prefix": "70+16=", "clean_answer": " 96", "patch_answer": " 86"}
+{"clean_prefix": "Q: What is 99 plus 11? A:", "patch_prefix": "Q: What is 89 plus 11? A:", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "The sum of 62 and 38 is:", "patch_prefix": "The sum of 72 and 38 is:", "clean_answer": " 100", "patch_answer": " 110"}
+{"clean_prefix": "50+62=", "patch_prefix": "80+62=", "clean_answer": " 112", "patch_answer": " 142"}
+{"clean_prefix": "59 + 61 =", "patch_prefix": "19 + 61 =", "clean_answer": " 120", "patch_answer": " 80"}
+{"clean_prefix": "Q: How much is 94 plus 15? A:", "patch_prefix": "Q: How much is 54 plus 15? A:", "clean_answer": " 109", "patch_answer": " 69"}
+{"clean_prefix": "Q: What is the result of 52 plus 76? A:", "patch_prefix": "Q: What is the result of 72 plus 76? A:", "clean_answer": " 128", "patch_answer": " 148"}
+{"clean_prefix": "The sum of 57 and 88 is:", "patch_prefix": "The sum of 67 and 88 is:", "clean_answer": " 145", "patch_answer": " 155"}
+{"clean_prefix": "Q: How much is 63 plus 24? A:", "patch_prefix": "Q: How much is 23 plus 24? A:", "clean_answer": " 87", "patch_answer": " 47"}
+{"clean_prefix": "The sum of 93 and 12 is:", "patch_prefix": "The sum of 43 and 12 is:", "clean_answer": " 105", "patch_answer": " 55"}
+{"clean_prefix": "Q: How much is 16 plus 30? A:", "patch_prefix": "Q: How much is 86 plus 30? A:", "clean_answer": " 46", "patch_answer": " 116"}
+{"clean_prefix": "Q: What is 87 plus 57? A:", "patch_prefix": "Q: What is 47 plus 57? A:", "clean_answer": " 144", "patch_answer": " 104"}
+{"clean_prefix": "72+26=", "patch_prefix": "32+26=", "clean_answer": " 98", "patch_answer": " 58"}
+{"clean_prefix": "Q: What is the result of 96 plus 95? A:", "patch_prefix": "Q: What is the result of 26 plus 95? A:", "clean_answer": " 191", "patch_answer": " 121"}
+{"clean_prefix": "Q: What is 91 plus 17? A:", "patch_prefix": "Q: What is 11 plus 17? A:", "clean_answer": " 108", "patch_answer": " 28"}
+{"clean_prefix": "Q: What is 72 plus 85? A:", "patch_prefix": "Q: What is 92 plus 85? A:", "clean_answer": " 157", "patch_answer": " 177"}
+{"clean_prefix": "Q: What is the result of 42 plus 12? A:", "patch_prefix": "Q: What is the result of 32 plus 12? A:", "clean_answer": " 54", "patch_answer": " 44"}
+{"clean_prefix": "12 + 84 =", "patch_prefix": "82 + 84 =", "clean_answer": " 96", "patch_answer": " 166"}
+{"clean_prefix": "The sum of 52 and 82 is:", "patch_prefix": "The sum of 42 and 82 is:", "clean_answer": " 134", "patch_answer": " 124"}
+{"clean_prefix": "Q: How much is 68 plus 94? A:", "patch_prefix": "Q: How much is 18 plus 94? A:", "clean_answer": " 162", "patch_answer": " 112"}
+{"clean_prefix": "The sum of 42 and 12 is:", "patch_prefix": "The sum of 52 and 12 is:", "clean_answer": " 54", "patch_answer": " 64"}
+{"clean_prefix": "40 + 94 =", "patch_prefix": "20 + 94 =", "clean_answer": " 134", "patch_answer": " 114"}
+{"clean_prefix": "Q: What is the result of 72 plus 15? A:", "patch_prefix": "Q: What is the result of 2 plus 15? A:", "clean_answer": " 87", "patch_answer": " 17"}
+{"clean_prefix": "Q: How much is 67 plus 71? A:", "patch_prefix": "Q: How much is 47 plus 71? A:", "clean_answer": " 138", "patch_answer": " 118"}
+{"clean_prefix": "96 + 15 =", "patch_prefix": "36 + 15 =", "clean_answer": " 111", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is 95 plus 79? A:", "patch_prefix": "Q: What is 15 plus 79? A:", "clean_answer": " 174", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is the result of 47 plus 86? A:", "patch_prefix": "Q: What is the result of 37 plus 86? A:", "clean_answer": " 133", "patch_answer": " 123"}
+{"clean_prefix": "Q: What is the result of 34 plus 38? A:", "patch_prefix": "Q: What is the result of 24 plus 38? A:", "clean_answer": " 72", "patch_answer": " 62"}
+{"clean_prefix": "Q: What is the result of 25 plus 95? A:", "patch_prefix": "Q: What is the result of 55 plus 95? A:", "clean_answer": " 120", "patch_answer": " 150"}
+{"clean_prefix": "Q: How much is 44 plus 92? A:", "patch_prefix": "Q: How much is 94 plus 92? A:", "clean_answer": " 136", "patch_answer": " 186"}
+{"clean_prefix": "41 + 86 =", "patch_prefix": "81 + 86 =", "clean_answer": " 127", "patch_answer": " 167"}
+{"clean_prefix": "75 + 58 =", "patch_prefix": "65 + 58 =", "clean_answer": " 133", "patch_answer": " 123"}
+{"clean_prefix": "The sum of 14 and 22 is:", "patch_prefix": "The sum of 74 and 22 is:", "clean_answer": " 36", "patch_answer": " 96"}
+{"clean_prefix": "The sum of 62 and 32 is:", "patch_prefix": "The sum of 12 and 32 is:", "clean_answer": " 94", "patch_answer": " 44"}
+{"clean_prefix": "96 + 86 =", "patch_prefix": "46 + 86 =", "clean_answer": " 182", "patch_answer": " 132"}
+{"clean_prefix": "59+24=", "patch_prefix": "79+24=", "clean_answer": " 83", "patch_answer": " 103"}
+{"clean_prefix": "The sum of 25 and 95 is:", "patch_prefix": "The sum of 55 and 95 is:", "clean_answer": " 120", "patch_answer": " 150"}
+{"clean_prefix": "65+52=", "patch_prefix": "25+52=", "clean_answer": " 117", "patch_answer": " 77"}
+{"clean_prefix": "The sum of 67 and 80 is:", "patch_prefix": "The sum of 27 and 80 is:", "clean_answer": " 147", "patch_answer": " 107"}
+{"clean_prefix": "84 + 20 =", "patch_prefix": "24 + 20 =", "clean_answer": " 104", "patch_answer": " 44"}
+{"clean_prefix": "Q: What is 64 plus 14? A:", "patch_prefix": "Q: What is 44 plus 14? A:", "clean_answer": " 78", "patch_answer": " 58"}
+{"clean_prefix": "70+94=", "patch_prefix": "0+94=", "clean_answer": " 164", "patch_answer": " 94"}
+{"clean_prefix": "The sum of 54 and 44 is:", "patch_prefix": "The sum of 74 and 44 is:", "clean_answer": " 98", "patch_answer": " 118"}
+{"clean_prefix": "The sum of 59 and 77 is:", "patch_prefix": "The sum of 9 and 77 is:", "clean_answer": " 136", "patch_answer": " 86"}
+{"clean_prefix": "34 + 17 =", "patch_prefix": "4 + 17 =", "clean_answer": " 51", "patch_answer": " 21"}
+{"clean_prefix": "Q: What is 11 plus 61? A:", "patch_prefix": "Q: What is 71 plus 61? A:", "clean_answer": " 72", "patch_answer": " 132"}
+{"clean_prefix": "Q: What is 77 plus 90? A:", "patch_prefix": "Q: What is 47 plus 90? A:", "clean_answer": " 167", "patch_answer": " 137"}
+{"clean_prefix": "Q: How much is 17 plus 14? A:", "patch_prefix": "Q: How much is 37 plus 14? A:", "clean_answer": " 31", "patch_answer": " 51"}
+{"clean_prefix": "Q: How much is 27 plus 41? A:", "patch_prefix": "Q: How much is 47 plus 41? A:", "clean_answer": " 68", "patch_answer": " 88"}
+{"clean_prefix": "Q: What is the result of 37 plus 71? A:", "patch_prefix": "Q: What is the result of 67 plus 71? A:", "clean_answer": " 108", "patch_answer": " 138"}
+{"clean_prefix": "Q: What is 60 plus 58? A:", "patch_prefix": "Q: What is 80 plus 58? A:", "clean_answer": " 118", "patch_answer": " 138"}
+{"clean_prefix": "Q: How much is 24 plus 91? A:", "patch_prefix": "Q: How much is 74 plus 91? A:", "clean_answer": " 115", "patch_answer": " 165"}
+{"clean_prefix": "Q: How much is 88 plus 91? A:", "patch_prefix": "Q: How much is 8 plus 91? A:", "clean_answer": " 179", "patch_answer": " 99"}
+{"clean_prefix": "Q: What is the result of 52 plus 10? A:", "patch_prefix": "Q: What is the result of 62 plus 10? A:", "clean_answer": " 62", "patch_answer": " 72"}
+{"clean_prefix": "93 + 52 =", "patch_prefix": "63 + 52 =", "clean_answer": " 145", "patch_answer": " 115"}
+{"clean_prefix": "70 + 49 =", "patch_prefix": "80 + 49 =", "clean_answer": " 119", "patch_answer": " 129"}
+{"clean_prefix": "The sum of 49 and 68 is:", "patch_prefix": "The sum of 79 and 68 is:", "clean_answer": " 117", "patch_answer": " 147"}
+{"clean_prefix": "Q: How much is 65 plus 78? A:", "patch_prefix": "Q: How much is 85 plus 78? A:", "clean_answer": " 143", "patch_answer": " 163"}
+{"clean_prefix": "Q: What is the result of 21 plus 14? A:", "patch_prefix": "Q: What is the result of 71 plus 14? A:", "clean_answer": " 35", "patch_answer": " 85"}
+{"clean_prefix": "50 + 68 =", "patch_prefix": "80 + 68 =", "clean_answer": " 118", "patch_answer": " 148"}
+{"clean_prefix": "20+39=", "patch_prefix": "80+39=", "clean_answer": " 59", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is 58 plus 61? A:", "patch_prefix": "Q: What is 28 plus 61? A:", "clean_answer": " 119", "patch_answer": " 89"}
+{"clean_prefix": "Q: What is the result of 62 plus 80? A:", "patch_prefix": "Q: What is the result of 32 plus 80? A:", "clean_answer": " 142", "patch_answer": " 112"}
+{"clean_prefix": "The sum of 80 and 55 is:", "patch_prefix": "The sum of 20 and 55 is:", "clean_answer": " 135", "patch_answer": " 75"}
+{"clean_prefix": "Q: What is the result of 99 plus 11? A:", "patch_prefix": "Q: What is the result of 9 plus 11? A:", "clean_answer": " 110", "patch_answer": " 20"}
+{"clean_prefix": "The sum of 64 and 91 is:", "patch_prefix": "The sum of 24 and 91 is:", "clean_answer": " 155", "patch_answer": " 115"}
+{"clean_prefix": "34+75=", "patch_prefix": "64+75=", "clean_answer": " 109", "patch_answer": " 139"}
+{"clean_prefix": "Q: How much is 72 plus 97? A:", "patch_prefix": "Q: How much is 42 plus 97? A:", "clean_answer": " 169", "patch_answer": " 139"}
+{"clean_prefix": "Q: What is the result of 47 plus 26? A:", "patch_prefix": "Q: What is the result of 67 plus 26? A:", "clean_answer": " 73", "patch_answer": " 93"}
+{"clean_prefix": "Q: How much is 92 plus 11? A:", "patch_prefix": "Q: How much is 82 plus 11? A:", "clean_answer": " 103", "patch_answer": " 93"}
+{"clean_prefix": "51+84=", "patch_prefix": "11+84=", "clean_answer": " 135", "patch_answer": " 95"}
+{"clean_prefix": "Q: What is 70 plus 29? A:", "patch_prefix": "Q: What is 0 plus 29? A:", "clean_answer": " 99", "patch_answer": " 29"}
+{"clean_prefix": "Q: How much is 85 plus 31? A:", "patch_prefix": "Q: How much is 75 plus 31? A:", "clean_answer": " 116", "patch_answer": " 106"}
+{"clean_prefix": "Q: How much is 97 plus 44? A:", "patch_prefix": "Q: How much is 27 plus 44? A:", "clean_answer": " 141", "patch_answer": " 71"}
+{"clean_prefix": "74 + 64 =", "patch_prefix": "54 + 64 =", "clean_answer": " 138", "patch_answer": " 118"}
+{"clean_prefix": "60 + 34 =", "patch_prefix": "20 + 34 =", "clean_answer": " 94", "patch_answer": " 54"}
+{"clean_prefix": "50+96=", "patch_prefix": "0+96=", "clean_answer": " 146", "patch_answer": " 96"}
+{"clean_prefix": "The sum of 19 and 34 is:", "patch_prefix": "The sum of 29 and 34 is:", "clean_answer": " 53", "patch_answer": " 63"}
+{"clean_prefix": "42+93=", "patch_prefix": "12+93=", "clean_answer": " 135", "patch_answer": " 105"}
+{"clean_prefix": "45 + 22 =", "patch_prefix": "25 + 22 =", "clean_answer": " 67", "patch_answer": " 47"}
+{"clean_prefix": "The sum of 36 and 96 is:", "patch_prefix": "The sum of 86 and 96 is:", "clean_answer": " 132", "patch_answer": " 182"}
+{"clean_prefix": "47 + 86 =", "patch_prefix": "87 + 86 =", "clean_answer": " 133", "patch_answer": " 173"}
+{"clean_prefix": "Q: What is 25 plus 52? A:", "patch_prefix": "Q: What is 15 plus 52? A:", "clean_answer": " 77", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is 93 plus 11? A:", "patch_prefix": "Q: What is 53 plus 11? A:", "clean_answer": " 104", "patch_answer": " 64"}
+{"clean_prefix": "Q: What is 82 plus 25? A:", "patch_prefix": "Q: What is 92 plus 25? A:", "clean_answer": " 107", "patch_answer": " 117"}
+{"clean_prefix": "Q: What is 37 plus 50? A:", "patch_prefix": "Q: What is 87 plus 50? A:", "clean_answer": " 87", "patch_answer": " 137"}
+{"clean_prefix": "The sum of 82 and 95 is:", "patch_prefix": "The sum of 32 and 95 is:", "clean_answer": " 177", "patch_answer": " 127"}
+{"clean_prefix": "82+11=", "patch_prefix": "92+11=", "clean_answer": " 93", "patch_answer": " 103"}
+{"clean_prefix": "Q: How much is 50 plus 16? A:", "patch_prefix": "Q: How much is 40 plus 16? A:", "clean_answer": " 66", "patch_answer": " 56"}
+{"clean_prefix": "Q: What is the result of 31 plus 16? A:", "patch_prefix": "Q: What is the result of 11 plus 16? A:", "clean_answer": " 47", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is the result of 11 plus 78? A:", "patch_prefix": "Q: What is the result of 21 plus 78? A:", "clean_answer": " 89", "patch_answer": " 99"}
+{"clean_prefix": "Q: What is the result of 58 plus 54? A:", "patch_prefix": "Q: What is the result of 98 plus 54? A:", "clean_answer": " 112", "patch_answer": " 152"}
+{"clean_prefix": "35+23=", "patch_prefix": "65+23=", "clean_answer": " 58", "patch_answer": " 88"}
+{"clean_prefix": "Q: What is the result of 80 plus 16? A:", "patch_prefix": "Q: What is the result of 50 plus 16? A:", "clean_answer": " 96", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is 93 plus 13? A:", "patch_prefix": "Q: What is 53 plus 13? A:", "clean_answer": " 106", "patch_answer": " 66"}
+{"clean_prefix": "Q: What is 28 plus 10? A:", "patch_prefix": "Q: What is 78 plus 10? A:", "clean_answer": " 38", "patch_answer": " 88"}
+{"clean_prefix": "52 + 98 =", "patch_prefix": "42 + 98 =", "clean_answer": " 150", "patch_answer": " 140"}
+{"clean_prefix": "Q: What is 72 plus 77? A:", "patch_prefix": "Q: What is 42 plus 77? A:", "clean_answer": " 149", "patch_answer": " 119"}
+{"clean_prefix": "The sum of 39 and 48 is:", "patch_prefix": "The sum of 89 and 48 is:", "clean_answer": " 87", "patch_answer": " 137"}
+{"clean_prefix": "Q: How much is 37 plus 33? A:", "patch_prefix": "Q: How much is 97 plus 33? A:", "clean_answer": " 70", "patch_answer": " 130"}
+{"clean_prefix": "The sum of 51 and 84 is:", "patch_prefix": "The sum of 41 and 84 is:", "clean_answer": " 135", "patch_answer": " 125"}
+{"clean_prefix": "90+90=", "patch_prefix": "40+90=", "clean_answer": " 180", "patch_answer": " 130"}
+{"clean_prefix": "Q: How much is 39 plus 62? A:", "patch_prefix": "Q: How much is 69 plus 62? A:", "clean_answer": " 101", "patch_answer": " 131"}
+{"clean_prefix": "79 + 35 =", "patch_prefix": "99 + 35 =", "clean_answer": " 114", "patch_answer": " 134"}
+{"clean_prefix": "Q: What is 96 plus 78? A:", "patch_prefix": "Q: What is 86 plus 78? A:", "clean_answer": " 174", "patch_answer": " 164"}
+{"clean_prefix": "54+16=", "patch_prefix": "84+16=", "clean_answer": " 70", "patch_answer": " 100"}
+{"clean_prefix": "31 + 74 =", "patch_prefix": "91 + 74 =", "clean_answer": " 105", "patch_answer": " 165"}
+{"clean_prefix": "Q: What is 29 plus 33? A:", "patch_prefix": "Q: What is 9 plus 33? A:", "clean_answer": " 62", "patch_answer": " 42"}
+{"clean_prefix": "44+74=", "patch_prefix": "94+74=", "clean_answer": " 118", "patch_answer": " 168"}
+{"clean_prefix": "68+55=", "patch_prefix": "38+55=", "clean_answer": " 123", "patch_answer": " 93"}
+{"clean_prefix": "26 + 56 =", "patch_prefix": "66 + 56 =", "clean_answer": " 82", "patch_answer": " 122"}
+{"clean_prefix": "Q: What is the result of 46 plus 50? A:", "patch_prefix": "Q: What is the result of 6 plus 50? A:", "clean_answer": " 96", "patch_answer": " 56"}
+{"clean_prefix": "57 + 54 =", "patch_prefix": "97 + 54 =", "clean_answer": " 111", "patch_answer": " 151"}
+{"clean_prefix": "52 + 41 =", "patch_prefix": "2 + 41 =", "clean_answer": " 93", "patch_answer": " 43"}
+{"clean_prefix": "Q: What is the result of 62 plus 15? A:", "patch_prefix": "Q: What is the result of 2 plus 15? A:", "clean_answer": " 77", "patch_answer": " 17"}
+{"clean_prefix": "Q: How much is 35 plus 77? A:", "patch_prefix": "Q: How much is 75 plus 77? A:", "clean_answer": " 112", "patch_answer": " 152"}
+{"clean_prefix": "99 + 25 =", "patch_prefix": "79 + 25 =", "clean_answer": " 124", "patch_answer": " 104"}
+{"clean_prefix": "Q: How much is 83 plus 67? A:", "patch_prefix": "Q: How much is 33 plus 67? A:", "clean_answer": " 150", "patch_answer": " 100"}
+{"clean_prefix": "Q: What is 80 plus 64? A:", "patch_prefix": "Q: What is 70 plus 64? A:", "clean_answer": " 144", "patch_answer": " 134"}
+{"clean_prefix": "30+16=", "patch_prefix": "70+16=", "clean_answer": " 46", "patch_answer": " 86"}
+{"clean_prefix": "Q: What is 76 plus 58? A:", "patch_prefix": "Q: What is 36 plus 58? A:", "clean_answer": " 134", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is the result of 75 plus 92? A:", "patch_prefix": "Q: What is the result of 85 plus 92? A:", "clean_answer": " 167", "patch_answer": " 177"}
+{"clean_prefix": "62+42=", "patch_prefix": "32+42=", "clean_answer": " 104", "patch_answer": " 74"}
+{"clean_prefix": "Q: What is 13 plus 76? A:", "patch_prefix": "Q: What is 83 plus 76? A:", "clean_answer": " 89", "patch_answer": " 159"}
+{"clean_prefix": "Q: What is the result of 29 plus 37? A:", "patch_prefix": "Q: What is the result of 89 plus 37? A:", "clean_answer": " 66", "patch_answer": " 126"}
+{"clean_prefix": "Q: What is 94 plus 66? A:", "patch_prefix": "Q: What is 24 plus 66? A:", "clean_answer": " 160", "patch_answer": " 90"}
+{"clean_prefix": "97 + 12 =", "patch_prefix": "37 + 12 =", "clean_answer": " 109", "patch_answer": " 49"}
+{"clean_prefix": "Q: What is 41 plus 70? A:", "patch_prefix": "Q: What is 71 plus 70? A:", "clean_answer": " 111", "patch_answer": " 141"}
+{"clean_prefix": "46+67=", "patch_prefix": "96+67=", "clean_answer": " 113", "patch_answer": " 163"}
+{"clean_prefix": "The sum of 70 and 89 is:", "patch_prefix": "The sum of 60 and 89 is:", "clean_answer": " 159", "patch_answer": " 149"}
+{"clean_prefix": "The sum of 84 and 26 is:", "patch_prefix": "The sum of 94 and 26 is:", "clean_answer": " 110", "patch_answer": " 120"}
+{"clean_prefix": "41+70=", "patch_prefix": "31+70=", "clean_answer": " 111", "patch_answer": " 101"}
+{"clean_prefix": "The sum of 59 and 44 is:", "patch_prefix": "The sum of 39 and 44 is:", "clean_answer": " 103", "patch_answer": " 83"}
+{"clean_prefix": "60 + 22 =", "patch_prefix": "90 + 22 =", "clean_answer": " 82", "patch_answer": " 112"}
+{"clean_prefix": "Q: What is the result of 60 plus 25? A:", "patch_prefix": "Q: What is the result of 90 plus 25? A:", "clean_answer": " 85", "patch_answer": " 115"}
+{"clean_prefix": "49+51=", "patch_prefix": "9+51=", "clean_answer": " 100", "patch_answer": " 60"}
+{"clean_prefix": "Q: How much is 69 plus 87? A:", "patch_prefix": "Q: How much is 39 plus 87? A:", "clean_answer": " 156", "patch_answer": " 126"}
+{"clean_prefix": "Q: What is 40 plus 94? A:", "patch_prefix": "Q: What is 50 plus 94? A:", "clean_answer": " 134", "patch_answer": " 144"}
+{"clean_prefix": "Q: How much is 65 plus 54? A:", "patch_prefix": "Q: How much is 85 plus 54? A:", "clean_answer": " 119", "patch_answer": " 139"}
+{"clean_prefix": "Q: How much is 96 plus 56? A:", "patch_prefix": "Q: How much is 6 plus 56? A:", "clean_answer": " 152", "patch_answer": " 62"}
+{"clean_prefix": "The sum of 16 and 92 is:", "patch_prefix": "The sum of 6 and 92 is:", "clean_answer": " 108", "patch_answer": " 98"}
+{"clean_prefix": "16+92=", "patch_prefix": "76+92=", "clean_answer": " 108", "patch_answer": " 168"}
+{"clean_prefix": "Q: How much is 17 plus 40? A:", "patch_prefix": "Q: How much is 77 plus 40? A:", "clean_answer": " 57", "patch_answer": " 117"}
+{"clean_prefix": "Q: How much is 66 plus 28? A:", "patch_prefix": "Q: How much is 26 plus 28? A:", "clean_answer": " 94", "patch_answer": " 54"}
+{"clean_prefix": "92+98=", "patch_prefix": "12+98=", "clean_answer": " 190", "patch_answer": " 110"}
+{"clean_prefix": "Q: What is the result of 55 plus 95? A:", "patch_prefix": "Q: What is the result of 15 plus 95? A:", "clean_answer": " 150", "patch_answer": " 110"}
+{"clean_prefix": "19+40=", "patch_prefix": "79+40=", "clean_answer": " 59", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is the result of 79 plus 48? A:", "patch_prefix": "Q: What is the result of 59 plus 48? A:", "clean_answer": " 127", "patch_answer": " 107"}
+{"clean_prefix": "Q: What is the result of 91 plus 37? A:", "patch_prefix": "Q: What is the result of 21 plus 37? A:", "clean_answer": " 128", "patch_answer": " 58"}
+{"clean_prefix": "The sum of 10 and 76 is:", "patch_prefix": "The sum of 70 and 76 is:", "clean_answer": " 86", "patch_answer": " 146"}
+{"clean_prefix": "Q: What is the result of 99 plus 44? A:", "patch_prefix": "Q: What is the result of 89 plus 44? A:", "clean_answer": " 143", "patch_answer": " 133"}
+{"clean_prefix": "The sum of 37 and 71 is:", "patch_prefix": "The sum of 27 and 71 is:", "clean_answer": " 108", "patch_answer": " 98"}
+{"clean_prefix": "87 + 51 =", "patch_prefix": "47 + 51 =", "clean_answer": " 138", "patch_answer": " 98"}
+{"clean_prefix": "Q: What is 25 plus 94? A:", "patch_prefix": "Q: What is 45 plus 94? A:", "clean_answer": " 119", "patch_answer": " 139"}
+{"clean_prefix": "Q: What is the result of 83 plus 38? A:", "patch_prefix": "Q: What is the result of 13 plus 38? A:", "clean_answer": " 121", "patch_answer": " 51"}
+{"clean_prefix": "The sum of 67 and 50 is:", "patch_prefix": "The sum of 87 and 50 is:", "clean_answer": " 117", "patch_answer": " 137"}
+{"clean_prefix": "Q: What is 80 plus 80? A:", "patch_prefix": "Q: What is 90 plus 80? A:", "clean_answer": " 160", "patch_answer": " 170"}
+{"clean_prefix": "63+90=", "patch_prefix": "53+90=", "clean_answer": " 153", "patch_answer": " 143"}
+{"clean_prefix": "The sum of 62 and 70 is:", "patch_prefix": "The sum of 92 and 70 is:", "clean_answer": " 132", "patch_answer": " 162"}
+{"clean_prefix": "Q: What is 56 plus 33? A:", "patch_prefix": "Q: What is 96 plus 33? A:", "clean_answer": " 89", "patch_answer": " 129"}
+{"clean_prefix": "Q: What is the result of 82 plus 68? A:", "patch_prefix": "Q: What is the result of 12 plus 68? A:", "clean_answer": " 150", "patch_answer": " 80"}
+{"clean_prefix": "19+22=", "patch_prefix": "79+22=", "clean_answer": " 41", "patch_answer": " 101"}
+{"clean_prefix": "36+80=", "patch_prefix": "56+80=", "clean_answer": " 116", "patch_answer": " 136"}
+{"clean_prefix": "Q: How much is 90 plus 88? A:", "patch_prefix": "Q: How much is 80 plus 88? A:", "clean_answer": " 178", "patch_answer": " 168"}
+{"clean_prefix": "47+89=", "patch_prefix": "97+89=", "clean_answer": " 136", "patch_answer": " 186"}
+{"clean_prefix": "The sum of 29 and 97 is:", "patch_prefix": "The sum of 19 and 97 is:", "clean_answer": " 126", "patch_answer": " 116"}
+{"clean_prefix": "Q: How much is 35 plus 78? A:", "patch_prefix": "Q: How much is 95 plus 78? A:", "clean_answer": " 113", "patch_answer": " 173"}
+{"clean_prefix": "Q: What is the result of 19 plus 16? A:", "patch_prefix": "Q: What is the result of 49 plus 16? A:", "clean_answer": " 35", "patch_answer": " 65"}
+{"clean_prefix": "Q: What is the result of 60 plus 22? A:", "patch_prefix": "Q: What is the result of 20 plus 22? A:", "clean_answer": " 82", "patch_answer": " 42"}
+{"clean_prefix": "69 + 28 =", "patch_prefix": "59 + 28 =", "clean_answer": " 97", "patch_answer": " 87"}
+{"clean_prefix": "The sum of 27 and 16 is:", "patch_prefix": "The sum of 37 and 16 is:", "clean_answer": " 43", "patch_answer": " 53"}
+{"clean_prefix": "Q: What is 51 plus 44? A:", "patch_prefix": "Q: What is 71 plus 44? A:", "clean_answer": " 95", "patch_answer": " 115"}
+{"clean_prefix": "The sum of 58 and 98 is:", "patch_prefix": "The sum of 18 and 98 is:", "clean_answer": " 156", "patch_answer": " 116"}
+{"clean_prefix": "Q: How much is 68 plus 55? A:", "patch_prefix": "Q: How much is 48 plus 55? A:", "clean_answer": " 123", "patch_answer": " 103"}
+{"clean_prefix": "The sum of 38 and 45 is:", "patch_prefix": "The sum of 28 and 45 is:", "clean_answer": " 83", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is 70 plus 99? A:", "patch_prefix": "Q: What is 10 plus 99? A:", "clean_answer": " 169", "patch_answer": " 109"}
+{"clean_prefix": "Q: What is the result of 66 plus 93? A:", "patch_prefix": "Q: What is the result of 96 plus 93? A:", "clean_answer": " 159", "patch_answer": " 189"}
+{"clean_prefix": "Q: How much is 70 plus 20? A:", "patch_prefix": "Q: How much is 90 plus 20? A:", "clean_answer": " 90", "patch_answer": " 110"}
+{"clean_prefix": "Q: How much is 11 plus 45? A:", "patch_prefix": "Q: How much is 51 plus 45? A:", "clean_answer": " 56", "patch_answer": " 96"}
+{"clean_prefix": "The sum of 83 and 25 is:", "patch_prefix": "The sum of 13 and 25 is:", "clean_answer": " 108", "patch_answer": " 38"}
+{"clean_prefix": "Q: How much is 35 plus 31? A:", "patch_prefix": "Q: How much is 25 plus 31? A:", "clean_answer": " 66", "patch_answer": " 56"}
+{"clean_prefix": "The sum of 52 and 84 is:", "patch_prefix": "The sum of 22 and 84 is:", "clean_answer": " 136", "patch_answer": " 106"}
+{"clean_prefix": "84 + 84 =", "patch_prefix": "24 + 84 =", "clean_answer": " 168", "patch_answer": " 108"}
+{"clean_prefix": "35 + 50 =", "patch_prefix": "55 + 50 =", "clean_answer": " 85", "patch_answer": " 105"}
+{"clean_prefix": "The sum of 95 and 79 is:", "patch_prefix": "The sum of 15 and 79 is:", "clean_answer": " 174", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is the result of 73 plus 72? A:", "patch_prefix": "Q: What is the result of 63 plus 72? A:", "clean_answer": " 145", "patch_answer": " 135"}
+{"clean_prefix": "Q: How much is 42 plus 86? A:", "patch_prefix": "Q: How much is 12 plus 86? A:", "clean_answer": " 128", "patch_answer": " 98"}
+{"clean_prefix": "Q: What is the result of 83 plus 84? A:", "patch_prefix": "Q: What is the result of 63 plus 84? A:", "clean_answer": " 167", "patch_answer": " 147"}
+{"clean_prefix": "Q: What is the result of 83 plus 25? A:", "patch_prefix": "Q: What is the result of 33 plus 25? A:", "clean_answer": " 108", "patch_answer": " 58"}
+{"clean_prefix": "30+98=", "patch_prefix": "0+98=", "clean_answer": " 128", "patch_answer": " 98"}
+{"clean_prefix": "Q: What is 34 plus 26? A:", "patch_prefix": "Q: What is 54 plus 26? A:", "clean_answer": " 60", "patch_answer": " 80"}
+{"clean_prefix": "Q: What is the result of 58 plus 79? A:", "patch_prefix": "Q: What is the result of 28 plus 79? A:", "clean_answer": " 137", "patch_answer": " 107"}
+{"clean_prefix": "The sum of 34 and 89 is:", "patch_prefix": "The sum of 74 and 89 is:", "clean_answer": " 123", "patch_answer": " 163"}
+{"clean_prefix": "28+23=", "patch_prefix": "68+23=", "clean_answer": " 51", "patch_answer": " 91"}
+{"clean_prefix": "Q: What is 22 plus 22? A:", "patch_prefix": "Q: What is 62 plus 22? A:", "clean_answer": " 44", "patch_answer": " 84"}
+{"clean_prefix": "81+19=", "patch_prefix": "71+19=", "clean_answer": " 100", "patch_answer": " 90"}
+{"clean_prefix": "Q: What is 78 plus 86? A:", "patch_prefix": "Q: What is 68 plus 86? A:", "clean_answer": " 164", "patch_answer": " 154"}
+{"clean_prefix": "54+49=", "patch_prefix": "34+49=", "clean_answer": " 103", "patch_answer": " 83"}
+{"clean_prefix": "The sum of 19 and 56 is:", "patch_prefix": "The sum of 99 and 56 is:", "clean_answer": " 75", "patch_answer": " 155"}
+{"clean_prefix": "Q: What is 24 plus 53? A:", "patch_prefix": "Q: What is 34 plus 53? A:", "clean_answer": " 77", "patch_answer": " 87"}
+{"clean_prefix": "32 + 27 =", "patch_prefix": "12 + 27 =", "clean_answer": " 59", "patch_answer": " 39"}
+{"clean_prefix": "Q: How much is 32 plus 55? A:", "patch_prefix": "Q: How much is 12 plus 55? A:", "clean_answer": " 87", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is the result of 69 plus 25? A:", "patch_prefix": "Q: What is the result of 59 plus 25? A:", "clean_answer": " 94", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is the result of 34 plus 17? A:", "patch_prefix": "Q: What is the result of 74 plus 17? A:", "clean_answer": " 51", "patch_answer": " 91"}
+{"clean_prefix": "Q: How much is 54 plus 19? A:", "patch_prefix": "Q: How much is 34 plus 19? A:", "clean_answer": " 73", "patch_answer": " 53"}
+{"clean_prefix": "Q: What is 81 plus 73? A:", "patch_prefix": "Q: What is 11 plus 73? A:", "clean_answer": " 154", "patch_answer": " 84"}
+{"clean_prefix": "31+84=", "patch_prefix": "91+84=", "clean_answer": " 115", "patch_answer": " 175"}
+{"clean_prefix": "The sum of 38 and 66 is:", "patch_prefix": "The sum of 78 and 66 is:", "clean_answer": " 104", "patch_answer": " 144"}
+{"clean_prefix": "Q: What is 36 plus 26? A:", "patch_prefix": "Q: What is 76 plus 26? A:", "clean_answer": " 62", "patch_answer": " 102"}
+{"clean_prefix": "53+92=", "patch_prefix": "23+92=", "clean_answer": " 145", "patch_answer": " 115"}
+{"clean_prefix": "Q: How much is 10 plus 76? A:", "patch_prefix": "Q: How much is 80 plus 76? A:", "clean_answer": " 86", "patch_answer": " 156"}
+{"clean_prefix": "82 + 52 =", "patch_prefix": "32 + 52 =", "clean_answer": " 134", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is 94 plus 47? A:", "patch_prefix": "Q: What is 74 plus 47? A:", "clean_answer": " 141", "patch_answer": " 121"}
+{"clean_prefix": "The sum of 80 and 63 is:", "patch_prefix": "The sum of 60 and 63 is:", "clean_answer": " 143", "patch_answer": " 123"}
+{"clean_prefix": "65 + 47 =", "patch_prefix": "75 + 47 =", "clean_answer": " 112", "patch_answer": " 122"}
+{"clean_prefix": "Q: What is 52 plus 46? A:", "patch_prefix": "Q: What is 22 plus 46? A:", "clean_answer": " 98", "patch_answer": " 68"}
+{"clean_prefix": "Q: What is 14 plus 51? A:", "patch_prefix": "Q: What is 4 plus 51? A:", "clean_answer": " 65", "patch_answer": " 55"}
+{"clean_prefix": "Q: What is 15 plus 86? A:", "patch_prefix": "Q: What is 95 plus 86? A:", "clean_answer": " 101", "patch_answer": " 181"}
+{"clean_prefix": "Q: What is the result of 85 plus 75? A:", "patch_prefix": "Q: What is the result of 25 plus 75? A:", "clean_answer": " 160", "patch_answer": " 100"}
+{"clean_prefix": "Q: What is 44 plus 92? A:", "patch_prefix": "Q: What is 94 plus 92? A:", "clean_answer": " 136", "patch_answer": " 186"}
+{"clean_prefix": "Q: How much is 98 plus 97? A:", "patch_prefix": "Q: How much is 88 plus 97? A:", "clean_answer": " 195", "patch_answer": " 185"}
+{"clean_prefix": "Q: What is 38 plus 89? A:", "patch_prefix": "Q: What is 58 plus 89? A:", "clean_answer": " 127", "patch_answer": " 147"}
+{"clean_prefix": "Q: How much is 81 plus 97? A:", "patch_prefix": "Q: How much is 71 plus 97? A:", "clean_answer": " 178", "patch_answer": " 168"}
+{"clean_prefix": "27 + 45 =", "patch_prefix": "77 + 45 =", "clean_answer": " 72", "patch_answer": " 122"}
+{"clean_prefix": "17 + 50 =", "patch_prefix": "87 + 50 =", "clean_answer": " 67", "patch_answer": " 137"}
+{"clean_prefix": "Q: What is the result of 87 plus 17? A:", "patch_prefix": "Q: What is the result of 37 plus 17? A:", "clean_answer": " 104", "patch_answer": " 54"}
+{"clean_prefix": "91+68=", "patch_prefix": "61+68=", "clean_answer": " 159", "patch_answer": " 129"}
+{"clean_prefix": "Q: How much is 42 plus 66? A:", "patch_prefix": "Q: How much is 32 plus 66? A:", "clean_answer": " 108", "patch_answer": " 98"}
+{"clean_prefix": "Q: What is 34 plus 80? A:", "patch_prefix": "Q: What is 54 plus 80? A:", "clean_answer": " 114", "patch_answer": " 134"}
+{"clean_prefix": "51 + 12 =", "patch_prefix": "11 + 12 =", "clean_answer": " 63", "patch_answer": " 23"}
+{"clean_prefix": "Q: What is the result of 10 plus 19? A:", "patch_prefix": "Q: What is the result of 50 plus 19? A:", "clean_answer": " 29", "patch_answer": " 69"}
+{"clean_prefix": "The sum of 86 and 16 is:", "patch_prefix": "The sum of 56 and 16 is:", "clean_answer": " 102", "patch_answer": " 72"}
+{"clean_prefix": "Q: What is 86 plus 88? A:", "patch_prefix": "Q: What is 16 plus 88? A:", "clean_answer": " 174", "patch_answer": " 104"}
+{"clean_prefix": "Q: What is 52 plus 80? A:", "patch_prefix": "Q: What is 92 plus 80? A:", "clean_answer": " 132", "patch_answer": " 172"}
+{"clean_prefix": "Q: How much is 31 plus 88? A:", "patch_prefix": "Q: How much is 21 plus 88? A:", "clean_answer": " 119", "patch_answer": " 109"}
+{"clean_prefix": "56 + 33 =", "patch_prefix": "36 + 33 =", "clean_answer": " 89", "patch_answer": " 69"}
+{"clean_prefix": "19 + 12 =", "patch_prefix": "69 + 12 =", "clean_answer": " 31", "patch_answer": " 81"}
+{"clean_prefix": "85+48=", "patch_prefix": "15+48=", "clean_answer": " 133", "patch_answer": " 63"}
+{"clean_prefix": "35 + 25 =", "patch_prefix": "55 + 25 =", "clean_answer": " 60", "patch_answer": " 80"}
+{"clean_prefix": "23+20=", "patch_prefix": "93+20=", "clean_answer": " 43", "patch_answer": " 113"}
+{"clean_prefix": "Q: How much is 14 plus 94? A:", "patch_prefix": "Q: How much is 54 plus 94? A:", "clean_answer": " 108", "patch_answer": " 148"}
+{"clean_prefix": "17+37=", "patch_prefix": "57+37=", "clean_answer": " 54", "patch_answer": " 94"}
+{"clean_prefix": "Q: What is 87 plus 98? A:", "patch_prefix": "Q: What is 97 plus 98? A:", "clean_answer": " 185", "patch_answer": " 195"}
+{"clean_prefix": "Q: What is 98 plus 86? A:", "patch_prefix": "Q: What is 48 plus 86? A:", "clean_answer": " 184", "patch_answer": " 134"}
+{"clean_prefix": "Q: How much is 67 plus 14? A:", "patch_prefix": "Q: How much is 77 plus 14? A:", "clean_answer": " 81", "patch_answer": " 91"}
+{"clean_prefix": "The sum of 15 and 70 is:", "patch_prefix": "The sum of 75 and 70 is:", "clean_answer": " 85", "patch_answer": " 145"}
+{"clean_prefix": "Q: What is 16 plus 32? A:", "patch_prefix": "Q: What is 56 plus 32? A:", "clean_answer": " 48", "patch_answer": " 88"}
+{"clean_prefix": "Q: How much is 52 plus 82? A:", "patch_prefix": "Q: How much is 92 plus 82? A:", "clean_answer": " 134", "patch_answer": " 174"}
+{"clean_prefix": "Q: How much is 17 plus 77? A:", "patch_prefix": "Q: How much is 7 plus 77? A:", "clean_answer": " 94", "patch_answer": " 84"}
+{"clean_prefix": "Q: What is the result of 63 plus 71? A:", "patch_prefix": "Q: What is the result of 53 plus 71? A:", "clean_answer": " 134", "patch_answer": " 124"}
+{"clean_prefix": "Q: What is 60 plus 76? A:", "patch_prefix": "Q: What is 30 plus 76? A:", "clean_answer": " 136", "patch_answer": " 106"}
+{"clean_prefix": "22+22=", "patch_prefix": "12+22=", "clean_answer": " 44", "patch_answer": " 34"}
+{"clean_prefix": "The sum of 20 and 44 is:", "patch_prefix": "The sum of 90 and 44 is:", "clean_answer": " 64", "patch_answer": " 134"}
+{"clean_prefix": "44 + 74 =", "patch_prefix": "94 + 74 =", "clean_answer": " 118", "patch_answer": " 168"}
+{"clean_prefix": "14 + 61 =", "patch_prefix": "24 + 61 =", "clean_answer": " 75", "patch_answer": " 85"}
+{"clean_prefix": "10 + 76 =", "patch_prefix": "70 + 76 =", "clean_answer": " 86", "patch_answer": " 146"}
+{"clean_prefix": "85 + 83 =", "patch_prefix": "65 + 83 =", "clean_answer": " 168", "patch_answer": " 148"}
+{"clean_prefix": "78 + 86 =", "patch_prefix": "58 + 86 =", "clean_answer": " 164", "patch_answer": " 144"}
+{"clean_prefix": "57+12=", "patch_prefix": "67+12=", "clean_answer": " 69", "patch_answer": " 79"}
+{"clean_prefix": "Q: What is 60 plus 44? A:", "patch_prefix": "Q: What is 70 plus 44? A:", "clean_answer": " 104", "patch_answer": " 114"}
+{"clean_prefix": "Q: What is the result of 58 plus 41? A:", "patch_prefix": "Q: What is the result of 78 plus 41? A:", "clean_answer": " 99", "patch_answer": " 119"}
+{"clean_prefix": "61+56=", "patch_prefix": "51+56=", "clean_answer": " 117", "patch_answer": " 107"}
+{"clean_prefix": "15+95=", "patch_prefix": "5+95=", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "16 + 30 =", "patch_prefix": "6 + 30 =", "clean_answer": " 46", "patch_answer": " 36"}
+{"clean_prefix": "Q: What is 17 plus 77? A:", "patch_prefix": "Q: What is 87 plus 77? A:", "clean_answer": " 94", "patch_answer": " 164"}
+{"clean_prefix": "Q: What is 82 plus 23? A:", "patch_prefix": "Q: What is 52 plus 23? A:", "clean_answer": " 105", "patch_answer": " 75"}
+{"clean_prefix": "The sum of 99 and 87 is:", "patch_prefix": "The sum of 49 and 87 is:", "clean_answer": " 186", "patch_answer": " 136"}
+{"clean_prefix": "Q: How much is 95 plus 57? A:", "patch_prefix": "Q: How much is 85 plus 57? A:", "clean_answer": " 152", "patch_answer": " 142"}
+{"clean_prefix": "The sum of 12 and 66 is:", "patch_prefix": "The sum of 2 and 66 is:", "clean_answer": " 78", "patch_answer": " 68"}
+{"clean_prefix": "Q: What is 53 plus 53? A:", "patch_prefix": "Q: What is 3 plus 53? A:", "clean_answer": " 106", "patch_answer": " 56"}
+{"clean_prefix": "Q: How much is 41 plus 36? A:", "patch_prefix": "Q: How much is 71 plus 36? A:", "clean_answer": " 77", "patch_answer": " 107"}
+{"clean_prefix": "Q: How much is 25 plus 95? A:", "patch_prefix": "Q: How much is 15 plus 95? A:", "clean_answer": " 120", "patch_answer": " 110"}
+{"clean_prefix": "63+93=", "patch_prefix": "53+93=", "clean_answer": " 156", "patch_answer": " 146"}
+{"clean_prefix": "92 + 14 =", "patch_prefix": "12 + 14 =", "clean_answer": " 106", "patch_answer": " 26"}
+{"clean_prefix": "Q: What is the result of 65 plus 47? A:", "patch_prefix": "Q: What is the result of 85 plus 47? A:", "clean_answer": " 112", "patch_answer": " 132"}
+{"clean_prefix": "Q: What is 51 plus 39? A:", "patch_prefix": "Q: What is 71 plus 39? A:", "clean_answer": " 90", "patch_answer": " 110"}
+{"clean_prefix": "63 + 90 =", "patch_prefix": "13 + 90 =", "clean_answer": " 153", "patch_answer": " 103"}
+{"clean_prefix": "Q: What is 86 plus 89? A:", "patch_prefix": "Q: What is 26 plus 89? A:", "clean_answer": " 175", "patch_answer": " 115"}
+{"clean_prefix": "13 + 43 =", "patch_prefix": "63 + 43 =", "clean_answer": " 56", "patch_answer": " 106"}
+{"clean_prefix": "Q: What is 68 plus 95? A:", "patch_prefix": "Q: What is 58 plus 95? A:", "clean_answer": " 163", "patch_answer": " 153"}
+{"clean_prefix": "81 + 72 =", "patch_prefix": "11 + 72 =", "clean_answer": " 153", "patch_answer": " 83"}
+{"clean_prefix": "The sum of 49 and 70 is:", "patch_prefix": "The sum of 79 and 70 is:", "clean_answer": " 119", "patch_answer": " 149"}
+{"clean_prefix": "Q: What is the result of 11 plus 86? A:", "patch_prefix": "Q: What is the result of 91 plus 86? A:", "clean_answer": " 97", "patch_answer": " 177"}
+{"clean_prefix": "Q: What is 77 plus 42? A:", "patch_prefix": "Q: What is 47 plus 42? A:", "clean_answer": " 119", "patch_answer": " 89"}
+{"clean_prefix": "Q: What is 42 plus 66? A:", "patch_prefix": "Q: What is 12 plus 66? A:", "clean_answer": " 108", "patch_answer": " 78"}
+{"clean_prefix": "Q: What is 61 plus 30? A:", "patch_prefix": "Q: What is 41 plus 30? A:", "clean_answer": " 91", "patch_answer": " 71"}
+{"clean_prefix": "Q: How much is 91 plus 72? A:", "patch_prefix": "Q: How much is 41 plus 72? A:", "clean_answer": " 163", "patch_answer": " 113"}
+{"clean_prefix": "86+55=", "patch_prefix": "66+55=", "clean_answer": " 141", "patch_answer": " 121"}
+{"clean_prefix": "Q: How much is 12 plus 40? A:", "patch_prefix": "Q: How much is 92 plus 40? A:", "clean_answer": " 52", "patch_answer": " 132"}
+{"clean_prefix": "48+85=", "patch_prefix": "8+85=", "clean_answer": " 133", "patch_answer": " 93"}
+{"clean_prefix": "Q: How much is 48 plus 22? A:", "patch_prefix": "Q: How much is 58 plus 22? A:", "clean_answer": " 70", "patch_answer": " 80"}
+{"clean_prefix": "19 + 16 =", "patch_prefix": "29 + 16 =", "clean_answer": " 35", "patch_answer": " 45"}
+{"clean_prefix": "Q: What is 73 plus 25? A:", "patch_prefix": "Q: What is 53 plus 25? A:", "clean_answer": " 98", "patch_answer": " 78"}
+{"clean_prefix": "46+82=", "patch_prefix": "56+82=", "clean_answer": " 128", "patch_answer": " 138"}
+{"clean_prefix": "52+79=", "patch_prefix": "72+79=", "clean_answer": " 131", "patch_answer": " 151"}
+{"clean_prefix": "Q: What is 23 plus 93? A:", "patch_prefix": "Q: What is 53 plus 93? A:", "clean_answer": " 116", "patch_answer": " 146"}
+{"clean_prefix": "The sum of 44 and 40 is:", "patch_prefix": "The sum of 4 and 40 is:", "clean_answer": " 84", "patch_answer": " 44"}
+{"clean_prefix": "Q: What is the result of 90 plus 67? A:", "patch_prefix": "Q: What is the result of 80 plus 67? A:", "clean_answer": " 157", "patch_answer": " 147"}
+{"clean_prefix": "Q: How much is 20 plus 39? A:", "patch_prefix": "Q: How much is 80 plus 39? A:", "clean_answer": " 59", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is the result of 16 plus 32? A:", "patch_prefix": "Q: What is the result of 76 plus 32? A:", "clean_answer": " 48", "patch_answer": " 108"}
+{"clean_prefix": "13 + 34 =", "patch_prefix": "3 + 34 =", "clean_answer": " 47", "patch_answer": " 37"}
+{"clean_prefix": "30+46=", "patch_prefix": "80+46=", "clean_answer": " 76", "patch_answer": " 126"}
+{"clean_prefix": "21+56=", "patch_prefix": "81+56=", "clean_answer": " 77", "patch_answer": " 137"}
+{"clean_prefix": "47+38=", "patch_prefix": "57+38=", "clean_answer": " 85", "patch_answer": " 95"}
+{"clean_prefix": "Q: What is the result of 40 plus 19? A:", "patch_prefix": "Q: What is the result of 50 plus 19? A:", "clean_answer": " 59", "patch_answer": " 69"}
+{"clean_prefix": "44 + 20 =", "patch_prefix": "4 + 20 =", "clean_answer": " 64", "patch_answer": " 24"}
+{"clean_prefix": "40 + 74 =", "patch_prefix": "60 + 74 =", "clean_answer": " 114", "patch_answer": " 134"}
+{"clean_prefix": "Q: How much is 49 plus 11? A:", "patch_prefix": "Q: How much is 99 plus 11? A:", "clean_answer": " 60", "patch_answer": " 110"}
+{"clean_prefix": "15 + 95 =", "patch_prefix": "5 + 95 =", "clean_answer": " 110", "patch_answer": " 100"}
+{"clean_prefix": "Q: What is the result of 17 plus 26? A:", "patch_prefix": "Q: What is the result of 7 plus 26? A:", "clean_answer": " 43", "patch_answer": " 33"}
+{"clean_prefix": "The sum of 72 and 83 is:", "patch_prefix": "The sum of 32 and 83 is:", "clean_answer": " 155", "patch_answer": " 115"}
+{"clean_prefix": "Q: How much is 36 plus 34? A:", "patch_prefix": "Q: How much is 86 plus 34? A:", "clean_answer": " 70", "patch_answer": " 120"}
+{"clean_prefix": "The sum of 11 and 45 is:", "patch_prefix": "The sum of 31 and 45 is:", "clean_answer": " 56", "patch_answer": " 76"}
+{"clean_prefix": "Q: How much is 79 plus 62? A:", "patch_prefix": "Q: How much is 89 plus 62? A:", "clean_answer": " 141", "patch_answer": " 151"}
+{"clean_prefix": "Q: What is 73 plus 14? A:", "patch_prefix": "Q: What is 33 plus 14? A:", "clean_answer": " 87", "patch_answer": " 47"}
+{"clean_prefix": "84 + 86 =", "patch_prefix": "34 + 86 =", "clean_answer": " 170", "patch_answer": " 120"}
+{"clean_prefix": "Q: What is 91 plus 49? A:", "patch_prefix": "Q: What is 71 plus 49? A:", "clean_answer": " 140", "patch_answer": " 120"}
+{"clean_prefix": "18 + 52 =", "patch_prefix": "48 + 52 =", "clean_answer": " 70", "patch_answer": " 100"}
+{"clean_prefix": "The sum of 24 and 36 is:", "patch_prefix": "The sum of 34 and 36 is:", "clean_answer": " 60", "patch_answer": " 70"}
+{"clean_prefix": "Q: What is 81 plus 72? A:", "patch_prefix": "Q: What is 51 plus 72? A:", "clean_answer": " 153", "patch_answer": " 123"}
+{"clean_prefix": "The sum of 81 and 72 is:", "patch_prefix": "The sum of 51 and 72 is:", "clean_answer": " 153", "patch_answer": " 123"}
+{"clean_prefix": "Q: What is the result of 72 plus 87? A:", "patch_prefix": "Q: What is the result of 32 plus 87? A:", "clean_answer": " 159", "patch_answer": " 119"}
+{"clean_prefix": "Q: What is 18 plus 52? A:", "patch_prefix": "Q: What is 98 plus 52? A:", "clean_answer": " 70", "patch_answer": " 150"}
+{"clean_prefix": "88+91=", "patch_prefix": "18+91=", "clean_answer": " 179", "patch_answer": " 109"}
+{"clean_prefix": "Q: How much is 72 plus 83? A:", "patch_prefix": "Q: How much is 92 plus 83? A:", "clean_answer": " 155", "patch_answer": " 175"}
+{"clean_prefix": "34+85=", "patch_prefix": "14+85=", "clean_answer": " 119", "patch_answer": " 99"}
+{"clean_prefix": "The sum of 48 and 43 is:", "patch_prefix": "The sum of 68 and 43 is:", "clean_answer": " 91", "patch_answer": " 111"}
+{"clean_prefix": "The sum of 89 and 58 is:", "patch_prefix": "The sum of 99 and 58 is:", "clean_answer": " 147", "patch_answer": " 157"}
+{"clean_prefix": "The sum of 36 and 55 is:", "patch_prefix": "The sum of 96 and 55 is:", "clean_answer": " 91", "patch_answer": " 151"}
+{"clean_prefix": "63+17=", "patch_prefix": "33+17=", "clean_answer": " 80", "patch_answer": " 50"}
+{"clean_prefix": "96 + 56 =", "patch_prefix": "16 + 56 =", "clean_answer": " 152", "patch_answer": " 72"}
+{"clean_prefix": "39+57=", "patch_prefix": "99+57=", "clean_answer": " 96", "patch_answer": " 156"}
+{"clean_prefix": "The sum of 47 and 65 is:", "patch_prefix": "The sum of 97 and 65 is:", "clean_answer": " 112", "patch_answer": " 162"}
+{"clean_prefix": "The sum of 98 and 86 is:", "patch_prefix": "The sum of 88 and 86 is:", "clean_answer": " 184", "patch_answer": " 174"}
+{"clean_prefix": "The sum of 23 and 91 is:", "patch_prefix": "The sum of 63 and 91 is:", "clean_answer": " 114", "patch_answer": " 154"}
+{"clean_prefix": "78+62=", "patch_prefix": "88+62=", "clean_answer": " 140", "patch_answer": " 150"}
+{"clean_prefix": "Q: How much is 47 plus 26? A:", "patch_prefix": "Q: How much is 97 plus 26? A:", "clean_answer": " 73", "patch_answer": " 123"}
+{"clean_prefix": "The sum of 47 and 38 is:", "patch_prefix": "The sum of 97 and 38 is:", "clean_answer": " 85", "patch_answer": " 135"}
+{"clean_prefix": "The sum of 45 and 50 is:", "patch_prefix": "The sum of 5 and 50 is:", "clean_answer": " 95", "patch_answer": " 55"}
+{"clean_prefix": "37 + 71 =", "patch_prefix": "67 + 71 =", "clean_answer": " 108", "patch_answer": " 138"}
+{"clean_prefix": "Q: What is the result of 14 plus 26? A:", "patch_prefix": "Q: What is the result of 64 plus 26? A:", "clean_answer": " 40", "patch_answer": " 90"}
+{"clean_prefix": "The sum of 70 and 78 is:", "patch_prefix": "The sum of 80 and 78 is:", "clean_answer": " 148", "patch_answer": " 158"}
+{"clean_prefix": "Q: What is the result of 14 plus 94? A:", "patch_prefix": "Q: What is the result of 34 plus 94? A:", "clean_answer": " 108", "patch_answer": " 128"}
+{"clean_prefix": "Q: What is 85 plus 12? A:", "patch_prefix": "Q: What is 55 plus 12? A:", "clean_answer": " 97", "patch_answer": " 67"}
+{"clean_prefix": "Q: What is the result of 95 plus 96? A:", "patch_prefix": "Q: What is the result of 15 plus 96? A:", "clean_answer": " 191", "patch_answer": " 111"}
+{"clean_prefix": "38+66=", "patch_prefix": "8+66=", "clean_answer": " 104", "patch_answer": " 74"}
+{"clean_prefix": "Q: How much is 63 plus 53? A:", "patch_prefix": "Q: How much is 13 plus 53? A:", "clean_answer": " 116", "patch_answer": " 66"}
+{"clean_prefix": "Q: How much is 90 plus 59? A:", "patch_prefix": "Q: How much is 50 plus 59? A:", "clean_answer": " 149", "patch_answer": " 109"}
+{"clean_prefix": "62 + 46 =", "patch_prefix": "92 + 46 =", "clean_answer": " 108", "patch_answer": " 138"}
+{"clean_prefix": "Q: How much is 94 plus 27? A:", "patch_prefix": "Q: How much is 54 plus 27? A:", "clean_answer": " 121", "patch_answer": " 81"}
+{"clean_prefix": "50+36=", "patch_prefix": "30+36=", "clean_answer": " 86", "patch_answer": " 66"}
+{"clean_prefix": "30+58=", "patch_prefix": "70+58=", "clean_answer": " 88", "patch_answer": " 128"}
+{"clean_prefix": "Q: What is the result of 55 plus 29? A:", "patch_prefix": "Q: What is the result of 45 plus 29? A:", "clean_answer": " 84", "patch_answer": " 74"}
+{"clean_prefix": "Q: What is the result of 88 plus 47? A:", "patch_prefix": "Q: What is the result of 98 plus 47? A:", "clean_answer": " 135", "patch_answer": " 145"}
+{"clean_prefix": "Q: What is 34 plus 17? A:", "patch_prefix": "Q: What is 64 plus 17? A:", "clean_answer": " 51", "patch_answer": " 81"}
+{"clean_prefix": "The sum of 96 and 78 is:", "patch_prefix": "The sum of 66 and 78 is:", "clean_answer": " 174", "patch_answer": " 144"}
+{"clean_prefix": "Q: What is the result of 85 plus 64? A:", "patch_prefix": "Q: What is the result of 55 plus 64? A:", "clean_answer": " 149", "patch_answer": " 119"}
+{"clean_prefix": "The sum of 57 and 77 is:", "patch_prefix": "The sum of 77 and 77 is:", "clean_answer": " 134", "patch_answer": " 154"}
+{"clean_prefix": "Q: How much is 95 plus 67? A:", "patch_prefix": "Q: How much is 45 plus 67? A:", "clean_answer": " 162", "patch_answer": " 112"}
+{"clean_prefix": "Q: What is the result of 31 plus 79? A:", "patch_prefix": "Q: What is the result of 1 plus 79? A:", "clean_answer": " 110", "patch_answer": " 80"}
+{"clean_prefix": "Q: What is the result of 13 plus 76? A:", "patch_prefix": "Q: What is the result of 33 plus 76? A:", "clean_answer": " 89", "patch_answer": " 109"}
+{"clean_prefix": "39 + 77 =", "patch_prefix": "9 + 77 =", "clean_answer": " 116", "patch_answer": " 86"}
+{"clean_prefix": "Q: What is the result of 39 plus 19? A:", "patch_prefix": "Q: What is the result of 59 plus 19? A:", "clean_answer": " 58", "patch_answer": " 78"}
+{"clean_prefix": "73+60=", "patch_prefix": "13+60=", "clean_answer": " 133", "patch_answer": " 73"}
+{"clean_prefix": "Q: What is 74 plus 28? A:", "patch_prefix": "Q: What is 44 plus 28? A:", "clean_answer": " 102", "patch_answer": " 72"}
+{"clean_prefix": "88+79=", "patch_prefix": "38+79=", "clean_answer": " 167", "patch_answer": " 117"}
+{"clean_prefix": "Q: What is 68 plus 81? A:", "patch_prefix": "Q: What is 58 plus 81? A:", "clean_answer": " 149", "patch_answer": " 139"}
+{"clean_prefix": "84 + 14 =", "patch_prefix": "24 + 14 =", "clean_answer": " 98", "patch_answer": " 38"}
+{"clean_prefix": "Q: What is the result of 35 plus 50? A:", "patch_prefix": "Q: What is the result of 65 plus 50? A:", "clean_answer": " 85", "patch_answer": " 115"}
+{"clean_prefix": "71 + 83 =", "patch_prefix": "51 + 83 =", "clean_answer": " 154", "patch_answer": " 134"}
+{"clean_prefix": "27+57=", "patch_prefix": "17+57=", "clean_answer": " 84", "patch_answer": " 74"}
+{"clean_prefix": "The sum of 36 and 63 is:", "patch_prefix": "The sum of 46 and 63 is:", "clean_answer": " 99", "patch_answer": " 109"}
+{"clean_prefix": "The sum of 96 and 21 is:", "patch_prefix": "The sum of 6 and 21 is:", "clean_answer": " 117", "patch_answer": " 27"}
+{"clean_prefix": "Q: What is the result of 85 plus 99? A:", "patch_prefix": "Q: What is the result of 35 plus 99? A:", "clean_answer": " 184", "patch_answer": " 134"}
+{"clean_prefix": "71+83=", "patch_prefix": "31+83=", "clean_answer": " 154", "patch_answer": " 114"}
+{"clean_prefix": "Q: What is the result of 86 plus 28? A:", "patch_prefix": "Q: What is the result of 36 plus 28? A:", "clean_answer": " 114", "patch_answer": " 64"}
+{"clean_prefix": "Q: What is the result of 50 plus 62? A:", "patch_prefix": "Q: What is the result of 60 plus 62? A:", "clean_answer": " 112", "patch_answer": " 122"}
+{"clean_prefix": "72 + 48 =", "patch_prefix": "32 + 48 =", "clean_answer": " 120", "patch_answer": " 80"}
+{"clean_prefix": "17 + 89 =", "patch_prefix": "47 + 89 =", "clean_answer": " 106", "patch_answer": " 136"}
+{"clean_prefix": "Q: What is 81 plus 31? A:", "patch_prefix": "Q: What is 61 plus 31? A:", "clean_answer": " 112", "patch_answer": " 92"}
+{"clean_prefix": "Q: What is the result of 57 plus 12? A:", "patch_prefix": "Q: What is the result of 47 plus 12? A:", "clean_answer": " 69", "patch_answer": " 59"}
+{"clean_prefix": "Q: What is 40 plus 19? A:", "patch_prefix": "Q: What is 0 plus 19? A:", "clean_answer": " 59", "patch_answer": " 19"}
+{"clean_prefix": "17 + 77 =", "patch_prefix": "57 + 77 =", "clean_answer": " 94", "patch_answer": " 134"}
+{"clean_prefix": "Q: How much is 93 plus 27? A:", "patch_prefix": "Q: How much is 63 plus 27? A:", "clean_answer": " 120", "patch_answer": " 90"}
+{"clean_prefix": "Q: What is 69 plus 39? A:", "patch_prefix": "Q: What is 9 plus 39? A:", "clean_answer": " 108", "patch_answer": " 48"}
+{"clean_prefix": "75+95=", "patch_prefix": "65+95=", "clean_answer": " 170", "patch_answer": " 160"}
+{"clean_prefix": "Q: What is 21 plus 56? A:", "patch_prefix": "Q: What is 51 plus 56? A:", "clean_answer": " 77", "patch_answer": " 107"}
+{"clean_prefix": "Q: What is 23 plus 88? A:", "patch_prefix": "Q: What is 53 plus 88? A:", "clean_answer": " 111", "patch_answer": " 141"}
+{"clean_prefix": "32+78=", "patch_prefix": "82+78=", "clean_answer": " 110", "patch_answer": " 160"}
+{"clean_prefix": "Q: How much is 34 plus 38? A:", "patch_prefix": "Q: How much is 4 plus 38? A:", "clean_answer": " 72", "patch_answer": " 42"}
+{"clean_prefix": "50 + 28 =", "patch_prefix": "40 + 28 =", "clean_answer": " 78", "patch_answer": " 68"}
+{"clean_prefix": "73 + 53 =", "patch_prefix": "13 + 53 =", "clean_answer": " 126", "patch_answer": " 66"}
+{"clean_prefix": "The sum of 60 and 58 is:", "patch_prefix": "The sum of 50 and 58 is:", "clean_answer": " 118", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is 49 plus 68? A:", "patch_prefix": "Q: What is 19 plus 68? A:", "clean_answer": " 117", "patch_answer": " 87"}
+{"clean_prefix": "58+98=", "patch_prefix": "98+98=", "clean_answer": " 156", "patch_answer": " 196"}
+{"clean_prefix": "34 + 89 =", "patch_prefix": "54 + 89 =", "clean_answer": " 123", "patch_answer": " 143"}
+{"clean_prefix": "70 + 99 =", "patch_prefix": "90 + 99 =", "clean_answer": " 169", "patch_answer": " 189"}
+{"clean_prefix": "40+11=", "patch_prefix": "10+11=", "clean_answer": " 51", "patch_answer": " 21"}
+{"clean_prefix": "87+39=", "patch_prefix": "67+39=", "clean_answer": " 126", "patch_answer": " 106"}
+{"clean_prefix": "The sum of 20 and 89 is:", "patch_prefix": "The sum of 60 and 89 is:", "clean_answer": " 109", "patch_answer": " 149"}
+{"clean_prefix": "Q: What is 16 plus 75? A:", "patch_prefix": "Q: What is 66 plus 75? A:", "clean_answer": " 91", "patch_answer": " 141"}
+{"clean_prefix": "Q: How much is 46 plus 19? A:", "patch_prefix": "Q: How much is 6 plus 19? A:", "clean_answer": " 65", "patch_answer": " 25"}
+{"clean_prefix": "80 + 85 =", "patch_prefix": "60 + 85 =", "clean_answer": " 165", "patch_answer": " 145"}
+{"clean_prefix": "The sum of 86 and 89 is:", "patch_prefix": "The sum of 56 and 89 is:", "clean_answer": " 175", "patch_answer": " 145"}
+{"clean_prefix": "The sum of 69 and 25 is:", "patch_prefix": "The sum of 49 and 25 is:", "clean_answer": " 94", "patch_answer": " 74"}
+{"clean_prefix": "17 + 14 =", "patch_prefix": "97 + 14 =", "clean_answer": " 31", "patch_answer": " 111"}
+{"clean_prefix": "22 + 95 =", "patch_prefix": "62 + 95 =", "clean_answer": " 117", "patch_answer": " 157"}
+{"clean_prefix": "Q: What is the result of 29 plus 97? A:", "patch_prefix": "Q: What is the result of 59 plus 97? A:", "clean_answer": " 126", "patch_answer": " 156"}
+{"clean_prefix": "The sum of 92 and 14 is:", "patch_prefix": "The sum of 22 and 14 is:", "clean_answer": " 106", "patch_answer": " 36"}
+{"clean_prefix": "Q: What is the result of 11 plus 23? A:", "patch_prefix": "Q: What is the result of 81 plus 23? A:", "clean_answer": " 34", "patch_answer": " 104"}
+{"clean_prefix": "Q: How much is 52 plus 36? A:", "patch_prefix": "Q: How much is 2 plus 36? A:", "clean_answer": " 88", "patch_answer": " 38"}
+{"clean_prefix": "76+81=", "patch_prefix": "26+81=", "clean_answer": " 157", "patch_answer": " 107"}
+{"clean_prefix": "80+81=", "patch_prefix": "10+81=", "clean_answer": " 161", "patch_answer": " 91"}
+{"clean_prefix": "The sum of 65 and 52 is:", "patch_prefix": "The sum of 35 and 52 is:", "clean_answer": " 117", "patch_answer": " 87"}
+{"clean_prefix": "Q: What is the result of 45 plus 11? A:", "patch_prefix": "Q: What is the result of 75 plus 11? A:", "clean_answer": " 56", "patch_answer": " 86"}
+{"clean_prefix": "Q: How much is 54 plus 78? A:", "patch_prefix": "Q: How much is 64 plus 78? A:", "clean_answer": " 132", "patch_answer": " 142"}
+{"clean_prefix": "36 + 29 =", "patch_prefix": "46 + 29 =", "clean_answer": " 65", "patch_answer": " 75"}
+{"clean_prefix": "The sum of 61 and 40 is:", "patch_prefix": "The sum of 21 and 40 is:", "clean_answer": " 101", "patch_answer": " 61"}
+{"clean_prefix": "52 + 80 =", "patch_prefix": "12 + 80 =", "clean_answer": " 132", "patch_answer": " 92"}
+{"clean_prefix": "Q: What is 82 plus 78? A:", "patch_prefix": "Q: What is 62 plus 78? A:", "clean_answer": " 160", "patch_answer": " 140"}
+{"clean_prefix": "62 + 15 =", "patch_prefix": "82 + 15 =", "clean_answer": " 77", "patch_answer": " 97"}
+{"clean_prefix": "The sum of 86 and 88 is:", "patch_prefix": "The sum of 16 and 88 is:", "clean_answer": " 174", "patch_answer": " 104"}
+{"clean_prefix": "94+47=", "patch_prefix": "4+47=", "clean_answer": " 141", "patch_answer": " 51"}
+{"clean_prefix": "66+67=", "patch_prefix": "46+67=", "clean_answer": " 133", "patch_answer": " 113"}
+{"clean_prefix": "Q: How much is 49 plus 70? A:", "patch_prefix": "Q: How much is 89 plus 70? A:", "clean_answer": " 119", "patch_answer": " 159"}
+{"clean_prefix": "55 + 17 =", "patch_prefix": "75 + 17 =", "clean_answer": " 72", "patch_answer": " 92"}
+{"clean_prefix": "The sum of 55 and 74 is:", "patch_prefix": "The sum of 5 and 74 is:", "clean_answer": " 129", "patch_answer": " 79"}
+{"clean_prefix": "Q: What is the result of 78 plus 86? A:", "patch_prefix": "Q: What is the result of 48 plus 86? A:", "clean_answer": " 164", "patch_answer": " 134"}
+{"clean_prefix": "37 + 15 =", "patch_prefix": "97 + 15 =", "clean_answer": " 52", "patch_answer": " 112"}
+{"clean_prefix": "67+36=", "patch_prefix": "57+36=", "clean_answer": " 103", "patch_answer": " 93"}
+{"clean_prefix": "Q: What is 55 plus 36? A:", "patch_prefix": "Q: What is 15 plus 36? A:", "clean_answer": " 91", "patch_answer": " 51"}
+{"clean_prefix": "60 + 43 =", "patch_prefix": "30 + 43 =", "clean_answer": " 103", "patch_answer": " 73"}
+{"clean_prefix": "47 + 55 =", "patch_prefix": "87 + 55 =", "clean_answer": " 102", "patch_answer": " 142"}
+{"clean_prefix": "The sum of 35 and 89 is:", "patch_prefix": "The sum of 45 and 89 is:", "clean_answer": " 124", "patch_answer": " 134"}
+{"clean_prefix": "31+80=", "patch_prefix": "91+80=", "clean_answer": " 111", "patch_answer": " 171"}
+{"clean_prefix": "Q: How much is 59 plus 12? A:", "patch_prefix": "Q: How much is 89 plus 12? A:", "clean_answer": " 71", "patch_answer": " 101"}
+{"clean_prefix": "21+54=", "patch_prefix": "31+54=", "clean_answer": " 75", "patch_answer": " 85"}
+{"clean_prefix": "Q: What is 39 plus 30? A:", "patch_prefix": "Q: What is 79 plus 30? A:", "clean_answer": " 69", "patch_answer": " 109"}
+{"clean_prefix": "Q: What is the result of 96 plus 56? A:", "patch_prefix": "Q: What is the result of 76 plus 56? A:", "clean_answer": " 152", "patch_answer": " 132"}
+{"clean_prefix": "Q: What is 92 plus 19? A:", "patch_prefix": "Q: What is 82 plus 19? A:", "clean_answer": " 111", "patch_answer": " 101"}
+{"clean_prefix": "79 + 64 =", "patch_prefix": "9 + 64 =", "clean_answer": " 143", "patch_answer": " 73"}
+{"clean_prefix": "Q: How much is 14 plus 72? A:", "patch_prefix": "Q: How much is 54 plus 72? A:", "clean_answer": " 86", "patch_answer": " 126"}
+{"clean_prefix": "Q: What is the result of 63 plus 24? A:", "patch_prefix": "Q: What is the result of 43 plus 24? A:", "clean_answer": " 87", "patch_answer": " 67"}
+{"clean_prefix": "The sum of 74 and 27 is:", "patch_prefix": "The sum of 34 and 27 is:", "clean_answer": " 101", "patch_answer": " 61"}
+{"clean_prefix": "Q: What is 77 plus 30? A:", "patch_prefix": "Q: What is 7 plus 30? A:", "clean_answer": " 107", "patch_answer": " 37"}
+{"clean_prefix": "Q: What is 55 plus 74? A:", "patch_prefix": "Q: What is 15 plus 74? A:", "clean_answer": " 129", "patch_answer": " 89"}
+{"clean_prefix": "Q: How much is 18 plus 11? A:", "patch_prefix": "Q: How much is 78 plus 11? A:", "clean_answer": " 29", "patch_answer": " 89"}
+{"clean_prefix": "14+96=", "patch_prefix": "54+96=", "clean_answer": " 110", "patch_answer": " 150"}
+{"clean_prefix": "The sum of 60 and 34 is:", "patch_prefix": "The sum of 10 and 34 is:", "clean_answer": " 94", "patch_answer": " 44"}
+{"clean_prefix": "Q: How much is 20 plus 72? A:", "patch_prefix": "Q: How much is 70 plus 72? A:", "clean_answer": " 92", "patch_answer": " 142"}
+{"clean_prefix": "31 + 92 =", "patch_prefix": "21 + 92 =", "clean_answer": " 123", "patch_answer": " 113"}
+{"clean_prefix": "43 + 75 =", "patch_prefix": "63 + 75 =", "clean_answer": " 118", "patch_answer": " 138"}
+{"clean_prefix": "Q: What is 90 plus 20? A:", "patch_prefix": "Q: What is 60 plus 20? A:", "clean_answer": " 110", "patch_answer": " 80"}
+{"clean_prefix": "Q: What is the result of 57 plus 60? A:", "patch_prefix": "Q: What is the result of 87 plus 60? A:", "clean_answer": " 117", "patch_answer": " 147"}
+{"clean_prefix": "Q: How much is 80 plus 81? A:", "patch_prefix": "Q: How much is 0 plus 81? A:", "clean_answer": " 161", "patch_answer": " 81"}
+{"clean_prefix": "Q: What is the result of 45 plus 22? A:", "patch_prefix": "Q: What is the result of 35 plus 22? A:", "clean_answer": " 67", "patch_answer": " 57"}
+{"clean_prefix": "Q: What is the result of 74 plus 64? A:", "patch_prefix": "Q: What is the result of 4 plus 64? A:", "clean_answer": " 138", "patch_answer": " 68"}
+{"clean_prefix": "Q: What is the result of 15 plus 19? A:", "patch_prefix": "Q: What is the result of 75 plus 19? A:", "clean_answer": " 34", "patch_answer": " 94"}
+{"clean_prefix": "42+16=", "patch_prefix": "52+16=", "clean_answer": " 58", "patch_answer": " 68"}
+{"clean_prefix": "Q: What is 96 plus 95? A:", "patch_prefix": "Q: What is 16 plus 95? A:", "clean_answer": " 191", "patch_answer": " 111"}
+{"clean_prefix": "Q: What is the result of 90 plus 28? A:", "patch_prefix": "Q: What is the result of 80 plus 28? A:", "clean_answer": " 118", "patch_answer": " 108"}
+{"clean_prefix": "Q: What is 88 plus 91? A:", "patch_prefix": "Q: What is 38 plus 91? A:", "clean_answer": " 179", "patch_answer": " 129"}
+{"clean_prefix": "36 + 24 =", "patch_prefix": "56 + 24 =", "clean_answer": " 60", "patch_answer": " 80"}
+{"clean_prefix": "75 + 30 =", "patch_prefix": "55 + 30 =", "clean_answer": " 105", "patch_answer": " 85"}
+{"clean_prefix": "57+88=", "patch_prefix": "87+88=", "clean_answer": " 145", "patch_answer": " 175"}
+{"clean_prefix": "32+41=", "patch_prefix": "92+41=", "clean_answer": " 73", "patch_answer": " 133"}
+{"clean_prefix": "Q: What is the result of 37 plus 26? A:", "patch_prefix": "Q: What is the result of 77 plus 26? A:", "clean_answer": " 63", "patch_answer": " 103"}
+{"clean_prefix": "The sum of 90 and 88 is:", "patch_prefix": "The sum of 40 and 88 is:", "clean_answer": " 178", "patch_answer": " 128"}
+{"clean_prefix": "The sum of 39 and 40 is:", "patch_prefix": "The sum of 69 and 40 is:", "clean_answer": " 79", "patch_answer": " 109"}
+{"clean_prefix": "Q: What is 39 plus 77? A:", "patch_prefix": "Q: What is 89 plus 77? A:", "clean_answer": " 116", "patch_answer": " 166"}
+{"clean_prefix": "Q: How much is 32 plus 97? A:", "patch_prefix": "Q: How much is 12 plus 97? A:", "clean_answer": " 129", "patch_answer": " 109"}
+{"clean_prefix": "Q: What is the result of 36 plus 93? A:", "patch_prefix": "Q: What is the result of 96 plus 93? A:", "clean_answer": " 129", "patch_answer": " 189"}
+{"clean_prefix": "33+63=", "patch_prefix": "93+63=", "clean_answer": " 96", "patch_answer": " 156"}
+{"clean_prefix": "The sum of 74 and 44 is:", "patch_prefix": "The sum of 34 and 44 is:", "clean_answer": " 118", "patch_answer": " 78"}
+{"clean_prefix": "Q: How much is 69 plus 25? A:", "patch_prefix": "Q: How much is 99 plus 25? A:", "clean_answer": " 94", "patch_answer": " 124"}
+{"clean_prefix": "Q: What is the result of 15 plus 70? A:", "patch_prefix": "Q: What is the result of 85 plus 70? A:", "clean_answer": " 85", "patch_answer": " 155"}
+{"clean_prefix": "47 + 45 =", "patch_prefix": "27 + 45 =", "clean_answer": " 92", "patch_answer": " 72"}
+{"clean_prefix": "Q: How much is 87 plus 84? A:", "patch_prefix": "Q: How much is 97 plus 84? A:", "clean_answer": " 171", "patch_answer": " 181"}
+{"clean_prefix": "44+24=", "patch_prefix": "94+24=", "clean_answer": " 68", "patch_answer": " 118"}
+{"clean_prefix": "84 + 79 =", "patch_prefix": "24 + 79 =", "clean_answer": " 163", "patch_answer": " 103"}
+{"clean_prefix": "Q: How much is 63 plus 71? A:", "patch_prefix": "Q: How much is 93 plus 71? A:", "clean_answer": " 134", "patch_answer": " 164"}
+{"clean_prefix": "Q: What is the result of 12 plus 97? A:", "patch_prefix": "Q: What is the result of 32 plus 97? A:", "clean_answer": " 109", "patch_answer": " 129"}
+{"clean_prefix": "Q: What is the result of 36 plus 60? A:", "patch_prefix": "Q: What is the result of 66 plus 60? A:", "clean_answer": " 96", "patch_answer": " 126"}
+{"clean_prefix": "Q: What is the result of 87 plus 39? A:", "patch_prefix": "Q: What is the result of 37 plus 39? A:", "clean_answer": " 126", "patch_answer": " 76"}
+{"clean_prefix": "The sum of 26 and 80 is:", "patch_prefix": "The sum of 56 and 80 is:", "clean_answer": " 106", "patch_answer": " 136"}
+{"clean_prefix": "Q: What is 79 plus 43? A:", "patch_prefix": "Q: What is 59 plus 43? A:", "clean_answer": " 122", "patch_answer": " 102"}
+{"clean_prefix": "48 + 43 =", "patch_prefix": "8 + 43 =", "clean_answer": " 91", "patch_answer": " 51"}
+{"clean_prefix": "Q: What is the result of 36 plus 30? A:", "patch_prefix": "Q: What is the result of 66 plus 30? A:", "clean_answer": " 66", "patch_answer": " 96"}

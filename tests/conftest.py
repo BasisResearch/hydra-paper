@@ -1,7 +1,7 @@
 """Fixtures shared across the whole test tree.
 
 The real pretrained GPT-2 checkpoint is expensive to load (and, once patched,
-to deepcopy) -- ``stock_gpt2``/``gpt2_tokenizer``/``rank_agnostic_gpt2`` are
+to deepcopy). ``stock_gpt2``/``gpt2_tokenizer``/``rank_agnostic_gpt2`` are
 session-scoped so it happens once per worker process rather than once per
 test module. That "once" is only real if every consuming module also pins
 itself to the same xdist group, since ``--dist=loadgroup`` (see
@@ -28,9 +28,9 @@ DEVICES = (
     ["cpu"] + (["cuda"] if torch.cuda.is_available() else []) + (["mps"] if torch.backends.mps.is_available() else [])
 )
 
-# CI runs on a machine with no card, so a GPU test skips there rather than
-# failing. Anything behind this marker must also be covered on CPU somewhere:
-# it guards a device, never a behaviour.
+# CI runs on a machine with no card, so this marker skips a GPU test there.
+# Anything behind it must also be covered on CPU somewhere: it guards a
+# device, never a behaviour.
 requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device on this machine")
 requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device on this machine")
 

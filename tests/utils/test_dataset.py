@@ -1,7 +1,7 @@
-"""Tests for the IOI/ABC prompt dataset in ``hydra/utils/ioi_dataset.py``.
+"""Tests for the IOI/ABC prompt dataset in ``hydra/datasets/ioi_dataset.py``.
 
-``word_idx`` maps a semantic role — second mention of the subject, position the
-answer is predicted from — to a token index.  It derives none of those indices
+``word_idx`` maps a semantic role (second mention of the subject, position the
+answer is predicted from) to a token index.  It derives none of those indices
 from tokenizer offsets; they come from ``list.index`` over first subtokens plus
 hand-rolled arithmetic.  So every test here decodes ``toks`` at the returned
 index and checks the string against the word the role names.  Nothing else
@@ -10,15 +10,16 @@ catches an off-by-one.
 Four layers:
 
 * Pool invariants.  Each index assumes every name, place and object is one
-  GPT-2 token: ``get_end_idxs`` folds that length into its ``- 1``,
-  ``io_tokenIDs`` keeps ``encode(...)[0]``, ``get_name_idxs`` searches
-  ``tokenize(...)[0]``.  A two-token name corrupts the whole dataset and
-  raises nothing.  ``dataset.py`` does not check this; these tests do.
+  GPT-2 token: a two-token entry shifts ``PatchDataset._end_positions`` by
+  that many extra tokens, ``correct_tokenIDs`` keeps ``encode(...)[0]``,
+  ``_get_name_idxs`` searches ``tokenize(...)[0]``.  A two-token name corrupts
+  the whole dataset and raises nothing.  ``dataset.py`` does not check this;
+  these tests do.
 * Construction.  ABBA is BABA with the first clause swapped, and ABC drops the
   coreference IOI turns on.
 * Index correctness, over all six templates, both modes, padded and unpadded
   batches, with and without a prepended BOS.
-* Contracts ``docs/source/pci_prototype.ipynb`` relies on: star and prime share
+* Contracts ``docs/source/pci_prototype.ipynb`` relies on: clean and alternative share
   a sequence length, and ``toks`` already excludes the answer token.  Both hold
   only while every filler is one token.
 
@@ -37,7 +38,7 @@ from typing import cast
 import pytest
 import torch
 
-from hydra.utils.ioi_dataset import (
+from hydra.datasets.ioi_dataset import (
     ABBA_TEMPLATES,
     BABA_TEMPLATES,
     IOI_TEMPLATES,
@@ -109,9 +110,8 @@ def occurrences(text: str, name: str) -> int:
 def test_every_filler_is_a_single_token(label: str, pool: list[str], tokenizer) -> None:
     """One token each, in mid-sentence (leading-space) position.
 
-    ``get_end_idxs`` uses ``- 1`` to step back from the first pad (or row width)
-    to the last real token.  A two-token entry shifts ``end`` and every
-    ``S2``/``C`` index, and raises nothing.
+    ``end`` is the last non-pad position in ``toks``.  A two-token entry
+    shifts ``end`` and every ``S2``/``C`` index, and raises nothing.
     """
     multi = {name: tokenizer.tokenize(" " + name) for name in pool if len(tokenizer.tokenize(" " + name)) > 1}
     assert multi == {}, f"{label} entries are not single tokens: {multi}"
@@ -124,7 +124,7 @@ def test_names_are_unique_within_pool(label: str, pool: list[str]) -> None:
 
 
 def test_name_pools_are_disjoint() -> None:
-    """star and prime must not share names, or a patched pair could collide on identity."""
+    """clean and alternative must not share names, or a patched pair could collide on identity."""
     assert set(NAMES_STAR) & set(NAMES_PRIME) == set()
 
 
@@ -135,7 +135,7 @@ def test_name_pools_are_disjoint() -> None:
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
 def test_template_placeholder_counts(template: str) -> None:
-    """Two of each name slot, one place, one object — what ``gen_prompts`` assumes."""
+    """Two of each name slot, one place, one object: what ``gen_prompts`` assumes."""
     assert template.count("[A]") == 2
     assert template.count("[B]") == 2
     assert template.count("[PLACE]") == 1
@@ -164,7 +164,7 @@ def test_ioi_templates_covers_both_orders() -> None:
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
 def test_ioi_prompt_structure(template: str) -> None:
-    """IOI: three distinct roles filled, subject repeated — the coreference under study."""
+    """IOI: three distinct roles filled, subject repeated (the coreference under study)."""
     random.seed(SEED)
     for p in gen_prompts(template, NAMES_STAR, 20, abc=False):
         assert "[" not in p["text"], f"unfilled placeholder in {p['text']!r}"
@@ -194,7 +194,7 @@ def test_gen_prompts_returns_exactly_n() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Index correctness — decode what each index points at.
+# Index correctness: decode what each index points at.
 # --------------------------------------------------------------------------- #
 
 
@@ -254,16 +254,15 @@ def test_offset_keys_are_neighbours(tokenizer) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Padding: the shorter templates take a different branch in get_end_idxs.
+# Padding: the shorter templates exercise the real-padding branch of end-position lookup.
 # --------------------------------------------------------------------------- #
 
 
 def test_indices_survive_a_mixed_length_padded_batch(tokenizer) -> None:
     """Templates 1 and 2 tokenize to different lengths, so the batch pads on the right.
 
-    ``get_end_idxs`` then reads the first pad position rather than the row
-    width.  A wrong pad scan puts ``end`` inside the padding, and only this
-    branch exercises it.
+    The shorter row's ``end`` must land on its own last real token, not the
+    batch's max width.  Only this ragged-batch case exercises that.
     """
     random.seed(SEED)
     prompts = gen_prompts(BABA_TEMPLATES[0], NAMES_STAR, 4, abc=False) + gen_prompts(
@@ -291,7 +290,7 @@ def test_indices_survive_a_mixed_length_padded_batch(tokenizer) -> None:
 def test_prepend_bos_shifts_the_name_and_end_indices(tokenizer) -> None:
     """A BOS column pushes every real token right by one, and every index follows.
 
-    ``punct`` once did not.  ``get_word_idxs`` re-tokenizes the raw text without
+    ``punct`` once did not.  ``_get_word_idxs`` re-tokenizes the raw text without
     the BOS token, so it adds the offset back explicitly, as the name and end
     helpers already did.
     """
@@ -335,9 +334,9 @@ def test_dataset_basics(tokenizer) -> None:
 def test_answer_token_ids_decode_to_the_names(tokenizer) -> None:
     ds = build(BABA_TEMPLATES[0], NAMES_STAR, 5, abc=False, tokenizer=tokenizer)
     for i, p in enumerate(ds.prompts):
-        assert tokenizer.decode(ds.io_tokenIDs[i]) == " " + p["IO"]
-        assert tokenizer.decode(ds.s_tokenIDs[i]) == " " + p["S"]
-        assert ds.io_tokenIDs[i] != ds.s_tokenIDs[i], "IO and S must be distinguishable in the logits"
+        assert tokenizer.decode(ds.correct_tokenIDs[i]) == " " + p["IO"]
+        assert tokenizer.decode(ds.incorrect_tokenIDs[i]) == " " + p["S"]
+        assert ds.correct_tokenIDs[i] != ds.incorrect_tokenIDs[i], "IO and S must be distinguishable in the logits"
 
 
 @pytest.mark.parametrize("key", [0, 3, slice(1, 4), slice(None)])
@@ -379,16 +378,16 @@ def test_abc_flag_must_match_the_prompts(tokenizer) -> None:
 
 def test_make_ioi_dataset_pairs_star_ioi_with_prime_abc(tokenizer) -> None:
     random.seed(SEED)
-    star, prime = make_ioi_dataset(N=6, tokenizer=tokenizer)
+    clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer)
 
-    assert len(star) == len(prime) == 6
-    assert star.abc is False and prime.abc is True
-    assert "S2" in star.word_idx and "C" not in star.word_idx
-    assert "C" in prime.word_idx and "S2" not in prime.word_idx
+    assert len(clean) == len(alternative) == 6
+    assert clean.abc is False and alternative.abc is True
+    assert "S2" in clean.word_idx and "C" not in clean.word_idx
+    assert "C" in alternative.word_idx and "S2" not in alternative.word_idx
 
-    for p in star.prompts:
+    for p in clean.prompts:
         assert {p["IO"], p["S"]} <= set(NAMES_STAR)
-    for p in prime.prompts:
+    for p in alternative.prompts:
         assert {p["IO"], p["S"], p["C"]} <= set(NAMES_PRIME)
 
 
@@ -400,9 +399,9 @@ def test_explicit_template_is_used_for_both_halves(template: str, tokenizer) -> 
     and a plain ``str.replace`` corrupts the longer name.
     """
     random.seed(SEED)
-    star, prime = make_ioi_dataset(N=4, tokenizer=tokenizer, template=template)
+    clean, alternative = make_ioi_dataset(N=4, tokenizer=tokenizer, template=template)
 
-    for ds in (star, prime):
+    for ds in (clean, alternative):
         for p in ds.prompts:
             text = p["text"]
             # C fills the second [B] slot, so it maps back to [B] as well.
@@ -421,18 +420,18 @@ def test_star_and_prime_share_a_sequence_length(template: str, tokenizer) -> Non
     token.  ``make_ioi_dataset`` enforces neither.
     """
     random.seed(SEED)
-    star, prime = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
-    assert star.toks.shape[1] == prime.toks.shape[1]
-    assert (star.toks != tokenizer.pad_token_id).all(), "an unpadded batch is what the notebook slices"
-    assert (prime.toks != tokenizer.pad_token_id).all()
+    clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
+    assert clean.toks.shape[1] == alternative.toks.shape[1]
+    assert (clean.toks != tokenizer.pad_token_id).all(), "an unpadded batch is what the notebook slices"
+    assert (alternative.toks != tokenizer.pad_token_id).all()
 
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
 def test_toks_excludes_the_answer_token(template: str, tokenizer) -> None:
     """``toks`` must not contain the answer token — it is what the model predicts."""
     random.seed(SEED)
-    star, prime = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
-    for ds in (star, prime):
+    clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
+    for ds in (clean, alternative):
         for i, p in enumerate(ds.prompts):
             assert tokenizer.decode(ds.toks[i]) == p["text"].rsplit(" ", 1)[0]
             assert ds.word_idx["end"][i].item() == ds.toks.shape[1] - 1, "END is the last position in toks"

@@ -11,7 +11,7 @@ End-to-end test that:
    subsets → different logits).
 
 A second section (``witness_*`` fixtures) chains WitnessSampler on top of a
-smaller, late-layer candidate pool -- one of the two candidates' module is
+smaller, late-layer candidate pool: one of the two candidates' module is
 position-expanded via ``expand_positions``, so the pipeline is exercised with
 a ``:posEND``-refined site as well as plain head sites. The pool is
 deliberately small (a few late-layer candidates, not the 20-site spread pool
@@ -20,7 +20,7 @@ early-layer candidates in GPT-2's dense connectivity reach most of the graph,
 which would make every witness test slow for no added coverage.
 
 Chirho silently ignores interventions on sites that don't exist in the
-model trace, so we explicitly check that logits differ — a silent no-op
+model trace, so we explicitly check that logits differ: a silent no-op
 would leave them identical.
 """
 
@@ -30,10 +30,10 @@ import pyro.poutine as poutine
 import pytest
 import torch
 
+from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.graph import build_causal_graph, candidate_witnesses, drop_sink_nodes, expand_positions, node_to_site
 from hydra.samplers.candidates import CausalCandidateSampler
 from hydra.samplers.witnesses import WitnessSampler
-from hydra.utils.ioi_dataset import make_ioi_dataset
 from tests.samplers._support import build_llm_sampler, make_query
 
 pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
@@ -47,10 +47,10 @@ LOGITS_SITE = "lm_head:out:posEND"
 WITNESS_LAYERS = (9, 10, 11)  # late layers only, to keep the downstream witness pool small
 
 COMPOSITION_K_VALUES = (1, 2)  # of len(WITNESS_LAYERS) == 3 candidates
-COMPOSITION_L_FRACTIONS = (0.0, 0.5, 1.0)  # k_drop as a fraction of the full witness pool
+COMPOSITION_L_FRACTIONS = (0.0, 0.5, 1.0)  # witness_k as a fraction of the full witness pool, mode="drop"
 COMPOSITION_N_WORLDS = (1, 4)  # trivial single world, and a batched draw
 
-# tokenizer/model come from tests/samplers/conftest.py -- identical fixtures,
+# tokenizer/model come from tests/samplers/conftest.py: identical fixtures,
 # no need to redefine them here.
 
 
@@ -61,8 +61,8 @@ def datasets(tokenizer):
 
 @pytest.fixture(scope="module")
 def graph(model, datasets):
-    star, _ = datasets
-    return build_causal_graph(model, star.toks[:1], expand_heads=True)
+    clean, _ = datasets
+    return build_causal_graph(model, clean.toks[:1], expand_heads=True)
 
 
 @pytest.fixture(scope="module")
@@ -70,8 +70,8 @@ def candidate_sites(graph):
     """Pick K_CANDIDATES head sites spread across layers.
 
     Takes one c_attn:out and one c_proj:in head per layer so that deeper
-    sites have shallower ancestors in the pool — needed for the upstream-
-    unchanged test.
+    sites have shallower ancestors in the pool, which the upstream-unchanged
+    test needs.
     """
     head_nodes = [n for n, d in graph.nodes(data=True) if d.get("kind") == "head"]
     seen: set[tuple[str, str]] = set()
@@ -105,7 +105,7 @@ def _with_context_off(masks, n_worlds):
     """masks, plus the prompt-context site held factual.
 
     ``sample`` wants one mask per query site; composing them here is the
-    point of that signature -- the learned pool and the context site are on
+    point of that signature: the learned pool and the context site are on
     different schedules.
 
     The context site stays off deliberately. Swapping the layer-0 residual
@@ -125,8 +125,8 @@ def _masks_for(cand_sampler, n_worlds):
 def test_graph_sites_exist_in_llmsampler_trace(sampler, candidate_sites, datasets):
     """Every graph-discovered candidate site must appear in the LLMSampler's
     pyro trace (i.e. the site names are real, not silently ignored)."""
-    star, _ = datasets
-    enc_s = {"input_ids": star.toks[:1], "attention_mask": torch.ones_like(star.toks[:1])}
+    clean, _ = datasets
+    enc_s = {"input_ids": clean.toks[:1], "attention_mask": torch.ones_like(clean.toks[:1])}
 
     with poutine.trace() as tr:
         sampler.pm(**enc_s)
@@ -171,7 +171,7 @@ def test_select_sites_output_feeds_candidate_sampler_end_to_end(sampler, graph, 
     pool = select_sites(graph, "c_proj", at=list(range(3)))
     assert len(pool) >= K_SELECT, f"need at least {K_SELECT} c_proj heads in layers 0-2, got {len(pool)}"
     # sampler is chirhoized for `candidate_sites` (K_CANDIDATES spread pool, see
-    # the `candidate_sites` fixture) -- restrict select_sites's output to sites
+    # the `candidate_sites` fixture). Restrict select_sites's output to sites
     # that pool actually harvested, so this doesn't need a second LLMSampler.
     pool = [site for site in pool if site in candidate_sites]
     assert len(pool) >= K_SELECT, "no overlap between select_sites's output and the harvested candidate_sites pool"
@@ -197,7 +197,7 @@ def test_gradient_reaches_candidate_logits_through_sample(sampler, candidate_sit
     """The point of a *learnable* candidate sampler: a loss on the counterfactual
     logits has to reach ``CausalCandidateSampler.logits``.
 
-    Without this, the sampler is an expensive random subset generator — the other
+    Without this, the sampler is an expensive random subset generator. The other
     tests in this file all pass with a fully detached mask, because they only
     assert shapes, k-hot counts and that worlds differ.
 
@@ -226,7 +226,7 @@ def test_gradient_reaches_candidate_logits_through_sample(sampler, candidate_sit
 def test_upstream_unchanged_by_intervention(sampler, candidate_sites, graph):
     """Across multiple worlds, CausalCandidateSampler-selected sites must not
     have their ancestors also selected. The intervened sites must have
-    genuinely different factual vs alternative activations."""
+    different factual vs alternative activations."""
     # use CausalCandidateSampler with k=1 across N_WORLDS
     cand_sampler = CausalCandidateSampler(candidate_sites, k=1)
     masks = _masks_for(cand_sampler, N_WORLDS)
@@ -244,8 +244,7 @@ def test_upstream_unchanged_by_intervention(sampler, candidate_sites, graph):
         target_site = selected[0]
 
         # The pairing fixes which alternative each row gets, so the factual and
-        # alternative activations are compared row-for-row rather than via a
-        # sampled index.
+        # alternative activations are compared row-for-row.
         assert not torch.equal(clean_vals[target_site], alt_vals[target_site]), (
             f"world {w}: factual and alternative activations identical at {target_site} — no real intervention possible"
         )
@@ -281,19 +280,19 @@ def witness_pos_graph(graph, raw_witness_candidates, datasets):
 
     Every late-layer candidate here reaches the readout, so without dropping
     it first, lm_head would itself be eligible and sometimes get selected as
-    a witness -- freezing the model's only output to clean regardless of
+    a witness, freezing the model's only output to clean regardless of
     which candidate is active, exactly the pitfall WitnessSampler's docstring
     warns about.
 
-    expand_positions refines every node reachable from the requested module too
-    (not just the module itself) -- see the module docstring for why the pool
-    stays small: all WITNESS_LAYERS candidates are late layers.
+    expand_positions refines the whole subtree reachable from the requested
+    module. See the module docstring for why the pool stays small: all
+    WITNESS_LAYERS candidates are late layers.
     """
-    star, _ = datasets
+    clean, _ = datasets
     pruned = drop_sink_nodes(graph)
     deepest = max(raw_witness_candidates, key=lambda n: int(n.split(".")[2]))
     module_site = deepest.rsplit(":head", 1)[0]
-    end = star.toks[:1].shape[1] - 1
+    end = clean.toks[:1].shape[1] - 1
     return expand_positions(pruned, split_positions={module_site: {"END": end}})
 
 
@@ -307,19 +306,19 @@ def witness_candidate_names(witness_pos_graph, raw_witness_candidates):
 @pytest.fixture(scope="module")
 def witness_pool_size(witness_pos_graph, witness_candidate_names):
     """Size of the full witness pool (union of every candidate's downstream
-    reach) -- an upper bound on any single world's eligible count, so a
-    k_drop equal to this always forces the rescue everywhere."""
+    reach): an upper bound on any single world's eligible count, so a
+    witness_k equal to this always forces the rescue everywhere under mode="drop"."""
     pool = set().union(*candidate_witnesses(witness_pos_graph, witness_candidate_names).values())
     return len(pool)
 
 
 @pytest.fixture(scope="module")
 def witness_sampler_obj(witness_pos_graph, witness_candidate_names, witness_pool_size):
-    """WitnessSampler over witness_candidate_names, with k_drop sized to leave
-    only a handful of witnesses active per world (k_drop counts exclusions,
-    not inclusions -- see hydra/samplers/witnesses.py)."""
-    k_drop = max(witness_pool_size - 5, 0)
-    return WitnessSampler(graph=witness_pos_graph, candidate_names=witness_candidate_names, k_drop=k_drop)
+    """WitnessSampler over witness_candidate_names, with witness_k sized to leave
+    only a handful of witnesses active per world (mode="drop" counts exclusions,
+    not inclusions; see hydra/samplers/witnesses.py)."""
+    witness_k = max(witness_pool_size - 5, 0)
+    return WitnessSampler(graph=witness_pos_graph, candidate_names=witness_candidate_names, k=witness_k, mode="drop")
 
 
 @pytest.fixture(scope="module")
@@ -343,7 +342,7 @@ def witness_query(datasets, witness_candidate_names, witness_sites):
     """The witness-test candidate pool (plus the held-factual prompt context)
     as candidates, the graph-discovered pool as witnesses.
 
-    The two pools may overlap by site name -- WitnessSampler's pool is every
+    The two pools may overlap by site name: WitnessSampler's pool is every
     candidate's raw downstream set, which routinely includes *other*
     candidates (a candidate can be downstream of another one). Query allows
     that: which role such a site plays in a given world is a per-row choice
@@ -357,7 +356,7 @@ def witness_query(datasets, witness_candidate_names, witness_sites):
 @pytest.fixture(scope="module")
 def witness_llm_sampler(model, tokenizer, datasets, witness_query):
     """A second, smaller LLMSampler wired to the witness-test candidate/witness
-    pool (separate from `sampler`'s 20-candidate pool -- different site set,
+    pool (separate from `sampler`'s 20-candidate pool: different site set,
     different graph variant)."""
     return build_llm_sampler(model, tokenizer, datasets, witness_query, LOGITS_SITE)
 
@@ -370,7 +369,7 @@ def _draw_masks(witness_candidate_names, witness_sampler_obj, witness_site_for_n
     seed=1, not 0: with only a few candidates in this pool and untrained
     (all-zero) logits, seed 0 happens to draw the same candidate on every one
     of the N_WORLDS rows, which would make the "worlds differ" test vacuous
-    through no fault of the implementation -- unlike the pre-dataclass version
+    through no fault of the implementation. Unlike the pre-dataclass version
     of this test, nothing here randomly toggles the context site as a
     fallback source of variation, so the candidate/witness draw itself has to
     vary.
@@ -386,10 +385,10 @@ def _draw_masks(witness_candidate_names, witness_sampler_obj, witness_site_for_n
 
 def test_witness_sites_exist_in_llmsampler_trace(witness_llm_sampler, witness_sites, datasets):
     """Every graph-discovered witness site must appear in the LLMSampler's pyro
-    trace, including the position-refined ones -- otherwise chirho would
+    trace, including the position-refined ones. Otherwise chirho would
     silently ignore interventions on them."""
-    star, _ = datasets
-    enc_s = {"input_ids": star.toks[:1], "attention_mask": torch.ones_like(star.toks[:1])}
+    clean, _ = datasets
+    enc_s = {"input_ids": clean.toks[:1], "attention_mask": torch.ones_like(clean.toks[:1])}
     with poutine.trace() as tr:
         witness_llm_sampler.pm(**enc_s)
     traced = set(tr.trace.nodes)
@@ -398,8 +397,8 @@ def test_witness_sites_exist_in_llmsampler_trace(witness_llm_sampler, witness_si
 
 
 def test_position_refined_witness_is_reachable_and_present(witness_sites):
-    """The position-expansion actually reached the witness pool, not just the
-    candidate pool -- otherwise the positional-site plumbing would be untested."""
+    """The position-expansion must reach the witness pool as well as the
+    candidate pool, or the positional-site plumbing goes untested."""
     pos_witnesses = [s for s in witness_sites if ":pos" in s]
     assert pos_witnesses, "expected at least one position-refined witness site, got none"
 
@@ -452,14 +451,14 @@ def test_gradient_reaches_both_candidate_and_witness_logits(
 
 
 # ---------------------------------------------------------------------------
-# Composition invariants across (k, k_drop, n) -- structural contract between
+# Composition invariants across (k, witness_k, n): structural contract between
 # CausalCandidateSampler and WitnessSampler. (Whether LLMSampler.sample
-# actually *realizes* those masks at the traced sites -- a selected witness
-# genuinely reading back as its clean activation, a selected candidate as its
-# alternative -- is proven separately, by tests/samplers/test_llm.py's
-# sample(..., trace=True) + site_value() checks; this file verifies mask
+# actually *realizes* those masks at the traced sites, a selected witness
+# reading back as its clean activation and a selected candidate as its
+# alternative, is proven separately by tests/samplers/test_llm.py's
+# sample(..., trace=True) + site_value() checks. This file verifies mask
 # correctness at the CausalCandidateSampler/WitnessSampler level, without
-# repeating that per (k, k_drop, n) combination here.)
+# repeating that per (k, witness_k, n) combination here.)
 # ---------------------------------------------------------------------------
 
 
@@ -474,20 +473,20 @@ def test_candidate_witness_composition(
     witness_candidate_names,
     witness_pool_size,
 ):
-    """For every (k, k_drop, n) combination: exactly k candidates active per
-    world; witness survivor counts match eligible-minus-k_drop with the
-    rescue floor of 1; and every active witness is downstream of an active
-    candidate in that same world.
+    """For every (k, witness_k, n) combination: exactly k candidates active per
+    world; witness survivor counts match eligible-minus-witness_k with the
+    rescue floor of 1 (mode="drop"); and every active witness is downstream
+    of an active candidate in that same world.
 
     l_fraction=0.0 exercises the no-drop boundary (every eligible witness
-    survives); l_fraction=1.0 sets k_drop to the full pool size, forcing the
+    survives); l_fraction=1.0 sets witness_k to the full pool size, forcing the
     rescue in every world regardless of k. n=1 is the trivial single-world
     case; n=4 is a real batched draw.
     """
-    k_drop = round(witness_pool_size * l_fraction)
+    witness_k = round(witness_pool_size * l_fraction)
     pyro.set_rng_seed(0)
     cand_sampler = CausalCandidateSampler(witness_candidate_names, k=k)
-    ws = WitnessSampler(graph=witness_pos_graph, candidate_names=witness_candidate_names, k_drop=k_drop)
+    ws = WitnessSampler(graph=witness_pos_graph, candidate_names=witness_candidate_names, k=witness_k, mode="drop")
 
     candidate_masks = cand_sampler.sample(n)
 
@@ -499,16 +498,16 @@ def test_candidate_witness_composition(
     stacked_candidates = torch.stack([candidate_masks[c] for c in witness_candidate_names], dim=1)
     assert (stacked_candidates.sum(dim=1) == k).all(), f"not exactly {k} candidates active in some world"
 
-    # survivor counts match eligible - k_drop, with the rescue floor of 1
+    # survivor counts match eligible - witness_k, with the rescue floor of 1
     eligible_counts = eligible.sum(dim=-1)
     survivor_counts = torch.stack([witness_masks_by_node[w] for w in ws.witness_names], dim=-1).sum(dim=-1)
     expected_counts = torch.where(
-        eligible_counts > k_drop,
-        eligible_counts - k_drop,
+        eligible_counts > witness_k,
+        eligible_counts - witness_k,
         torch.where(eligible_counts > 0, torch.ones_like(eligible_counts), torch.zeros_like(eligible_counts)),
     )
     assert torch.equal(survivor_counts, expected_counts), (
-        f"survivor counts {survivor_counts.tolist()} don't match eligible-k_drop "
+        f"survivor counts {survivor_counts.tolist()} don't match eligible-witness_k "
         f"(with rescue) {expected_counts.tolist()}"
     )
 

@@ -6,15 +6,15 @@ import pyro.poutine as poutine
 import pytest
 import torch
 
+from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.samplers.candidates import CausalCandidateSampler
 from hydra.samplers.llm import LLMSampler, exhaustive_masks, independent_bernoulli_masks, sample_pair_indices
 from hydra.utils.io import Query
-from hydra.utils.ioi_dataset import make_ioi_dataset
 from tests.samplers._support import build_llm_sampler, make_query, site_value
 from tests.wrapper.models import TwoLayerModel
 
 # Most tests here run against the real pretrained GPT-2 checkpoint via
-# tests/samplers/conftest.py's session-scoped fixtures -- see tests/conftest.py's
+# tests/samplers/conftest.py's session-scoped fixtures: see tests/conftest.py's
 # docstring for why every gpt2-dependent module needs the same xdist group.
 pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
 
@@ -25,8 +25,8 @@ def test_sampler_is_a_pyro_module(sampler):
 
 
 def test_the_frozen_language_model_is_not_registered_as_parameters(sampler):
-    """``self.pm`` wraps the LM in a plain ``HookedModel``, not an ``nn.Module``,
-    so the LM's weights stay out of ``.parameters()``.
+    """``self.pm`` wraps the LM in a plain ``HookedModel``, distinct from an
+    ``nn.Module``, so the LM's weights stay out of ``.parameters()``.
 
     Deliberate: nothing here trains the LM, and registering it would hand an
     optimizer millions of tensors to walk on every step.
@@ -51,10 +51,10 @@ def test_attached_learnable_state_is_registered(sampler, sites):
 
 def test_wrapping_is_noop(model, sampler, tokenizer, datasets):
     """Chirhoized model must match plain model output absent any intervention."""
-    star, _ = datasets
+    clean, _ = datasets
     enc_s = {
-        "input_ids": star.toks[:1],
-        "attention_mask": torch.ones_like(star.toks[:1]),
+        "input_ids": clean.toks[:1],
+        "attention_mask": torch.ones_like(clean.toks[:1]),
     }
     with torch.no_grad():
         plain_logits = model(**enc_s).logits
@@ -72,11 +72,11 @@ def test_harvest_idempotent(sampler, sites):
 
 
 def test_harvest_scores_each_row_against_its_own_target_tokens(model, tokenizer, datasets, sites):
-    """Two rows with genuinely different target tokens must each be scored
+    """Two rows with different target tokens must each be scored
     against their own, not silently share one row's target across the whole
-    batch -- the whole point of per-row target_tokens."""
-    star, _ = datasets
-    assert star.io_tokenIDs[0] != star.io_tokenIDs[1], "test needs two rows with distinct IO names"
+    batch. That is the whole point of per-row target_tokens."""
+    clean, _ = datasets
+    assert clean.correct_tokenIDs[0] != clean.correct_tokenIDs[1], "test needs two rows with distinct IO names"
     query = make_query(datasets, candidates=[sites["primary"]], n_pairs=2)
     llm_sampler = build_llm_sampler(model, tokenizer, datasets, query, sites["logits"])
 
@@ -84,14 +84,14 @@ def test_harvest_scores_each_row_against_its_own_target_tokens(model, tokenizer,
     n_s, values = _independent_no_grad_forward(llm_sampler)
     full_clean_logits = values[sites["logits"]][:n_s].squeeze(1)  # (2, vocab)
     full_alternative_logits = values[sites["logits"]][n_s:].squeeze(1)
-    assert torch.equal(clean_vals["target_logits"][0, 0], full_clean_logits[0, star.io_tokenIDs[0]])
-    assert torch.equal(clean_vals["target_logits"][1, 0], full_clean_logits[1, star.io_tokenIDs[1]])
-    assert torch.equal(alternative_vals["target_logits"][0, 0], full_alternative_logits[0, star.io_tokenIDs[0]])
-    assert torch.equal(alternative_vals["target_logits"][1, 0], full_alternative_logits[1, star.io_tokenIDs[1]])
+    assert torch.equal(clean_vals["target_logits"][0, 0], full_clean_logits[0, clean.correct_tokenIDs[0]])
+    assert torch.equal(clean_vals["target_logits"][1, 0], full_clean_logits[1, clean.correct_tokenIDs[1]])
+    assert torch.equal(alternative_vals["target_logits"][0, 0], full_alternative_logits[0, clean.correct_tokenIDs[0]])
+    assert torch.equal(alternative_vals["target_logits"][1, 0], full_alternative_logits[1, clean.correct_tokenIDs[1]])
 
 
 def test_base_site_auto_resolves_for_a_registered_architecture(model, tokenizer, datasets, sites):
-    """base_site defaults to None, which auto-resolves via resolve_base_site --
+    """base_site defaults to None, which auto-resolves via resolve_base_site:
     harvested and chirhoized even though it is neither a candidate nor a
     witness in this query."""
     query = make_query(datasets, candidates=[sites["primary"]])
@@ -105,10 +105,10 @@ def test_base_site_auto_resolves_for_a_registered_architecture(model, tokenizer,
 
 def test_base_site_explicit_override_is_used_instead_of_auto_resolve(model, tokenizer, datasets, sites):
     query = make_query(datasets, candidates=[sites["primary"]])
-    star, prime = datasets
-    enc_s = {"input_ids": star.toks, "attention_mask": torch.ones_like(star.toks)}
-    enc_n = {"input_ids": prime.toks, "attention_mask": torch.ones_like(prime.toks)}
-    target_ids = torch.tensor([[tid] for tid in star.io_tokenIDs[: len(query.i_s)]])
+    clean, alternative = datasets
+    enc_s = {"input_ids": clean.toks, "attention_mask": torch.ones_like(clean.toks)}
+    enc_n = {"input_ids": alternative.toks, "attention_mask": torch.ones_like(alternative.toks)}
+    target_ids = torch.tensor([[tid] for tid in clean.correct_tokenIDs[: len(query.i_s)]])
     sampler = LLMSampler(
         model,
         query,
@@ -123,8 +123,8 @@ def test_base_site_explicit_override_is_used_instead_of_auto_resolve(model, toke
 
 
 def test_base_site_defaults_to_none_for_an_unregistered_architecture():
-    """TwoLayerModel's class is absent from BASE_SITE_REGISTRY -- auto-resolve
-    must fail silently (no base site is a normal outcome, not an error)."""
+    """TwoLayerModel's class is absent from BASE_SITE_REGISTRY: auto-resolve
+    must fail silently, since no base site is a normal, expected outcome."""
     model = TwoLayerModel()
     query = Query(i_s=["a"], i_n=["b"], candidates=["layer_a:out"], witnesses=[], target_tokens=[["t"]])
     enc = {"input_ids": torch.zeros(1, 3), "attention_mask": torch.ones(1, 3)}
@@ -150,7 +150,7 @@ def _independent_no_grad_forward(sampler, *, no_grad: bool = True) -> tuple[int,
     ``no_grad=False`` runs the reference pass with gradient tracking enabled,
     for the one comparison that needs to confirm harvest()'s no_grad() output
     is bit-identical to a grad-enabled pass, not just to another no_grad
-    pass -- a no_grad-vs-no_grad comparison alone can't tell no_grad() apart
+    pass. A no_grad-vs-no_grad comparison alone can't tell no_grad() apart
     from a no-op."""
     n_s = sampler._enc_s["input_ids"].shape[0]
     batch = {k: torch.cat([sampler._enc_s[k], sampler._enc_n[k]], dim=0) for k in sampler._enc_s}
@@ -204,7 +204,7 @@ def test_clean_world_matches_an_independent_forward_pass(sampler, sites):
 
     ``logits_site`` is not itself a candidate/witness for the shared
     ``sampler`` fixture's query, so harvest() no longer pools its full-vocab
-    value in ``clean()`` -- the expected value comes from an independent
+    value in ``clean()``. The expected value comes from an independent
     no_grad forward pass instead.
     """
     n_s, values = _independent_no_grad_forward(sampler)
@@ -221,8 +221,8 @@ def test_alt_world_matches_an_independent_forward_pass(sampler, sites):
     """The all-alternative world must reproduce the paired alternative pass.
 
     See :func:`test_clean_world_matches_an_independent_forward_pass` on why
-    the expected value comes from an independent forward pass rather than
-    ``alternative()``.
+    the expected value comes from an independent forward pass, kept
+    independent of ``alternative()`` itself.
     """
     n_s, values = _independent_no_grad_forward(sampler)
     result = sampler.sample(exhaustive_masks(sampler.sites))
@@ -235,14 +235,14 @@ def test_alt_world_matches_an_independent_forward_pass(sampler, sites):
 
 
 def test_target_logits_are_a_slice_of_logits(sampler):
-    """SampleResult cannot check this itself -- it has no token-id mapping."""
+    """SampleResult cannot check this itself: it has no token-id mapping."""
     result = sampler.sample(independent_bernoulli_masks(sampler.sites, 3))
     expected = result.logits.gather(2, sampler.target_ids.unsqueeze(0).expand(result.n_worlds, -1, -1))
     assert torch.equal(result.target_logits, expected)
 
 
 def test_trace_defaults_to_absent(sampler):
-    """trace/bwc are heavy (every site's value, every world) -- opt-in only."""
+    """trace/bwc are heavy (every site's value, every world), so they are opt-in only."""
     result = sampler.sample(independent_bernoulli_masks(sampler.sites, 3))
     assert result.trace is None
     assert result.bwc is None
@@ -286,10 +286,10 @@ def test_batch_size_none_uses_the_whole_harvested_pool(sampler):
 
 
 def test_batch_size_subsamples_the_harvested_pool(sampler, sites):
-    """batch_size draws a subset of the harvested pool -- no new forward pass
-    through the LM, just indexing into what harvest() already computed -- and
-    each row must match that specific pair's own clean activation, not just
-    have the right shape."""
+    """batch_size draws a subset of the harvested pool: no new forward pass
+    through the LM, just indexing into what harvest() already computed. Each
+    row must match that specific pair's own clean activation value exactly,
+    not merely have the right shape."""
     assert sampler.n_pairs > 2, "test needs a pool bigger than the subsample"
     zero_masks = {site: torch.zeros(1) for site in sampler.sites}
 
@@ -301,7 +301,7 @@ def test_batch_size_subsamples_the_harvested_pool(sampler, sites):
     assert len(set(result.pair_indices)) == 2
     assert all(0 <= i < sampler.n_pairs for i in result.pair_indices)
 
-    # clean()[logits_site] isn't pooled by default (harvest() only keeps it
+    # clean()[logits_site] goes unpooled by default (harvest() only keeps it
     # when logits_site doubles as a candidate/witness); an independent
     # no_grad forward pass is the ground truth for its full-vocab value
     # instead.
@@ -310,7 +310,7 @@ def test_batch_size_subsamples_the_harvested_pool(sampler, sites):
     torch.testing.assert_close(result.logits[0], expected, atol=1e-3, rtol=1e-4)
 
     # target_logits must follow the same subsampled rows' OWN target ids, not
-    # the full pool's -- a stale/full-width target_ids here would silently
+    # the full pool's: a stale/full-width target_ids here would silently
     # score the wrong rows once batch_size no longer matches n_pairs.
     expected_target_ids = sampler.target_ids[list(result.pair_indices)]
     expected_target_logits = expected.gather(1, expected_target_ids)
@@ -320,7 +320,7 @@ def test_batch_size_subsamples_the_harvested_pool(sampler, sites):
 def _build_sampler(model, tokenizer, datasets, sites, candidates, witnesses, n_pairs=None):
     """A fresh LLMSampler over a hand-picked candidate/witness split, sharing
     the module-scoped model/tokenizer/dataset fixtures but harvesting its own
-    trace -- needed whenever a test wants a site to play a role (witness) the
+    trace. Needed whenever a test wants a site to play a role (witness) the
     shared ``sampler`` fixture's query doesn't give it."""
     query = make_query(datasets, candidates=candidates, witnesses=witnesses, n_pairs=n_pairs)
     return build_llm_sampler(model, tokenizer, datasets, query, sites["logits"])
@@ -350,9 +350,9 @@ def test_sample_with_candidates_witness_reverts_to_clean(model, tokenizer, datas
 
 
 def test_sample_with_candidates_witness_shares_a_site_with_a_candidate(model, tokenizer, datasets, sites):
-    """A site can legally be both a candidate and a witness -- e.g. a
+    """A site can legally be both a candidate and a witness: e.g. a
     candidate downstream of another candidate is a valid witness whenever it
-    isn't itself the active one in that row. ``query.candidates`` and
+    is not itself the active one in that row. ``query.candidates`` and
     ``query.witnesses`` are pools; which role a site plays in a given row is
     decided by the two mask mappings, and the nested do() composition must
     resolve that per-row choice cleanly, with neither role silently
@@ -373,8 +373,8 @@ def test_sample_with_candidates_witness_shares_a_site_with_a_candidate(model, to
 
     result = s.sample(candidate_masks, witness_masks=witness_masks)
 
-    # logits_site is not a candidate/witness here either, so its full-vocab
-    # value must come from an independent forward pass -- see
+    # logits_site plays neither role here either, so its full-vocab
+    # value must come from an independent forward pass. See
     # test_clean_world_matches_an_independent_forward_pass.
     n_s, values = _independent_no_grad_forward(s)
     tol = {"atol": 1e-3, "rtol": 1e-4}
@@ -383,18 +383,53 @@ def test_sample_with_candidates_witness_shares_a_site_with_a_candidate(model, to
     candidate_active_logits = result.logits[:2].squeeze(1)  # (2, vocab)
 
     # Witness-active rows: primary frozen to its own clean value, base clean,
-    # backup inactive -- nothing at all is intervened, so this must exactly
+    # backup inactive. Nothing at all is intervened, so this must exactly
     # reproduce the fully clean world.
     torch.testing.assert_close(witness_active_logits, expected_clean, **tol)
 
-    # Candidate-active rows: primary patched to its alternative value -- must
-    # differ from clean, proving the candidate action actually landed rather
-    # than being overwritten by the (structurally inactive, mask=0) witness action.
+    # Candidate-active rows: primary patched to its alternative value. Must
+    # differ from clean, proving the candidate action actually landed and was
+    # not overwritten by the (structurally inactive, mask=0) witness action.
     assert not torch.allclose(candidate_active_logits, expected_clean, **tol)
 
 
+def test_sample_with_a_site_active_as_both_candidate_and_witness_in_the_same_row(model, tokenizer, datasets, sites):
+    """``check_mask_coverage`` only checks each mapping against its own pool; it
+    never checks ``candidate_masks`` against ``witness_masks`` for a shared
+    site, and neither does anything else in ``sample()``.
+    ``test_sample_with_candidates_witness_shares_a_site_with_a_candidate``
+    above deliberately keeps every row's two masks mutually exclusive for
+    ``primary``, so it never exercises a row where both are 1 at once.
+    ``Query``'s docstring places the burden of avoiding this on the caller
+    (``WitnessSampler``'s self-exclusion does it automatically; the raw
+    ``candidate_masks``/``witness_masks`` dicts this test builds by hand do
+    not), so this silent resolution deserves a test pinning down its exact
+    behavior: ``sample()`` nests ``do(candidate_actions)`` outside
+    ``do(witness_actions)``, so the inner witness action always wins and the
+    candidate patch is fully discarded for that site, with no error, warning,
+    or NaN.
+    """
+    primary, base = sites["primary"], sites["base"]
+    s = _build_sampler(model, tokenizer, datasets, sites, candidates=[base, primary], witnesses=[primary], n_pairs=1)
+    clean_vals, alt_vals = s.clean(), s.alternative()
+
+    result = s.sample(
+        {base: torch.tensor([0.0]), primary: torch.tensor([1.0])},
+        witness_masks={primary: torch.tensor([1.0])},
+        trace=True,
+    )
+
+    assert not torch.isnan(result.logits).any()
+    actual = site_value(result, primary, world=0, shape=clean_vals[primary].shape)
+    tol = {"atol": 1e-3, "rtol": 1e-4}
+    # The witness action (revert to clean) wins over the candidate action
+    # (patch to alternative): the site ends up clean, not alternative.
+    torch.testing.assert_close(actual, clean_vals[primary], **tol)
+    assert not torch.allclose(actual, alt_vals[primary], **tol)
+
+
 def test_witness_masks_none_is_a_true_no_op(sampler, sites):
-    """witness_masks defaults to None -- omitting it, passing None explicitly,
+    """witness_masks defaults to None. Omitting it, passing None explicitly,
     and passing {} must all produce identical results when query.witnesses is
     empty (as it is for the shared ``sampler`` fixture)."""
     n = 4
@@ -417,7 +452,7 @@ def test_witness_masks_none_is_a_true_no_op(sampler, sites):
 
 
 def test_harvest_detaches_every_site_from_the_autograd_graph(sampler):
-    """harvest()'s forward pass must run under torch.no_grad() -- nothing
+    """harvest()'s forward pass must run under torch.no_grad(). Nothing
     downstream ever differentiates through clean()/alternative(); sample()
     builds its own fresh graph for its mask-to-loss path via BatchedAction's
     blend."""
@@ -429,11 +464,11 @@ def test_harvest_detaches_every_site_from_the_autograd_graph(sampler):
 
 
 def test_harvest_values_match_an_independent_no_grad_forward_pass(sampler, sites):
-    """Detaching and cloning must not change a single harvested number -- and
+    """Detaching and cloning must not change a single harvested number, and
     neither must gating the forward pass itself with torch.no_grad(): compared
     against both a no_grad reference pass and a grad-enabled one, since only
-    the latter can show that no_grad() didn't also change the NUMBERS, not
-    just whether a graph got built."""
+    the latter can show that no_grad() left the NUMBERS themselves alone,
+    beyond merely whether a graph got built."""
     n_s, values = _independent_no_grad_forward(sampler)
     for site in (sites["base"], sites["primary"], sites["backup"]):
         assert torch.equal(sampler.clean()[site], values[site][:n_s])
@@ -449,7 +484,7 @@ def test_harvest_values_match_an_independent_no_grad_forward_pass(sampler, sites
 def test_sample_gradient_path_survives_a_detached_harvest(sampler, query):
     """A learnable candidate mask's gradient flows through sample()'s own
     BatchedAction blend, not through clean()/alternative()'s (now detached)
-    harvest-time graph -- so gating harvest()'s forward pass with no_grad()
+    harvest-time graph. So gating harvest()'s forward pass with no_grad()
     must not break loss.backward() on a downstream learnable sampler."""
     n_worlds = 3
     mask_logits = {site: torch.nn.Parameter(torch.zeros(n_worlds)) for site in query.candidates}
@@ -468,8 +503,8 @@ def test_harvested_site_storage_matches_its_own_narrow_shape(sampler, sites):
     """``primary`` is a head+position-sliced site: ``dist.Delta(...).rsample()``
     aliases the sliced view of the full residual stream (see wrapper.py's
     ``_sample_tree``), so an un-cloned pool entry would still carry the whole
-    parent activation's storage -- e.g. GPT-2's full 768-wide hidden state,
-    not just this one 64-wide head. After harvest()'s ``.clone()``, the site's
+    parent activation's storage: GPT-2's full 768-wide hidden state,
+    well beyond this one 64-wide head. After harvest()'s ``.clone()``, the site's
     storage must be sized to the narrow (cloned) tensor only: ``clean()``/
     ``alternative()`` are themselves row-slices of that one clone (one for
     enc_s's rows, one for enc_n's), so together they account for its entire
@@ -501,7 +536,7 @@ def test_logits_event_dim_matches_the_full_tensor_ndim_it_replaces(sampler, site
 
 
 def test_logits_site_kept_when_also_a_candidate(model, tokenizer, datasets, sites):
-    """Edge case: logits_site coinciding with a candidate/witness -- sample()
+    """Edge case: logits_site coinciding with a candidate/witness. sample()
     still reads clean[logits_site]/alternative[logits_site] as a real
     intervention value in that case, so harvest() must not omit it the way
     it does by default."""
@@ -526,13 +561,13 @@ def test_split_heads_none_default_is_noop(model, tokenizer, datasets, sites):
     logits_site = sites["logits"]
 
     # Sampler 1: constructed without passing split_heads (omitted, defaults to None)
-    star, prime = datasets
+    clean, alternative = datasets
     n_pairs = len(query.i_s)
-    toks_s = star.toks[:n_pairs]
-    toks_n = prime.toks[:n_pairs]
+    toks_s = clean.toks[:n_pairs]
+    toks_n = alternative.toks[:n_pairs]
     enc_s = {"input_ids": toks_s, "attention_mask": torch.ones_like(toks_s)}
     enc_n = {"input_ids": toks_n, "attention_mask": torch.ones_like(toks_n)}
-    target_ids = torch.tensor([[star.io_tokenIDs[0]]])
+    target_ids = torch.tensor([[clean.correct_tokenIDs[0]]])
 
     sampler_default = LLMSampler(
         model,
@@ -562,7 +597,7 @@ def test_split_heads_none_default_is_noop(model, tokenizer, datasets, sites):
     assert sampler_default._traced_sites == sampler_explicit_none._traced_sites
 
     # Both must produce the same trace-site count (same number of pyro.sample sites).
-    # Count ALL sample sites in the trace (not just the harvested ones), which
+    # Count every sample site in the trace, harvested or not, which
     # directly verifies that omitting split_heads and passing split_heads=None
     # produce identical traced site counts.
     batch = {k: torch.cat([enc_s[k], enc_n[k]], dim=0) for k in enc_s}
@@ -601,13 +636,13 @@ def test_split_heads_with_none_entry_disables_head_splitting(model, tokenizer, d
     logits_site = sites["logits"]
 
     # Prepare shared inputs
-    star, prime = datasets
+    clean, alternative = datasets
     n_pairs = len(query.i_s)
-    toks_s = star.toks[:n_pairs]
-    toks_n = prime.toks[:n_pairs]
+    toks_s = clean.toks[:n_pairs]
+    toks_n = alternative.toks[:n_pairs]
     enc_s = {"input_ids": toks_s, "attention_mask": torch.ones_like(toks_s)}
     enc_n = {"input_ids": toks_n, "attention_mask": torch.ones_like(toks_n)}
-    target_ids = torch.tensor([[star.io_tokenIDs[0]]])
+    target_ids = torch.tensor([[clean.correct_tokenIDs[0]]])
 
     # Sampler 1: default behavior (head-splitting enabled for c_proj)
     sampler_default = LLMSampler(
@@ -632,7 +667,7 @@ def test_split_heads_with_none_entry_disables_head_splitting(model, tokenizer, d
         split_heads={c_proj_unsliced: None},
     )
 
-    # Count ALL sample sites in the trace (not just the harvested ones), which
+    # Count every sample site in the trace, harvested or not, which
     # reflects the actual head-splitting effect
     batch = {k: torch.cat([enc_s[k], enc_n[k]], dim=0) for k in enc_s}
 
@@ -655,15 +690,15 @@ def test_split_heads_with_none_entry_disables_head_splitting(model, tokenizer, d
 def test_batch_size_subbatch_matches_a_fresh_smaller_harvest(model, tokenizer, datasets, sites):
     """The real correctness bar: subbatching an existing, larger harvest by
     `batch_size` must reproduce exactly what a second, independently-constructed
-    `LLMSampler` -- harvested on only the drawn pair_indices' prompts -- would
-    produce. Also checks that the returned SampleResult's batch axis is sized
+    `LLMSampler` would produce if harvested on only the drawn pair_indices'
+    prompts. Also checks that the returned SampleResult's batch axis is sized
     to `batch_size`, not the full harvested pool.
     """
     candidate_site, logits_site = sites["primary"], sites["logits"]
-    star, prime = datasets
+    clean, alternative = datasets
 
-    full_query = make_query((star, prime), candidates=[candidate_site])
-    full_sampler = build_llm_sampler(model, tokenizer, (star, prime), full_query, logits_site)
+    full_query = make_query((clean, alternative), candidates=[candidate_site])
+    full_sampler = build_llm_sampler(model, tokenizer, (clean, alternative), full_query, logits_site)
     pool_size = full_sampler.n_pairs
 
     masks = independent_bernoulli_masks([candidate_site], 3)
@@ -682,10 +717,10 @@ def test_batch_size_subbatch_matches_a_fresh_smaller_harvest(model, tokenizer, d
         witnesses=[],
         target_tokens=[full_query.target_tokens[i] for i in pair_indices.tolist()],
     )
-    toks_s, toks_n = star.toks[pair_indices], prime.toks[pair_indices]
+    toks_s, toks_n = clean.toks[pair_indices], alternative.toks[pair_indices]
     enc_s = {"input_ids": toks_s, "attention_mask": torch.ones_like(toks_s)}
     enc_n = {"input_ids": toks_n, "attention_mask": torch.ones_like(toks_n)}
-    target_ids = torch.tensor([[star.io_tokenIDs[i]] for i in pair_indices.tolist()])
+    target_ids = torch.tensor([[clean.correct_tokenIDs[i]] for i in pair_indices.tolist()])
     small_sampler = LLMSampler(
         model, sub_query, logits_site, enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer
     )
@@ -702,15 +737,15 @@ def test_batch_size_subbatch_matches_a_fresh_smaller_harvest(model, tokenizer, d
 
 def test_batch_size_subbatch_forwards_only_the_requested_rows(model, tokenizer, sites):
     """sample() must not force every call to forward the *entire* harvested
-    pool: the property that actually matters -- cost tracks `batch_size`, not
-    the harvested pool size -- is checked directly here by spying on the row
-    count `self.pm` is actually called with, rather than via wall-clock
-    timing (12 real GPT-2 forward passes, slow and load-sensitive on a
-    contended runner).
+    pool. The property that actually matters, that cost scales with
+    `batch_size` and not the harvested pool size, is checked directly here
+    by spying on the row count `self.pm` is called with. That avoids
+    wall-clock timing (12 real GPT-2 forward passes, slow and
+    load-sensitive on a contended runner).
     """
-    star, prime = make_ioi_dataset(N=40, tokenizer=tokenizer, seed=7)
-    query = make_query((star, prime), candidates=[sites["primary"]])
-    big_sampler = build_llm_sampler(model, tokenizer, (star, prime), query, sites["logits"])
+    clean, alternative = make_ioi_dataset(N=40, tokenizer=tokenizer, seed=7)
+    query = make_query((clean, alternative), candidates=[sites["primary"]])
+    big_sampler = build_llm_sampler(model, tokenizer, (clean, alternative), query, sites["logits"])
 
     seen_row_counts: list[int] = []
     original_pm = big_sampler.pm
@@ -738,14 +773,14 @@ def test_batch_size_subbatch_forwards_only_the_requested_rows(model, tokenizer, 
 def test_sample_raises_on_missing_candidate_mask(sampler):
     masks = independent_bernoulli_masks(sampler.sites, 3)
     del masks[sampler.sites[0]]
-    with pytest.raises(ValueError, match="candidate_masks must cover exactly query.candidates"):
+    with pytest.raises(ValueError, match="candidate_masks must cover exactly its pool"):
         sampler.sample(masks)
 
 
 def test_sample_raises_on_extra_candidate_mask(sampler):
     masks = independent_bernoulli_masks(sampler.sites, 3)
     masks["not_a_real_site"] = torch.zeros(3)
-    with pytest.raises(ValueError, match="candidate_masks must cover exactly query.candidates"):
+    with pytest.raises(ValueError, match="candidate_masks must cover exactly its pool"):
         sampler.sample(masks)
 
 
@@ -753,7 +788,7 @@ def test_sample_raises_on_unexpected_witness_mask(sampler, sites):
     """query.witnesses is empty for the shared ``sampler`` fixture, so any
     non-empty witness_masks is already "extra"."""
     masks = independent_bernoulli_masks(sampler.sites, 3)
-    with pytest.raises(ValueError, match="witness_masks must cover exactly query.witnesses"):
+    with pytest.raises(ValueError, match="witness_masks must cover exactly its pool"):
         sampler.sample(masks, witness_masks={sites["primary"]: torch.zeros(3)})
 
 
@@ -773,10 +808,10 @@ def test_sample_raises_on_wrong_shaped_mask(sampler):
 
 def _fresh_unharvested_sampler(model, tokenizer, datasets, sites):
     query = make_query(datasets, candidates=[sites["primary"]], n_pairs=1)
-    star, prime = datasets
-    enc_s = {"input_ids": star.toks[:1], "attention_mask": torch.ones_like(star.toks[:1])}
-    enc_n = {"input_ids": prime.toks[:1], "attention_mask": torch.ones_like(prime.toks[:1])}
-    target_ids = torch.tensor([[star.io_tokenIDs[0]]])
+    clean, alternative = datasets
+    enc_s = {"input_ids": clean.toks[:1], "attention_mask": torch.ones_like(clean.toks[:1])}
+    enc_n = {"input_ids": alternative.toks[:1], "attention_mask": torch.ones_like(alternative.toks[:1])}
+    target_ids = torch.tensor([[clean.correct_tokenIDs[0]]])
     return LLMSampler(
         model, query, sites["logits"], enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer
     )
@@ -794,37 +829,42 @@ def test_clean_alternative_and_sample_raise_before_harvest(model, tokenizer, dat
 
 def test_init_raises_on_enc_row_count_mismatch(model, tokenizer, datasets, sites):
     query = make_query(datasets, candidates=[sites["primary"]], n_pairs=2)
-    star, prime = datasets
-    enc_s = {"input_ids": star.toks[:2], "attention_mask": torch.ones_like(star.toks[:2])}
-    enc_n = {"input_ids": prime.toks[:1], "attention_mask": torch.ones_like(prime.toks[:1])}  # 1 row, query pairs 2
-    target_ids = torch.tensor([[tid] for tid in star.io_tokenIDs[:2]])
+    clean, alternative = datasets
+    enc_s = {"input_ids": clean.toks[:2], "attention_mask": torch.ones_like(clean.toks[:2])}
+    enc_n = {
+        "input_ids": alternative.toks[:1],
+        "attention_mask": torch.ones_like(alternative.toks[:1]),
+    }  # 1 row, query pairs 2
+    target_ids = torch.tensor([[tid] for tid in clean.correct_tokenIDs[:2]])
     with pytest.raises(ValueError, match="enc_n has"):
         LLMSampler(model, query, sites["logits"], enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer)
 
 
 def test_init_raises_on_enc_sequence_length_mismatch(model, tokenizer, datasets, sites):
     query = make_query(datasets, candidates=[sites["primary"]], n_pairs=1)
-    star, prime = datasets
-    enc_s = {"input_ids": star.toks[:1], "attention_mask": torch.ones_like(star.toks[:1])}
-    shorter = prime.toks[:1, :-1]
+    clean, alternative = datasets
+    enc_s = {"input_ids": clean.toks[:1], "attention_mask": torch.ones_like(clean.toks[:1])}
+    shorter = alternative.toks[:1, :-1]
     enc_n = {"input_ids": shorter, "attention_mask": torch.ones_like(shorter)}
-    target_ids = torch.tensor([[star.io_tokenIDs[0]]])
+    target_ids = torch.tensor([[clean.correct_tokenIDs[0]]])
     with pytest.raises(ValueError, match="same sequence length"):
         LLMSampler(model, query, sites["logits"], enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer)
 
 
 def test_init_raises_on_target_ids_shape_mismatch(model, tokenizer, datasets, sites):
     query = make_query(datasets, candidates=[sites["primary"]], n_pairs=1, target_tokens=[["io"]])
-    star, prime = datasets
-    enc_s = {"input_ids": star.toks[:1], "attention_mask": torch.ones_like(star.toks[:1])}
-    enc_n = {"input_ids": prime.toks[:1], "attention_mask": torch.ones_like(prime.toks[:1])}
-    target_ids = torch.tensor([[star.io_tokenIDs[0], star.io_tokenIDs[0]]])  # (1, 2), query.target_tokens is (1, 1)
+    clean, alternative = datasets
+    enc_s = {"input_ids": clean.toks[:1], "attention_mask": torch.ones_like(clean.toks[:1])}
+    enc_n = {"input_ids": alternative.toks[:1], "attention_mask": torch.ones_like(alternative.toks[:1])}
+    target_ids = torch.tensor(
+        [[clean.correct_tokenIDs[0], clean.correct_tokenIDs[0]]]
+    )  # (1, 2), query.target_tokens is (1, 1)
     with pytest.raises(ValueError, match="target_ids must have shape"):
         LLMSampler(model, query, sites["logits"], enc_s=enc_s, enc_n=enc_n, target_ids=target_ids, tokenizer=tokenizer)
 
 
 def test_base_factual_is_the_default_and_matches_explicit_factual(sampler):
-    """base defaults to "factual"; passing it explicitly must be identical --
+    """base defaults to "factual"; passing it explicitly must be identical,
     a pure regression guard for the new parameter's default."""
     masks = independent_bernoulli_masks(sampler.sites, 5)
     pyro.set_rng_seed(0)
@@ -836,7 +876,7 @@ def test_base_factual_is_the_default_and_matches_explicit_factual(sampler):
 
 def test_base_alternative_all_zero_matches_alternative_activations(sampler, sites):
     """base="alternative" with every mask off must reproduce the untouched
-    alternative-prompt pass -- the mirror of test_alt_world_matches_alternative_activations."""
+    alternative-prompt pass: the mirror of test_alt_world_matches_alternative_activations."""
     n_s, values = _independent_no_grad_forward(sampler)
     zero_masks = {site: torch.zeros(1) for site in sampler.sites}
     result = sampler.sample(zero_masks, base="alternative")
@@ -846,7 +886,7 @@ def test_base_alternative_all_zero_matches_alternative_activations(sampler, site
 
 def test_base_alternative_candidate_forces_clean_value(sampler, sites):
     """Under base="alternative", a candidate mask=1 must force its site to
-    its own CLEAN value clean[site] -- the flipped mirror of base="factual",
+    its own CLEAN value clean[site]: the flipped mirror of base="factual",
     where mask=1 forces alternative[site] instead."""
     site = sites["primary"]
     clean_vals = sampler.clean()
@@ -859,7 +899,7 @@ def test_base_alternative_candidate_forces_clean_value(sampler, sites):
 
 def test_base_alternative_witness_pins_to_alternative_value(model, tokenizer, datasets, sites):
     """Under base="alternative", a witness mask=1 must pin its site to its
-    own ALTERNATIVE value alternative[site] -- the flipped mirror of
+    own ALTERNATIVE value alternative[site]: the flipped mirror of
     base="factual", where witness mask=1 pins to clean[site] instead."""
     base_site, primary = sites["base"], sites["primary"]
     witness_sampler = _build_sampler(
@@ -887,8 +927,8 @@ def test_base_rejects_invalid_value(sampler):
 
 
 def test_base_alternative_respects_batch_size_subsampling(sampler, sites):
-    """batch_size subsampling must slice enc_n (not just enc_s) when
-    base="alternative" -- otherwise the forward pass would run on the wrong
+    """batch_size subsampling must slice enc_n as well as enc_s when
+    base="alternative", or the forward pass would run on the wrong
     rows relative to the sliced clean/alternative activations."""
     assert sampler.n_pairs > 2, "test needs a pool bigger than the subsample"
     zero_masks = {site: torch.zeros(1) for site in sampler.sites}
@@ -918,8 +958,8 @@ def test_base_both_returns_a_factual_alternative_pair(sampler):
 
 
 def test_base_both_matches_two_separate_factual_and_alternative_calls(sampler):
-    """base="both" must be a pure batching optimization -- scoring both
-    directions in one forward pass -- not a different computation. Given the
+    """base="both" must be a pure batching optimization, scoring both
+    directions in one forward pass without changing the computation. Given the
     same fixed masks (no randomness once masks are fixed), it must reproduce
     exactly what two separate base="factual"/base="alternative" calls
     produce."""
@@ -948,18 +988,18 @@ def test_base_both_shares_indicators_and_pair_indices_between_the_two_halves(sam
 
 def test_base_both_trace_covers_both_halves(sampler):
     """trace=True together with base="both" must still attach a usable
-    trace/bwc -- both halves came from the same underlying forward pass."""
+    trace/bwc: both halves came from the same underlying forward pass."""
     masks = independent_bernoulli_masks(sampler.sites, 2)
     factual, alternative = sampler.sample(masks, base="both", trace=True)
     assert factual.trace is not None and factual.bwc is not None
     assert alternative.trace is not None and alternative.bwc is not None
-    # Same underlying trace/bwc object -- one forward pass, not two.
+    # Same underlying trace/bwc object: one forward pass, not two.
     assert factual.trace is alternative.trace
     assert factual.bwc is alternative.bwc
 
 
 # ---------------------------------------------------------------------------
-# pair_indices: exact caller-supplied pairs, instead of a fresh random draw.
+# pair_indices: exact caller-supplied pairs, in place of a fresh random draw.
 # ---------------------------------------------------------------------------
 
 

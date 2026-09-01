@@ -8,14 +8,22 @@ between them plus the gap between two draws.
 import torch
 
 from hydra.learning.junta import JuntaLearner
+from hydra.utils.io import SampleResult
 
 STEPS = 4
+
+
+def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torch.Tensor:
+    # base="factual" (the default) is used throughout this module, so a bare
+    # SampleResult always arrives here.
+    assert isinstance(result, SampleResult)
+    return result.target_logits[..., 0].mean(dim=-1)
 
 
 def _learner(make_pci, *, seed: int | None = 0, device: str = "cpu") -> JuntaLearner:
     return JuntaLearner(
         make_pci(k=2, device=device),
-        lambda result: result.target_logits[..., 0].mean(dim=-1),
+        _objective,
         total_steps=STEPS,
         k_ladder=[2],
         candidate_subsets_per_step=3,

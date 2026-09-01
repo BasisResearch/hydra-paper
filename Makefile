@@ -13,6 +13,9 @@ test: FORCE
 test_notebooks: FORCE
 	./scripts/test_notebooks.sh
 
+test_experiments_smoke: FORCE
+	./scripts/test_experiment_smoke.sh
+
 coverage: FORCE
 	xdg-open tests/coverage/index.html
 
@@ -21,4 +24,4 @@ install-hooks:
 
 FORCE:
 
-.PHONY: lint format test test_notebooks coverage install-hooks
+.PHONY: lint format test test_notebooks test_experiments_smoke coverage install-hooks

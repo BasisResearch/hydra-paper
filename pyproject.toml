@@ -40,7 +40,14 @@ exclude = ["build", ".*/conftest\\.py"]
 files = ["hydra/", "tests/"]
 
 [tool.pytest.ini_options]
-addopts = "--doctest-modules --durations=10 -n auto --dist=loadgroup"
+# No -n: a worker costs more than the work it gets. The tests are small tensors
+# on toy models, single-core-bound (99% CPU serial), so xdist buys no
+# parallelism it does not already have and each worker re-pays the torch/pyro
+# import and its module fixtures. Measured on tests/estimands/test_mediation.py,
+# CPU only: 1.7s serial, 7.2s at -n 12 with one thread per worker, 18.7s at
+# -n 12 with torch's default 12 (144 threads on 24 cores, spinning). Whole
+# suite: 163s serial against 256s at -n auto.
+addopts = "--doctest-modules --durations=10"
 testpaths = ["tests"]
 markers = [
     "gpt2: exercises the real pretrained GPT-2 checkpoint (downloads on first run, then reads from the local HuggingFace cache); deselect with -m \"not gpt2\" in network-constrained environments.",
@@ -70,3 +77,11 @@ extend-ignore = ["E203"]
 [tool.setuptools.packages.find]
 include = ["hydra*"]
 exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+"hydra" = [
+    "data/sva/*.json",
+    "data/arithmetic_addition/*.json",
+    "data/arithmetic_subtraction/*.json",
+    "data/greater_than/*.csv",
+]
