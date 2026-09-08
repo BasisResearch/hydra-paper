@@ -1,6 +1,6 @@
 """Fixtures for hydra.learning tests.
 
-The PCI behind ``make_pci`` is parametrized over three backends, the first two
+The PCI behind ``make_pci`` is parametrized over four backends, the first two
 the same split as tests/test_pci.py:
 
 - ``toygpt``: :class:`~hydra.models.toy.ToyLM`, weight-free and tokenizer
@@ -10,6 +10,9 @@ the same split as tests/test_pci.py:
 - ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
   toy prompts, so the learner runs against grouped-query attention and
   ``o_proj:in`` head sites. No download.
+- ``llama``: a small randomly-initialized ``LlamaForCausalLM`` over the same
+  toy prompts, same GQA shape as Qwen3 but without ``q_norm``/``k_norm``.
+  No download.
 
 All three give an 8-candidate pool (2 layers by 4 heads), enough for a ladder
 with more than one rung.
@@ -21,7 +24,7 @@ from typing import Literal, NamedTuple
 
 import pytest
 import torch
-from transformers import Qwen3Config, Qwen3ForCausalLM
+from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
 
 from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.models.toy import ToyLM, ToyTokenizer
@@ -108,6 +111,42 @@ def _qwen3_ingredients() -> Ingredients:
     )
 
 
+def _llama_ingredients() -> Ingredients:
+    """Real Llama attention over the toy corpus, with a matching toy vocabulary.
+
+    Same GQA shape as Qwen3 (4 query heads, 2 key/value heads) but without
+    ``q_norm``/``k_norm``.  Exercises the Llama rank-agnostic patch through
+    the full JuntaLearner pipeline.
+    """
+    i_s, i_n = _prompt_pairs()
+    tokenizer = ToyTokenizer(i_s + i_n)
+    torch.manual_seed(0)
+    model = LlamaForCausalLM(
+        LlamaConfig(
+            hidden_size=16,
+            intermediate_size=32,
+            num_hidden_layers=N_LAYERS,
+            num_attention_heads=N_HEADS,
+            num_key_value_heads=2,
+            head_dim=4,
+            vocab_size=tokenizer.vocab_size,
+        )
+    )
+    model.eval()
+    return Ingredients(
+        model=model,
+        tokenizer=tokenizer,
+        i_s=i_s,
+        i_n=i_n,
+        candidates=[
+            f"model.layers.{layer}.self_attn.o_proj:in:head{head}"
+            for layer in range(N_LAYERS)
+            for head in range(N_HEADS)
+        ],
+        target_tokens=[["ball"]] * len(i_s),
+    )
+
+
 @pytest.fixture(scope="module")
 def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     """Built once per module and reused by every ``make_pci`` call in it.
@@ -140,6 +179,7 @@ def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     params=[
         pytest.param("toygpt", id="toygpt"),
         pytest.param("qwen3", id="qwen3"),
+        pytest.param("llama", id="llama"),
         pytest.param(
             "gpt2",
             marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")],
@@ -153,7 +193,7 @@ def model_kind(request: pytest.FixtureRequest) -> str:
 
 @pytest.fixture
 def ingredients(model_kind: str, request: pytest.FixtureRequest) -> Ingredients:
-    builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients}
+    builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients, "llama": _llama_ingredients}
     builder = builders.get(model_kind)
     return builder() if builder else request.getfixturevalue("gpt2_ingredients")
 

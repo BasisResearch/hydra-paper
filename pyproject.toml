@@ -51,6 +51,7 @@ addopts = "--doctest-modules --durations=10"
 testpaths = ["tests"]
 markers = [
     "gpt2: exercises the real pretrained GPT-2 checkpoint (downloads on first run, then reads from the local HuggingFace cache); deselect with -m \"not gpt2\" in network-constrained environments.",
+    "llama: exercises the real pretrained Llama 3.1 8B checkpoint (downloads on first run, ~16GB in float16); deselect with -m \"not llama\" in memory- or network-constrained environments.",
 ]
 
 [tool.coverage.run]

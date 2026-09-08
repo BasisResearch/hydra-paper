@@ -19,9 +19,10 @@ import copy
 
 import pytest
 import torch
-from transformers import GPT2LMHeadModel, GPT2TokenizerFast  # type: ignore[attr-defined]
+from transformers import AutoTokenizer, GPT2LMHeadModel, GPT2TokenizerFast, LlamaForCausalLM  # type: ignore[attr-defined]
 
 from hydra.models.gpt2 import make_rank_agnostic
+from hydra.models.llama import make_rank_agnostic as llama_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
 
 DEVICES = (
@@ -59,6 +60,30 @@ def stock_gpt2() -> GPT2LMHeadModel:
 def rank_agnostic_gpt2(stock_gpt2: GPT2LMHeadModel) -> GPT2LMHeadModel:
     model = copy.deepcopy(stock_gpt2)
     make_rank_agnostic(model)
+    return model
+
+
+LLAMA_MODEL_NAME = "meta-llama/Llama-3.1-8B"
+
+
+@pytest.fixture(scope="session")
+def llama_tokenizer():
+    tok = AutoTokenizer.from_pretrained(LLAMA_MODEL_NAME)
+    tok.pad_token = tok.eos_token
+    return tok
+
+
+@pytest.fixture(scope="session")
+def stock_llama():
+    model = LlamaForCausalLM.from_pretrained(LLAMA_MODEL_NAME, torch_dtype=torch.float16)
+    model.eval()
+    return model
+
+
+@pytest.fixture(scope="session")
+def rank_agnostic_llama(stock_llama):
+    model = copy.deepcopy(stock_llama)
+    llama_make_rank_agnostic(model)
     return model
 
 
