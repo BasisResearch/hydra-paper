@@ -1,6 +1,6 @@
 """End-to-end tests for hydra.pci.PCI: graph, harvest, and sample in one call.
 
-Parametrized over three model classes, the same shape as
+Parametrized over four model classes, the same shape as
 tests/samplers/test_graph_candidates_integration.py's real-model integration
 tests, now driven entirely through ``PCI`` instead of hand-assembled
 ``CausalCandidateSampler``/``WitnessSampler``/``LLMSampler``:
@@ -10,6 +10,10 @@ tests, now driven entirely through ``PCI`` instead of hand-assembled
   :class:`~hydra.models.toy.ToyTokenizer`. Fast, runs every time.
 - ``gpt2``: real pretrained GPT-2 on a small IOI pool, same as the rest of
   the suite's ``gpt2``-marked tests. Downloads weights on first run.
+- ``llama``: a small randomly-initialized ``LlamaForCausalLM`` over the same
+  toy prompts and tokenizer. Grouped-query attention with four separate
+  projections (same site layout as Qwen3), but without Qwen3's
+  ``q_norm``/``k_norm``. Exercises the Llama rank-agnostic patch end to end.
 - ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
   toy prompts and tokenizer. Grouped-query attention with four separate
   projections, so it exercises a site layout neither of the others has, and
@@ -30,7 +34,7 @@ import pyro.poutine as poutine
 import pytest
 import torch
 from chirho.interventional.handlers import do
-from transformers import Qwen3Config, Qwen3ForCausalLM
+from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
 
 from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.graph import downstream_of
@@ -136,6 +140,47 @@ def _qwen3_ingredients() -> Ingredients:
     )
 
 
+def _llama_ingredients() -> Ingredients:
+    """Real Llama attention over the toy corpus.
+
+    Same approach as ``_qwen3_ingredients``: ``ToyTokenizer`` fixes the
+    vocabulary, ``LlamaConfig`` takes that size, so the architecture is genuine
+    while the weights stay random and local.  Llama uses the same site layout
+    as Qwen3 (``o_proj:in`` heads, four separate projections) and grouped-query
+    attention, but without Qwen3's ``q_norm``/``k_norm``.
+    """
+    i_s, i_n = _toy_prompt_pairs(6)
+    tokenizer = ToyTokenizer(i_s + i_n)
+    torch.manual_seed(0)
+    model = LlamaForCausalLM(
+        LlamaConfig(
+            hidden_size=16,
+            intermediate_size=32,
+            num_hidden_layers=2,
+            num_attention_heads=4,
+            num_key_value_heads=2,
+            head_dim=4,
+            vocab_size=tokenizer.vocab_size,
+        )
+    )
+    model.eval()
+    o_proj = "model.layers.0.self_attn.o_proj"
+    return Ingredients(
+        model=model,
+        tokenizer=tokenizer,
+        i_s=i_s,
+        i_n=i_n,
+        candidates=[f"{o_proj}:in:head0", f"{o_proj}:in:head1"],
+        target_tokens=[["ball"]] * len(i_s),
+        logits_site="lm_head:out:posEND",
+        candidate_k=1,
+        witness_k=2,
+        witness_mode="drop",
+        base_site="model.layers.0:in",
+        mlp_site="model.layers.0.mlp.down_proj:out",
+    )
+
+
 def _gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     """``request.getfixturevalue`` fetches tests/conftest.py's session-shared
     stock model/tokenizer on demand, instead of every ``ingredients`` request
@@ -176,11 +221,12 @@ def _gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     params=[
         pytest.param("toygpt", id="toygpt"),
         pytest.param("qwen3", id="qwen3"),
+        pytest.param("llama", id="llama"),
         pytest.param("gpt2", marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")], id="gpt2"),
     ],
 )
 def ingredients(request: pytest.FixtureRequest) -> Ingredients:
-    builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients}
+    builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients, "llama": _llama_ingredients}
     builder = builders.get(request.param)
     return builder() if builder else _gpt2_ingredients(request)
 
