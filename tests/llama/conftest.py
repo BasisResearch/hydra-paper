@@ -30,6 +30,12 @@ def llama_ioi_datasets(llama_tokenizer):
     return make_ioi_dataset(N=5, tokenizer=llama_tokenizer, seed=42)
 
 
+def _llama_device() -> str:
+    if torch.cuda.is_available():
+        return "cuda"
+    return "cpu"
+
+
 @pytest.fixture(scope="module")
 def llama_pci(llama_tokenizer, stock_llama, llama_ioi_datasets):
     """A PCI instance over the real Llama 3.1 8B on IOI, with a pool of late-layer
@@ -59,4 +65,5 @@ def llama_pci(llama_tokenizer, stock_llama, llama_ioi_datasets):
         witness_mode="drop",
         logits_site="lm_head:out:posEND",
         seed=0,
+        device=_llama_device(),
     )
