@@ -51,6 +51,9 @@ indirect-object-identification/
 experiments/rafal/nie/gpt2w/cache/
 experiments/rafal/nie/gpt2w/__pycache__/
 
+# iclear submission worksheets/notes - not part of the paper
+experiments/rafal/iclear/notes/
+
 # Paper draft lives in Overleaf. Only the figure code and the figures it
 # generates are tracked here; a re-include needs the parent dirs un-excluded,
 # so the paper dir is matched with /* rather than /.
