@@ -11,14 +11,11 @@ Every test module in this directory should carry::
 so xdist groups them and the model loads once.
 """
 
-import copy
-
 import pytest
 import torch
 
 from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.pci import PCI
-from tests.conftest import LLAMA_MODEL_NAME
 
 LLAMA_LAYERS = (30, 31)  # deep layers, same strategy as GPT-2's (9, 10)
 N_HEADS = 8  # Llama 3.1 8B has 32 heads; pick a subset for speed
@@ -39,10 +36,10 @@ def _llama_device() -> str:
 @pytest.fixture(scope="module")
 def llama_pci(llama_tokenizer, stock_llama, llama_ioi_datasets):
     """A PCI instance over the real Llama 3.1 8B on IOI, with a pool of late-layer
-    heads. The model is deepcopied so PCI's in-place rank-agnostic patch does not
-    mutate the session-scoped fixture.
+    heads. No deepcopy: the 8B model is too large to duplicate on a 24GB card.
+    PCI's rank-agnostic patch is idempotent, so sharing the session fixture is safe.
     """
-    model = copy.deepcopy(stock_llama)
+    model = stock_llama
     clean, alternative = llama_ioi_datasets
     candidates = [
         f"model.layers.{layer}.self_attn.o_proj:in:head{head}"

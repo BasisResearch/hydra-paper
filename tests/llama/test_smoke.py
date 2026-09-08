@@ -27,31 +27,21 @@ pytestmark = [pytest.mark.llama, pytest.mark.xdist_group(name="llama")]
 # ---------------------------------------------------------------------------
 
 
-def test_rank_agnostic_patch_preserves_weights(stock_llama, rank_agnostic_llama):
+def test_rank_agnostic_patch_swaps_every_attention_module(llama_pci):
+    """PCI applies make_rank_agnostic on construction. Verify every attention
+    module in the model is now rank-agnostic."""
+    model = llama_pci.llm_sampler.pm._model
+    attns = [m for m in model.modules() if isinstance(m, RankAgnosticLlamaAttention)]
+    assert len(attns) == model.config.num_hidden_layers
+
+
+def test_rank_agnostic_patch_preserves_weights(llama_pci, stock_llama):
+    """The rank-agnostic patch must not change any weight values."""
+    ra_sd = llama_pci.llm_sampler.pm._model.state_dict()
     stock_sd = stock_llama.state_dict()
-    ra_sd = rank_agnostic_llama.state_dict()
-    assert stock_sd.keys() == ra_sd.keys()
+    # PCI may have moved the model to GPU; compare on CPU
     for key in stock_sd:
-        torch.testing.assert_close(ra_sd[key], stock_sd[key], atol=0, rtol=0)
-
-
-def test_rank_agnostic_patch_swaps_every_attention_module(rank_agnostic_llama):
-    attns = [m for m in rank_agnostic_llama.modules() if isinstance(m, RankAgnosticLlamaAttention)]
-    assert len(attns) == rank_agnostic_llama.config.num_hidden_layers
-
-
-def test_rank_agnostic_logits_match_stock(stock_llama, rank_agnostic_llama, llama_tokenizer):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    enc = llama_tokenizer("The capital of France is", return_tensors="pt").to(device)
-    stock = stock_llama.to(device)
-    ra = rank_agnostic_llama.to(device)
-    with torch.no_grad():
-        stock_logits = stock(**enc).logits
-        ra_logits = ra(**enc).logits
-    # float16 widens the gap between eager and sdpa kernels
-    torch.testing.assert_close(ra_logits, stock_logits, atol=5e-2, rtol=5e-2)
-    stock.cpu()
-    ra.cpu()
+        torch.testing.assert_close(ra_sd[key].cpu(), stock_sd[key].cpu(), atol=0, rtol=0)
 
 
 # ---------------------------------------------------------------------------

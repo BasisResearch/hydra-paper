@@ -22,7 +22,6 @@ import torch
 from transformers import AutoTokenizer, GPT2LMHeadModel, GPT2TokenizerFast, LlamaForCausalLM  # type: ignore[attr-defined]
 
 from hydra.models.gpt2 import make_rank_agnostic
-from hydra.models.llama import make_rank_agnostic as llama_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
 
 DEVICES = (
@@ -75,15 +74,14 @@ def llama_tokenizer():
 
 @pytest.fixture(scope="session")
 def stock_llama():
+    """The real Llama 3.1 8B, loaded once in float16 on CPU.
+
+    At ~16GB this already fills most of a 24GB card, so it stays on CPU until
+    a test or fixture moves it. No deepcopy: PCI's rank-agnostic patch is
+    idempotent and the session fixture is shared read-only otherwise.
+    """
     model = LlamaForCausalLM.from_pretrained(LLAMA_MODEL_NAME, torch_dtype=torch.float16)
     model.eval()
-    return model
-
-
-@pytest.fixture(scope="session")
-def rank_agnostic_llama(stock_llama):
-    model = copy.deepcopy(stock_llama)
-    llama_make_rank_agnostic(model)
     return model
 
 
