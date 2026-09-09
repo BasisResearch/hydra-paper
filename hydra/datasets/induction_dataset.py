@@ -44,7 +44,7 @@ def _single_token_words(tokenizer) -> list[str]:
     seen: set[str] = set()
     words = []
     for w in _WORD_POOL:
-        if w not in seen and len(tokenizer(" " + w).input_ids) == 1:
+        if w not in seen and len(tokenizer(" " + w, add_special_tokens=False).input_ids) == 1:
             seen.add(w)
             words.append(w)
     return words
