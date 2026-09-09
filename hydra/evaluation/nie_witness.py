@@ -745,6 +745,7 @@ class NieWitnessConfig:
     score_prompt_batch: int | None = None
     figure_dpi: int = 300
     device: str | None = None
+    torch_dtype: str | None = None
     root: Path = Path("runs")
     smoke: bool = False
 
@@ -1382,7 +1383,10 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         return sum(known) if known else float("nan")
 
     def _fresh_model(self) -> torch.nn.Module:
-        model = AutoModelForCausalLM.from_pretrained(self.config.model_name)
+        kwargs: dict[str, Any] = {}
+        if self.config.torch_dtype is not None:
+            kwargs["torch_dtype"] = getattr(torch, self.config.torch_dtype)
+        model = AutoModelForCausalLM.from_pretrained(self.config.model_name, **kwargs)
         model.eval()
         return model
 
