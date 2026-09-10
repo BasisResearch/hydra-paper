@@ -15,16 +15,57 @@ import torch
 
 from hydra.estimands.mediation import natural_indirect_effect
 from hydra.learning.junta import JuntaLearner
-from hydra.models.llama import RankAgnosticLlamaAttention
+from hydra.models.llama import RankAgnosticLlamaAttention, make_rank_agnostic
 from hydra.utils.heads import ARCH_REGISTRY
-from tests.llama.conftest import POOL_SIZE
 
 pytestmark = [pytest.mark.llama, pytest.mark.xdist_group(name="llama")]
+
+# Varying lengths so a position-dependent bug in the world-safe position_ids
+# patch (see hydra/models/llama.py's _install_world_safe_forward) wouldn't
+# hide behind a single short prompt.
+_LOGIT_MATCH_PROMPTS = [
+    "The capital of France is",
+    "Water boils at a temperature of",
+    "Alice gave the ball to Bob, and then Bob gave the ball to",
+]
 
 
 # ---------------------------------------------------------------------------
 # Rank-agnostic patch on the real checkpoint
 # ---------------------------------------------------------------------------
+
+
+def test_rank_agnostic_patch_logits_match_stock(stock_llama, llama_tokenizer):
+    """``make_rank_agnostic`` must be a no-op on ordinary (non-counterfactual)
+    input: same logits before and after, for several prompts of different
+    lengths.
+
+    Must run before any test that builds ``llama_pci`` — that fixture patches
+    this same session-scoped ``stock_llama`` in place (no deepcopy: an 8B
+    model doesn't fit twice on a 24GB card), so capturing "stock" logits
+    afterward would compare a patched model against itself. This file has no
+    ``pytest-randomly`` (see ``pyproject.toml``), so definition order is
+    deterministic; keep this the first test below.
+    """
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = stock_llama.to(device)
+
+    stock_logits = []
+    with torch.no_grad():
+        for prompt in _LOGIT_MATCH_PROMPTS:
+            enc = llama_tokenizer(prompt, return_tensors="pt").to(device)
+            stock_logits.append(model(**enc).logits.clone())
+
+    make_rank_agnostic(model)
+
+    with torch.no_grad():
+        for prompt, expected in zip(_LOGIT_MATCH_PROMPTS, stock_logits, strict=True):
+            enc = llama_tokenizer(prompt, return_tensors="pt").to(device)
+            patched_logits = model(**enc).logits
+            # float16 widens the gap between eager and sdpa kernels.
+            torch.testing.assert_close(patched_logits, expected, atol=5e-2, rtol=5e-2)
+
+    model.cpu()
 
 
 def test_rank_agnostic_patch_swaps_every_attention_module(llama_pci):

@@ -19,9 +19,16 @@ import copy
 
 import pytest
 import torch
-from transformers import AutoTokenizer, GPT2LMHeadModel, GPT2TokenizerFast, LlamaForCausalLM  # type: ignore[attr-defined]
+from transformers import (  # type: ignore[attr-defined]
+    AutoTokenizer,
+    GPT2LMHeadModel,
+    GPT2TokenizerFast,
+    LlamaForCausalLM,
+    Qwen3ForCausalLM,
+)
 
 from hydra.models.gpt2 import make_rank_agnostic
+from hydra.models.qwen3 import make_rank_agnostic as qwen3_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
 
 DEVICES = (
@@ -82,6 +89,37 @@ def stock_llama():
     """
     model = LlamaForCausalLM.from_pretrained(LLAMA_MODEL_NAME, torch_dtype=torch.float16)
     model.eval()
+    return model
+
+
+QWEN3_MODEL_NAME = "Qwen/Qwen3-1.7B-Base"
+
+
+@pytest.fixture(scope="session")
+def qwen3_tokenizer():
+    tok = AutoTokenizer.from_pretrained(QWEN3_MODEL_NAME)
+    tok.pad_token = tok.eos_token
+    return tok
+
+
+@pytest.fixture(scope="session")
+def stock_qwen3():
+    """The real Qwen3 1.7B, loaded once in float16.
+
+    Unlike ``stock_llama``, ~1.7B params (~3.4GB in float16) comfortably
+    fits twice in memory, so ``rank_agnostic_qwen3`` below can deepcopy it
+    the way ``rank_agnostic_gpt2`` does, rather than Llama's share-in-place
+    workaround.
+    """
+    model = Qwen3ForCausalLM.from_pretrained(QWEN3_MODEL_NAME, torch_dtype=torch.float16)
+    model.eval()
+    return model
+
+
+@pytest.fixture(scope="session")
+def rank_agnostic_qwen3(stock_qwen3: Qwen3ForCausalLM) -> Qwen3ForCausalLM:
+    model = copy.deepcopy(stock_qwen3)
+    qwen3_make_rank_agnostic(model)
     return model
 
 

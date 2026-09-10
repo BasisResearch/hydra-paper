@@ -1,4 +1,5 @@
 .venv/
+.envrc
 site/
 __pycache__/
 CLAUDE.md
