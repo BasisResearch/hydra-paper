@@ -214,9 +214,19 @@ class _ScorerMixin(_WorldRunnerMixin):
         # stage holds an autograd graph over every layer, and one undivided
         # backward over a hundred 18-token prompts asks for the logits alone
         # at 100 x 18 x 151936 before the graph on top.
+        #
+        # The final score sums deltas*grads over every pair, so each chunk's
+        # contribution accumulates into a running per-layer total instead of
+        # concatenating every chunk's delta/grad tensors and summing once at
+        # the end: at Llama 8B's size, holding all n_pairs worth of both
+        # before that final concat pushed a 32GB card 12MB over its limit,
+        # even at score_chunk=1, the smallest chunk this loop supports.
         chunk = max(1, self.config.score_chunk)
-        delta_parts: dict[str, list[torch.Tensor]] = {}
-        grad_parts: dict[str, list[torch.Tensor]] = {}
+        attn_totals = {
+            f"attn{layer}": torch.zeros(self.sites.heads_per_layer, device=self.device, dtype=torch.float32)
+            for layer in range(self.sites.layers)
+        }
+        mlp_totals = {f"mlp{layer}": torch.zeros((), device=self.device, dtype=torch.float32) for layer in range(len(mlps))}
         embed = self.sites.token_embedding(model)
         for start in range(0, n_pairs, chunk):
             rows = slice(start, min(start + chunk, n_pairs))
@@ -241,23 +251,20 @@ class _ScorerMixin(_WorldRunnerMixin):
                 logit_difference(targets).sum().backward()
                 del out, last, targets, embeds
 
-            for key, value in deltas.items():
-                delta_parts.setdefault(key, []).append(value.detach())
-                grad_parts.setdefault(key, []).append(grads[key].detach())
+            for layer in range(self.sites.layers):
+                key = f"attn{layer}"
+                product = (deltas[key] * grads[key]).detach()
+                pairs, positions, _ = product.shape
+                attn_totals[key] += product.view(pairs, positions, self.sites.heads_per_layer, -1).sum(dim=(0, 1, 3))
+            for layer in range(len(mlps)):
+                key = f"mlp{layer}"
+                mlp_totals[key] += (deltas[key] * grads[key]).detach().sum()
+            del deltas
             self._release()
 
-        deltas = {key: torch.cat(parts) for key, parts in delta_parts.items()}
-        grads = {key: torch.cat(parts) for key, parts in grad_parts.items()}
-
         scale = ig_steps * n_pairs
-        scores: list[torch.Tensor] = []
-        for layer in range(self.sites.layers):
-            product = deltas[f"attn{layer}"] * grads[f"attn{layer}"] / scale
-            pairs, positions, _ = product.shape
-            scores.append(product.view(pairs, positions, self.sites.heads_per_layer, -1).sum(dim=(0, 1, 3)))
-        for layer in range(len(mlps)):
-            product = deltas[f"mlp{layer}"] * grads[f"mlp{layer}"] / scale
-            scores.append(product.sum().reshape(1))
+        scores: list[torch.Tensor] = [attn_totals[f"attn{layer}"] / scale for layer in range(self.sites.layers)]
+        scores += [(mlp_totals[f"mlp{layer}"] / scale).reshape(1) for layer in range(len(mlps))]
         self._release()
         # The dot product estimates patched minus clean; NIE runs the other way.
         return -torch.cat(scores).detach().cpu()

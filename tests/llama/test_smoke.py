@@ -152,6 +152,59 @@ def test_llm_sampler_sample_produces_different_logits_per_world(llama_pci):
     assert any_differ, "all worlds produced identical logits despite different candidates"
 
 
+def test_llm_sampler_batched_worlds_match_independent_single_world_runs(llama_pci):
+    """The core rank-agnostic/world-safe claim, on the real 8B checkpoint
+    end-to-end: a batched n-world forward under do() interventions must
+    produce, for each world, exactly what running that world alone (n=1, no
+    world dim) produces. GPT-2's real checkpoint gets an equivalent check
+    (``test_cross_attention_broadcasts_leading_world_dims``,
+    ``test_world_safe_forward_correctness_unchanged`` in ``test_gpt2.py``);
+    this is Llama's, driven through ``LLMSampler`` instead of a hand-built
+    attention call, so it also covers the backbone's position_ids/causal-mask
+    world-safety fixes, not just attention's.
+
+    Two worlds, one short prompt pool: activation memory scales with
+    worlds x batch x seq (weight memory, the ~15GB bulk, does not), so this
+    stays far from any OOM risk while still proving the claim.
+
+    Batched-vs-separate execution is a different comparison than "the same
+    call twice" (which *is* exactly reproducible --
+    ``test_pci_seed_reproducibility`` above already covers that): a diagnostic
+    run found raw logits diverge diffusely by up to ~0.016 (float16
+    non-associativity across a differently-shaped batch, compounding over 32
+    layers), yet argmax and top-5 predictions matched on every one of the 5
+    IOI pairs in both worlds. So the meaningful claim -- batching worlds
+    together doesn't change what the model predicts -- is checked directly,
+    with a generous raw-logit bound as a sanity backstop wide enough to
+    absorb that noise but still catch a real regression (e.g. a position_ids
+    or causal-mask bug), which would be expected to move predictions, not
+    just nudge logit magnitudes.
+    """
+    n_worlds = 2
+    # sample()'s mask dicts must cover the whole candidate pool (POOL_SIZE,
+    # see tests/llama/conftest.py), not just the ones this test activates --
+    # check_mask_coverage rejects a partial dict.
+    active_candidates = llama_pci.candidates[:n_worlds]
+    device = llama_pci.device
+    batched_masks = {c: torch.zeros(n_worlds, device=device) for c in llama_pci.candidates}
+    for i, c in enumerate(active_candidates):
+        batched_masks[c][i] = 1.0
+    witness_masks = {w: torch.zeros(n_worlds, device=device) for w in llama_pci.query.witnesses}
+    batched = llama_pci.llm_sampler.sample(batched_masks, witness_masks=witness_masks)
+
+    for w, active in enumerate(active_candidates):
+        single_masks = {c: torch.tensor([1.0 if c == active else 0.0], device=device) for c in llama_pci.candidates}
+        single_witness = {ws: torch.zeros(1, device=device) for ws in llama_pci.query.witnesses}
+        single = llama_pci.llm_sampler.sample(single_masks, witness_masks=single_witness)
+        b, s = batched.logits[w], single.logits[0]
+        torch.testing.assert_close(b.argmax(dim=-1), s.argmax(dim=-1))
+        for row in range(b.shape[0]):
+            assert set(b[row].topk(5).indices.tolist()) == set(s[row].topk(5).indices.tolist()), (
+                f"world {w} row {row}: top-5 predicted tokens differ between batched and single-world runs"
+            )
+        torch.testing.assert_close(b, s, atol=3e-2, rtol=3e-2)
+
+
 # ---------------------------------------------------------------------------
 # JuntaLearner: one step with NIE objective
 # ---------------------------------------------------------------------------
