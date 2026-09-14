@@ -59,10 +59,14 @@ experiments/rafal/iclear/notes/
 # check scripts that made them
 experiments/rafal/var_nie*/
 experiments/rafal/var_pie*/
-experiments/rafal/bucket_*/
-experiments/rafal/adam_gpt2_*/
-experiments/rafal/adam_readout_eval/
-experiments/rafal/and_vs_baselines_*/
+experiments/rafal/bucket_*/*
+!experiments/rafal/bucket_*/*.py
+experiments/rafal/adam_gpt2_*/*
+!experiments/rafal/adam_gpt2_*/*.py
+experiments/rafal/adam_readout_eval/*
+!experiments/rafal/adam_readout_eval/*.py
+experiments/rafal/and_vs_baselines_*/*
+!experiments/rafal/and_vs_baselines_*/*.py
 experiments/rafal/_budget_check*_out*/
 experiments/rafal/compare_curves_*.png
 experiments/rafal/compare_metrics_*.png
