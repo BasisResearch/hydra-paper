@@ -226,7 +226,9 @@ class _ScorerMixin(_WorldRunnerMixin):
             f"attn{layer}": torch.zeros(self.sites.heads_per_layer, device=self.device, dtype=torch.float32)
             for layer in range(self.sites.layers)
         }
-        mlp_totals = {f"mlp{layer}": torch.zeros((), device=self.device, dtype=torch.float32) for layer in range(len(mlps))}
+        mlp_totals = {
+            f"mlp{layer}": torch.zeros((), device=self.device, dtype=torch.float32) for layer in range(len(mlps))
+        }
         embed = self.sites.token_embedding(model)
         for start in range(0, n_pairs, chunk):
             rows = slice(start, min(start + chunk, n_pairs))

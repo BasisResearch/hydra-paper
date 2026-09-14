@@ -42,14 +42,9 @@ def llama_pci(llama_tokenizer, stock_llama, llama_ioi_datasets):
     model = stock_llama
     clean, alternative = llama_ioi_datasets
     candidates = [
-        f"model.layers.{layer}.self_attn.o_proj:in:head{head}"
-        for layer in LLAMA_LAYERS
-        for head in range(N_HEADS)
+        f"model.layers.{layer}.self_attn.o_proj:in:head{head}" for layer in LLAMA_LAYERS for head in range(N_HEADS)
     ]
-    target_tokens = [
-        llama_tokenizer.convert_ids_to_tokens([token_id])
-        for token_id in clean.correct_tokenIDs
-    ]
+    target_tokens = [llama_tokenizer.convert_ids_to_tokens([token_id]) for token_id in clean.correct_tokenIDs]
     return PCI(
         model,
         llama_tokenizer,
