@@ -1,10 +1,15 @@
 """Causal estimands scored from PCI's sampling machinery."""
 
 from hydra.estimands.mediation import (
+    CausalImpact,
     EffectSample,
+    absolute_difference_impact,
     natural_indirect_effect,
+    nie_pie_bottleneck,
     nie_plus_pie,
+    pci_causal_impact,
     pure_indirect_effect,
+    soft_min,
 )
 
 # Short aliases matching how NIE/PIE are written in the literature
@@ -15,7 +20,12 @@ __all__ = [
     "natural_indirect_effect",
     "pure_indirect_effect",
     "nie_plus_pie",
+    "soft_min",
+    "nie_pie_bottleneck",
     "nie",
     "pie",
     "EffectSample",
+    "CausalImpact",
+    "absolute_difference_impact",
+    "pci_causal_impact",
 ]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from transformers import AutoTokenizer
+from transformers import GPT2TokenizerFast  # type: ignore[attr-defined]
 
 from hydra.datasets.greater_than_dataset import (
     GreaterThanDataset,
@@ -15,10 +15,8 @@ pytestmark = pytest.mark.gpt2
 
 
 @pytest.fixture(scope="module")
-def tokenizer():
-    tok = AutoTokenizer.from_pretrained("gpt2")
-    tok.pad_token = tok.eos_token
-    return tok
+def tokenizer(gpt2_tokenizer: GPT2TokenizerFast) -> GPT2TokenizerFast:
+    return gpt2_tokenizer
 
 
 @pytest.fixture(scope="module")

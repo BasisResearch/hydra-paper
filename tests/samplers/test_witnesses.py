@@ -431,6 +431,43 @@ def test_a_candidate_is_eligible_as_a_witness_only_when_not_itself_active(
     assert result["c2"].item() == expected
 
 
+def test_force_exclude_blocks_a_witness_even_when_it_is_not_the_active_candidate() -> None:
+    """c2 is downstream of c1, so it's an ordinary eligible witness whenever
+    c1 (not c2) is active -- self_active alone doesn't touch it, since c2
+    itself never switches on here. A caller scoring "row c2" needs c2 pinned
+    out of its own witness set regardless: force_exclude does that without
+    otherwise changing what's reachable."""
+    sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
+    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
+
+    without = sampler.sample(candidate_mask)
+    assert without["c2"].item() == 1.0  # ordinary eligibility: reachable, not self-active
+
+    force_exclude = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}
+    with_exclude = sampler.sample(candidate_mask, force_exclude=force_exclude)
+    assert with_exclude["c2"].item() == 0.0  # blocked by identity, not by activity
+    assert with_exclude["w1"].item() == 1.0  # everything else's eligibility is untouched
+    assert with_exclude["w2"].item() == 1.0
+
+
+def test_force_exclude_of_none_matches_omitting_the_argument() -> None:
+    sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
+    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
+    pyro.set_rng_seed(0)
+    default = sampler.sample(candidate_mask)
+    pyro.set_rng_seed(0)
+    explicit_none = sampler.sample(candidate_mask, force_exclude=None)
+    for name in default:
+        torch.testing.assert_close(default[name], explicit_none[name])
+
+
+def test_force_exclude_requires_full_candidate_coverage() -> None:
+    sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
+    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
+    with pytest.raises(ValueError, match="missing"):
+        sampler.sample(candidate_mask, force_exclude={"c1": torch.tensor([0.0])})
+
+
 def test_drop_selection_never_selects_an_ineligible_witness() -> None:
     graph = _two_candidate_graph()  # c1 -> w1, w2 ; c2 -> w3, w4, w5
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")

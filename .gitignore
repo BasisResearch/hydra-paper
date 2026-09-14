@@ -54,6 +54,20 @@ experiments/rafal/nie/gpt2w/__pycache__/
 # iclear submission worksheets/notes - not part of the paper
 experiments/rafal/iclear/notes/
 
+# ru-refactor-variance: result.pt/summary.json caches and their plots,
+# rebuildable from _var_runner.py/_var_compare.py/_var_plot.py and the
+# check scripts that made them
+experiments/rafal/var_nie*/
+experiments/rafal/var_pie*/
+experiments/rafal/bucket_*/
+experiments/rafal/adam_gpt2_*/
+experiments/rafal/adam_readout_eval/
+experiments/rafal/and_vs_baselines_*/
+experiments/rafal/_budget_check*_out*/
+experiments/rafal/compare_curves_*.png
+experiments/rafal/compare_metrics_*.png
+experiments/rafal/compare_metrics_*.json
+
 # Paper draft lives in Overleaf. Only the figure code and the figures it
 # generates are tracked here; a re-include needs the parent dirs un-excluded,
 # so the paper dir is matched with /* rather than /.

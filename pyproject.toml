@@ -51,6 +51,7 @@ addopts = "--doctest-modules --durations=10"
 testpaths = ["tests"]
 markers = [
     "gpt2: exercises the real pretrained GPT-2 checkpoint (downloads on first run, then reads from the local HuggingFace cache); deselect with -m \"not gpt2\" in network-constrained environments.",
+    "slow: a full NieWitnessExperiment pipeline run (sweep, grid, EAP, junta training, walks) or other single test costing north of 30s; deselect with -m \"not slow\" for a fast local loop (make test_fast). Still runs in make test/CI.",
 ]
 
 [tool.coverage.run]

@@ -7,7 +7,14 @@ import torch
 from chirho.interventional.handlers import do
 
 from hydra.estimands import mediation
-from hydra.estimands.mediation import natural_indirect_effect, nie_plus_pie, pure_indirect_effect
+from hydra.estimands.mediation import (
+    natural_indirect_effect,
+    nie_pie_bottleneck,
+    nie_plus_pie,
+    pci_causal_impact,
+    pure_indirect_effect,
+    soft_min,
+)
 from hydra.pci import PCI
 from hydra.utils.io import Query, SampleResult
 from tests.estimands.conftest import HEADS, build_toy_pci
@@ -201,6 +208,195 @@ def test_nie_plus_pie_is_the_signed_sum_of_both_estimands(toy_pci):
     torch.testing.assert_close(combined, expected)
 
 
+def test_soft_min_rejects_a_non_positive_tau() -> None:
+    a, b = torch.tensor([1.0]), torch.tensor([2.0])
+    with pytest.raises(ValueError, match="tau must be positive"):
+        soft_min(a, b, 0.0)
+    with pytest.raises(ValueError, match="tau must be positive"):
+        soft_min(a, b, -1.0)
+
+
+def test_soft_min_approaches_the_hard_minimum_at_low_temperature() -> None:
+    a = torch.tensor([1.0, -2.0, 0.5])
+    b = torch.tensor([2.0, -3.0, 0.5])
+    torch.testing.assert_close(soft_min(a, b, tau=1e-4), torch.minimum(a, b), atol=1e-3, rtol=0)
+
+
+def test_soft_min_ranks_like_the_sum_at_high_temperature() -> None:
+    """The -tau*log(2) offset at large tau is the same for every (a, b) pair,
+    so it cannot change which of several candidates ranks highest -- only the
+    values themselves shift, not their order."""
+    a = torch.tensor([1.0, 0.2, -0.5, 3.0])
+    b = torch.tensor([0.5, 0.8, 0.1, 2.5])
+    soft_min_ranking = soft_min(a, b, tau=1e5).argsort(descending=True)
+    sum_ranking = (a + b).argsort(descending=True)
+    torch.testing.assert_close(soft_min_ranking, sum_ranking)
+
+
+def test_soft_min_never_exceeds_the_hard_minimum_and_rises_toward_it_as_tau_shrinks() -> None:
+    """logsumexp's own lower bound: exp(-a/tau) + exp(-b/tau) >= exp(-min(a,b)/tau)
+    (the other term is always positive), so soft_min <= min(a, b) for every
+    tau -- it approaches the hard minimum from below, never crosses above it.
+    Shrinking tau tightens that bound monotonically."""
+    a = torch.tensor([1.0, -2.0, 0.5])
+    b = torch.tensor([2.0, -3.0, 0.5])
+    hard_min = torch.minimum(a, b)
+    taus = (10.0, 1.0, 0.1, 0.01)
+    previous = None
+    for tau in taus:
+        soft = soft_min(a, b, tau)
+        assert bool((soft <= hard_min + 1e-6).all())
+        if previous is not None:
+            assert bool((soft >= previous - 1e-6).all())  # rising toward hard_min as tau shrinks
+        previous = soft
+
+
+def test_nie_pie_bottleneck_matches_soft_min_of_nie_and_pie_by_hand(toy_pci):
+    """The default combination this function offers over nie_plus_pie: same
+    two estimands, soft_min instead of addition, evaluated per world before
+    the pair axis is averaged out (soft_min is nonlinear, so, as with
+    pci_causal_impact, the two orders disagree in general)."""
+    factual, alternative = toy_pci.sample(n_worlds=100, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
+    tau = 0.7
+
+    actual = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff, tau=tau)
+
+    nie_result = natural_indirect_effect(factual, clean_baseline, _logit_diff)
+    pie_result = pure_indirect_effect(alternative, alternative_baseline, _logit_diff)
+    expected = soft_min(nie_result.values, pie_result.values, tau).mean(dim=-1)
+    torch.testing.assert_close(actual, expected)
+
+
+def test_nie_pie_bottleneck_diverges_from_nie_plus_pie_when_the_two_terms_disagree(toy_pci):
+    """The whole point of the bottleneck: a candidate whose NIE and PIE
+    disagree a lot in size should rank differently under soft_min than under
+    addition. Construct that disagreement directly on EffectSample.values
+    rather than hoping a real draw happens to produce it, so the test
+    doesn't depend on the toy model's particular weights.
+
+    Candidate 0: strong and balanced (leads either way, a sanity anchor).
+    Candidate 1: weak but balanced (nie=pie=1).
+    Candidate 2: lopsided (nie=10, pie=0.3) -- its huge NIE wins it a higher
+    *sum* than candidate 1's, but its weak PIE loses it the *minimum*.
+    """
+    nie_values = torch.tensor([[8.0, 8.0], [1.0, 1.0], [10.0, 10.0]])
+    pie_values = torch.tensor([[8.0, 8.0], [1.0, 1.0], [0.3, 0.3]])
+    tau = 0.5
+
+    additive = (nie_values.mean(dim=-1) + pie_values.mean(dim=-1)).argsort(descending=True)
+    bottlenecked = soft_min(nie_values, pie_values, tau).mean(dim=-1).argsort(descending=True)
+
+    assert additive.tolist() == [0, 2, 1]  # sum rewards candidate 2's huge NIE
+    assert bottlenecked.tolist() == [0, 1, 2]  # bottleneck punishes its weak PIE instead
+    assert not torch.equal(additive, bottlenecked)
+
+
+def test_nie_pie_bottleneck_carries_no_gradient_when_sampled_under_no_grad(toy_pci):
+    with torch.no_grad():
+        factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
+    result = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
+    assert result.grad_fn is None
+    assert not result.requires_grad
+
+
+def test_soft_min_gradient_flows_through_whichever_side_is_smaller() -> None:
+    """soft_min must not be hardcoded to favor one argument: over a batch
+    where a is smaller in some entries and b is smaller in others, both
+    a.grad and b.grad must come back nonzero (each carrying gradient for the
+    entries where it was the (soft) minimum)."""
+    a = torch.tensor([1.0, 5.0], requires_grad=True)
+    b = torch.tensor([5.0, 1.0], requires_grad=True)
+    soft_min(a, b, tau=0.1).sum().backward()
+    assert a.grad is not None and bool((a.grad != 0).any())
+    assert b.grad is not None and bool((b.grad != 0).any())
+
+
+def test_nie_pie_bottleneck_reaches_cand_sampler_logits_through_gradient(toy_pci):
+    """Mirrors pci_causal_impact's identical check: a real training loop
+    (hydra.learning.wise.junta_step, if this ever became an Objective) needs
+    gradient to reach cand_sampler.logits through this call shape."""
+    factual, alternative = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
+    result = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
+    assert result.requires_grad
+    result.sum().backward()
+    assert toy_pci.cand_sampler.logits.grad is not None
+    assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
+    toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
+
+
+def test_pci_causal_impact_reads_y_n_and_y_s_off_the_shared_draw(toy_pci):
+    """ci(y_s, y_n, y_star): a trivial kernel returning y_n (resp. y_s)
+    verbatim must recover the raw metric on the factual (resp. alternative)
+    half of the shared base="both" draw, un-differenced against any
+    baseline. Grounds the wiring independently of absolute_difference_impact."""
+    factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+
+    y_n_only = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff, ci=lambda y_s, y_n, y_star: y_n)
+    y_s_only = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff, ci=lambda y_s, y_n, y_star: y_s)
+    torch.testing.assert_close(y_n_only, _logit_diff(factual.target_logits).mean(dim=-1))
+    torch.testing.assert_close(y_s_only, _logit_diff(alternative.target_logits).mean(dim=-1))
+
+
+def test_pci_causal_impact_both_worlds_compare_against_the_single_factual_outcome(toy_pci):
+    """Unlike nie_plus_pie (NIE against y*, PIE against the alternative
+    outcome y'), pci_causal_impact reads both worlds against the same y*:
+    ci = y_star recovers a constant equal to the factual outcome for every
+    world, never the alternative one."""
+    factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+
+    y_star_only = pci_causal_impact(
+        factual, alternative, clean_baseline, _logit_diff, ci=lambda y_s, y_n, y_star: y_star
+    )
+    expected = _logit_diff(clean_baseline)[factual.pair_indices].mean(dim=-1)
+    torch.testing.assert_close(y_star_only, expected)
+
+
+def test_pci_causal_impact_matches_absolute_difference_impact_by_hand(toy_pci):
+    """The default kernel must match Example 21's formula applied directly to
+    the same y_s/y_n/y_star this function reads internally."""
+    factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+
+    actual = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
+
+    y_n = _logit_diff(factual.target_logits)
+    y_s = _logit_diff(alternative.target_logits)
+    y_star = _logit_diff(clean_baseline)[factual.pair_indices]
+    expected = ((y_n - y_star).abs() - (y_s - y_star).abs()).mean(dim=-1)
+    torch.testing.assert_close(actual, expected)
+
+
+def test_pci_causal_impact_evaluates_ci_before_averaging_over_pairs(toy_pci):
+    """absolute_difference_impact is nonlinear, so |mean(y_n - y_star)| would
+    differ from mean(|y_n - y_star|) whenever a world's per-pair deviations
+    change sign across pairs. pci_causal_impact must match the latter
+    (evaluate then average), not the former."""
+    factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+
+    actual = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
+
+    y_n = _logit_diff(factual.target_logits)
+    y_s = _logit_diff(alternative.target_logits)
+    y_star = _logit_diff(clean_baseline)[factual.pair_indices]
+    averaged_then_scored = (y_n - y_star).mean(dim=-1).abs() - (y_s - y_star).mean(dim=-1).abs()
+    evaluated_then_averaged = ((y_n - y_star).abs() - (y_s - y_star).abs()).mean(dim=-1)
+
+    torch.testing.assert_close(actual, evaluated_then_averaged)
+    # The two orders must actually differ somewhere in this draw, or the
+    # assertion above would pass vacuously regardless of which order this
+    # function used.
+    assert not torch.allclose(averaged_then_scored, evaluated_then_averaged)
+
+
 def test_seeded_pci_gives_reproducible_results(toy_pci):
     """seed=0 makes the whole sample()+nie() pipeline reproducible: two calls
     draw identical worlds and pairs in the same order, via pci.sample()'s
@@ -251,6 +447,62 @@ def test_results_carry_gradient_when_sampled_with_enable_grad(toy_pci):
     assert toy_pci.cand_sampler.logits.grad is not None
     assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
     toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
+
+
+def test_pci_causal_impact_carries_no_gradient_when_sampled_under_no_grad(toy_pci):
+    """Same guarantee as natural_indirect_effect/pure_indirect_effect above:
+    pci_causal_impact adds only .abs() and arithmetic, so it stays detached
+    when its inputs are."""
+    with torch.no_grad():
+        factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    result = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
+    assert result.grad_fn is None
+    assert not result.requires_grad
+
+
+def test_pci_causal_impact_reaches_cand_sampler_logits_through_gradient(toy_pci):
+    """The junta learner (hydra.learning.junta.JuntaLearner) trains
+    pci.cand_sampler.logits by backpropagating through exactly this call
+    shape: pci.sample(..., base="both", enable_grad=True) feeding an
+    objective_fn(factual, alternative). pci_causal_impact has to be a legal
+    drop-in for that objective_fn, so a gradient through it must reach the
+    same parameter nie_plus_pie's existing "both" arm does
+    (nie_witness_scorer._train_arm's objective="nie_plus_pie" branch)."""
+    factual, alternative = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    result = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
+    assert result.requires_grad
+    result.sum().backward()
+    assert toy_pci.cand_sampler.logits.grad is not None
+    assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
+    toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
+
+
+def test_pci_causal_impact_gradient_flows_through_both_worlds_not_just_one(toy_pci):
+    """A ci that only reads y_n (or only y_s) would still pass the check
+    above by routing gradient through a single one of the two sampled
+    worlds, silently leaving the other's contribution untrained. Confirmed
+    directly: the gradient from y_n alone and from y_s alone must each be
+    individually nonzero, not just their sum."""
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+
+    # Independent draws: sharing one pci.sample() call's graph across two
+    # .backward() calls would free it after the first (RuntimeError), which
+    # is a fixture-reuse artifact, not a property of pci_causal_impact.
+    factual_a, alternative_a = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
+    y_n_only = pci_causal_impact(factual_a, alternative_a, clean_baseline, _logit_diff, ci=lambda y_s, y_n, y_star: y_n)
+    y_n_only.sum().backward()
+    grad_from_y_n = toy_pci.cand_sampler.logits.grad.clone()
+    toy_pci.cand_sampler.logits.grad = None
+    assert bool((grad_from_y_n != 0).any())
+
+    factual_b, alternative_b = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
+    y_s_only = pci_causal_impact(factual_b, alternative_b, clean_baseline, _logit_diff, ci=lambda y_s, y_n, y_star: y_s)
+    y_s_only.sum().backward()
+    grad_from_y_s = toy_pci.cand_sampler.logits.grad.clone()
+    toy_pci.cand_sampler.logits.grad = None
+    assert bool((grad_from_y_s != 0).any())
 
 
 def test_active_is_a_label_and_carries_no_gradient():

@@ -190,7 +190,12 @@ class WitnessSampler(pyro.nn.PyroModule):
         """
         return self.logits.expand(*stacked.shape[:-1], -1)
 
-    def sample(self, candidate_mask: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    def sample(
+        self,
+        candidate_mask: dict[str, torch.Tensor],
+        *,
+        force_exclude: dict[str, torch.Tensor] | None = None,
+    ) -> dict[str, torch.Tensor]:
         """Draw a differentiable witness mask for each row of ``candidate_mask``.
 
         :param candidate_mask: ``{candidate_name: (..., N) 0/1 tensor}``, e.g.
@@ -203,6 +208,19 @@ class WitnessSampler(pyro.nn.PyroModule):
             ``pyro.plate``) carry through unchanged. Values must be exactly
             0/1 on the forward pass. A row may have any number of active
             candidates, zero included.
+        :param force_exclude: Same shape/keying convention as
+            ``candidate_mask``, but read as "this row's identity", not "this
+            row's realized draw" -- a candidate is excluded from that row's
+            eligible witnesses whenever this is 1 there, regardless of
+            whether ``candidate_mask`` itself has that candidate active.
+            ``None`` (the default) applies no extra exclusion, leaving
+            eligibility exactly ``reachable & ~self_active`` as before. Needed
+            for a comparison where one member's candidate must stay excluded
+            from *its own* witness set even in the half where it isn't drawn
+            active (a WISE comparison's excluded half, say: a pinned
+            candidate would be under an intervention on that side too, per
+            the paired-design estimand, and nothing else about that half's
+            realized draw marks it as ineligible on its own).
         :return: ``{witness_name: tensor of shape (..., N)}``. Values are
             float, exactly ``{0., 1.}`` on the forward pass, carrying a
             straight-through gradient back to both this sampler's own
@@ -214,15 +232,21 @@ class WitnessSampler(pyro.nn.PyroModule):
             ``{0., 1.}`` values while keeping it on the autograd graph.
             ``.bool()`` anywhere on that path silently detaches it.
         :raises ValueError: if ``candidate_mask``'s keys don't exactly match
-            ``self.candidate_names``.
+            ``self.candidate_names``, or ``force_exclude`` is given and its
+            keys don't.
         """
         check_mask_coverage("candidate_mask", candidate_mask, self.candidate_names)
+        if force_exclude is not None:
+            check_mask_coverage("force_exclude", force_exclude, self.candidate_names)
 
         stacked = torch.stack([candidate_mask[c] for c in self.candidate_names], dim=-1)
         logits = self._logits_for(stacked)
 
         raw = stacked @ self.downstream_indicator.to(stacked.dtype)
         self_active = stacked @ self.is_self.to(stacked.dtype)
+        if force_exclude is not None:
+            forced = torch.stack([force_exclude[c] for c in self.candidate_names], dim=-1)
+            self_active = torch.clamp(self_active + forced @ self.is_self.to(stacked.dtype), max=1.0)
 
         reachable_hard = (raw.detach() > 0).float()
         self_hard = (self_active.detach() > 0).float()

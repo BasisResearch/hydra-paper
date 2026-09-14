@@ -10,6 +10,9 @@ format:
 test: FORCE
 	./scripts/test_modules.sh
 
+test_fast: FORCE
+	./scripts/test_modules.sh -m "not slow"
+
 test_notebooks: FORCE
 	./scripts/test_notebooks.sh
 
@@ -24,4 +27,4 @@ install-hooks:
 
 FORCE:
 
-.PHONY: lint format test test_notebooks test_experiments_smoke coverage install-hooks
+.PHONY: lint format test test_fast test_notebooks test_experiments_smoke coverage install-hooks
