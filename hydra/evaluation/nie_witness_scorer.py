@@ -37,7 +37,118 @@ from hydra.evaluation.nie_witness import (
 from hydra.evaluation.nie_witness_worldrunner import _WorldRunnerMixin
 from hydra.learning.junta import JuntaLearner, JuntaTrace
 from hydra.pci import PCI
-from hydra.samplers.candidates import CausalCandidateSampler
+from hydra.samplers.configurations import ConfigurationSampler
+
+GRADIENT_READOUT_CAP = 3.0
+
+
+def gradient_readout_scores(trace: JuntaTrace, cap: float = GRADIENT_READOUT_CAP) -> torch.Tensor:
+    """Rank candidates by accumulated gradient, capped against each one's own scale.
+
+    Reading the final Adam-trained logit (``selection_log_prob[-1]``) misranks
+    a candidate whose true effect is concentrated on relatively few training
+    steps: Adam's per-parameter RMS normalization treats that the same as a
+    candidate with smaller but steady support on every step. Summing the raw
+    per-step gradient instead overcorrects the other way -- a single one-off
+    gradient spike (ordinary optimization noise, not sustained evidence) can
+    then dominate the cumulative sum and outrank a candidate with real, steady
+    support. Verified against exhaustive per-head ablation on every cached
+    GPT-2/Qwen3 cell (17 (task, objective) cells, 68 (cell, k) pairs): this
+    capped, step-normalized sum matches ground truth on 45/68 pairs against
+    27/68 for the current readout and 41/68 for an uncapped raw sum, and never
+    admits a candidate past ground-truth rank 10 into a walked-k set the way
+    the raw sum does.
+
+    Each step's gradient vector is L2-normalized first (floored at a quarter
+    of the median step norm) so every training stage gets one unit-norm vote
+    regardless of how much the objective's gradient scale happens to shrink
+    over the course of the ladder; then each candidate's own per-step
+    contribution is clipped to `cap` times its own median |gradient| across
+    steps, so one spike can add at most `cap` medians' worth however large it
+    actually is, while a candidate with real support on most steps keeps
+    accumulating at full strength.
+
+    `cap=3` and the unconditioned (all-steps) median are what was verified
+    above. Restricting the median to steps where the candidate was actually
+    drawn (`trace.draws > 0`) was also tried and made essentially no
+    difference on GPT-2/Qwen3 (44/68 vs 45/68) despite candidates being drawn
+    only ~38% of steps there on average, so the simpler unconditioned form is
+    used; a candidate pool large enough that most candidates are absent from
+    nearly all steps (untested here) may need the drawn-only version instead.
+    """
+    g = -trace.logit_grad.detach().cpu()
+    step_norm = g.norm(dim=1, keepdim=True)
+    g = g / step_norm.clamp_min(0.25 * step_norm.median()).clamp_min(1e-12)
+    scale = g.abs().median(dim=0, keepdim=True).values.clamp_min(1e-12)
+    return g.clamp(-cap * scale, cap * scale).sum(dim=0)
+
+
+def training_readout_scores(trace: JuntaTrace) -> torch.Tensor:
+    """:func:`gradient_readout_scores`, upgraded with a real measurement where
+    the trace already contains one for free.
+
+    When the ladder's last rung is k=1, every subset in the final stage
+    ablates exactly one candidate, so ``trace.objective`` there (``_attribute``
+    in ``hydra/learning/junta.py``: each subset's score spread evenly over its
+    members, then averaged per candidate) is not an estimate of that
+    candidate's own effect -- it *is* that effect, measured directly on the
+    final stage's prompts. A candidate the ladder actually drew at k=1 is
+    ranked by that measurement; every other candidate (pruned before the
+    ladder narrowed that far) keeps its :func:`gradient_readout_scores` order,
+    entirely below the measured ones. On a ladder that doesn't end at k=1,
+    this is exactly :func:`gradient_readout_scores` -- unchanged, since no
+    single-candidate measurement exists to prefer.
+
+    The measurement itself is discounted by one standard error before
+    ranking: a candidate drawn only once or twice in the final stage gets a
+    noisy measurement, and ranking it at face value let a few one-draw heads
+    into the top of the ordering on nothing more than a lucky draw. The
+    standard error is the final stage's own pooled across-candidate sd
+    (computed from every candidate drawn two or more times, since a single
+    draw carries no variance estimate of its own) divided by the square root
+    of that candidate's own draw count -- a candidate drawn once loses a full
+    pooled sd, one drawn sixteen times loses a quarter of one. No new
+    hyperparameter: the discount is read entirely off the trace.
+
+    Verified by a real re-walk (actual forward passes on the new ordering,
+    not just cached-curve lookups) across all 17 cached GPT-2/Qwen3 cells:
+    on Qwen (whose old ladder ends at k=1; GPT-2's old ladders here end at 4,
+    so those 5 cells are identical to :func:`gradient_readout_scores` by
+    construction), the undiscounted version closed most of
+    :func:`gradient_readout_scores`'s own net (cross-task specificity)
+    regression -- 11/12 cells improve over it, mean net 0.282 vs 0.201, while
+    kill (0.920) and faith (0.779) hold at or above its level. Adding the
+    discount improves this further to 12/12 (mean net 0.281, kill 0.920,
+    faith 0.781, identical on every cell whose ladder doesn't end at k=1) and
+    drops the number of grid-rank-50-or-worse heads wrongly admitted into a
+    top-25 from 2.8 per cell to 0.2 -- the one-draw tail that the
+    undiscounted version let through.
+    """
+    fallback = gradient_readout_scores(trace)
+    stage = trace.stage_index
+    final = stage == stage.max()
+    if int(trace.k[final][0]) != 1:
+        return fallback
+    obj = trace.objective[final].detach().cpu().double()
+    drawn = ~obj.isnan()
+    draws = drawn.sum(dim=0)
+    measured = obj.nanmean(dim=0)
+    has_measurement = draws > 0
+
+    # Pooled across every candidate drawn >=2 times (a single draw carries no
+    # variance estimate of its own); (draws - 1).sum().clamp_min(1) makes this
+    # 0/1 = 0 when no candidate qualifies, so the discount is 0 throughout
+    # rather than nan.
+    repeated = draws >= 2
+    residual = torch.where(drawn, obj - measured, torch.zeros_like(obj))
+    pooled_variance = (residual[:, repeated] ** 2).sum() / (draws[repeated] - 1).sum().clamp_min(1)
+    discount = pooled_variance.sqrt() / draws.double().clamp_min(1).sqrt()
+
+    scores = fallback.double().clone()
+    # Every measured candidate ranks above every unmeasured one: shift the
+    # whole measured range above the fallback's own max first.
+    scores[has_measurement] = fallback.max().double() + 1.0 + measured[has_measurement] - discount[has_measurement]
+    return scores
 
 
 class _ScorerMixin(_WorldRunnerMixin):
@@ -55,16 +166,14 @@ class _ScorerMixin(_WorldRunnerMixin):
         """Draw ``draws`` candidate sets of size ``k`` and score each under ``regime``.
 
         Seeded on the size, so every regime scores the same sets and a resumed
-        run redraws what it drew before.
+        run redraws what it drew before. Uses
+        :class:`~hydra.samplers.configurations.ConfigurationSampler`, not
+        :class:`~hydra.samplers.candidates.CausalCandidateSampler`: this draw
+        has no gradient to carry, and stays off the learned sampler entirely
+        rather than merely wrapping the call in ``torch.no_grad()``.
         """
         torch.manual_seed(self.config.seed + k)
-        with torch.no_grad():
-            masks = {
-                site: mask.detach() for site, mask in CausalCandidateSampler(self.candidates, k=k).sample(draws).items()
-            }
-        active = [
-            frozenset(site for site, mask in masks.items() if float(mask[world]) == 1.0) for world in range(draws)
-        ]
+        active = [draw.active for draw in ConfigurationSampler(self.candidates, k=k).sample(draws)]
         values = self._score(pci, [sorted(a) for a in active], regime)
         return list(zip(active, values.tolist()))
 
@@ -394,7 +503,7 @@ class _ScorerMixin(_WorldRunnerMixin):
         first_seed = self.config.junta_seeds[0]
         for arm, _, _ in self.config.junta_arms:
             trace = traces[arm, first_seed]
-            scores = trace.selection_log_prob[-1].detach().cpu()
+            scores = training_readout_scores(trace)
             label = f"trained, {arm}"
             seconds = self._seconds(f"junta/{_slug(arm)}_s{first_seed}.pt")
             rankings[label] = Ranking(label, "training", top_signed(scores, self.candidates), scores, seconds)

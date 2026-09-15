@@ -213,6 +213,59 @@ class JuntaTrace:
         )
 
 
+@dataclasses.dataclass(frozen=True)
+class MeasurementStage:
+    """Settings for a last rung that measures instead of training.
+
+    Handed to :class:`JuntaLearner` as ``measurement``. It engages only when
+    the ladder's last rung is 1; every other rung, and every run on a ladder
+    that ends higher, trains exactly as it does without it.
+
+    In that stage the covered set is the top-``M`` candidates by logit at
+    stage entry, with ``M = S * T / min_draws`` for ``S`` subsets per step and
+    ``T`` steps left (capped at the pool), so every covered candidate is scored
+    on ``min_draws`` (or one more) steps' prompts. Each step draws ``S`` covered
+    candidates flat, in balanced cycles, scores each as a single-candidate
+    world with the run's own objective, and sets its logit to the running mean
+    of its scores. No gradient runs, and once the stage has started no draw
+    depends on the logits, so the draws cannot collapse. Uncovered candidates
+    keep their pre-stage logit. The trained logit is then the ranking: a
+    covered candidate's logit is its measured effect in the objective's units.
+
+    ``min_draws`` is the one constant. Four puts the standard error of a
+    measurement at half the gap between adjacent ranks 10 to 30 on
+    Qwen3-1.7B; agreement with the exhaustive single-head grid stops
+    improving past that.
+
+    ``min_snr`` guards the stage against a task whose per-candidate effects
+    sit inside its draw noise. The spread of the covered candidates' measured
+    means over the standard error of one mean is 1 under noise alone; it read
+    1.4 on GPT-2 arithmetic, where the stage's ordering was noise, and 7 to 28
+    on every cell where the stage reproduced the grid. Below the threshold the
+    covered logits go back to their pre-stage values and the run says so.
+    """
+
+    min_draws: int = 4
+    min_snr: float = 3.0
+
+    def __post_init__(self) -> None:
+        if self.min_draws < 2:
+            raise ValueError(f"min_draws ({self.min_draws}) must be at least 2: one draw carries no noise estimate")
+        if self.min_snr < 0:
+            raise ValueError(f"min_snr ({self.min_snr}) must be non-negative")
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class MeasurementReport:
+    """What the measurement stage did. Set on the learner once :meth:`JuntaLearner.fit` returns."""
+
+    covered: torch.Tensor  # (M,) candidate indices, the top-M by logit at stage entry
+    logits_at_entry: torch.Tensor  # (n_candidates,) before the stage touched them
+    draws: torch.Tensor  # (n_candidates,) steps each candidate was measured in
+    snr: float  # spread of the measured means over one mean's standard error
+    reverted: bool  # snr fell below the threshold and the covered logits were restored
+
+
 class JuntaLearner:
     """Trains ``pci``'s per-candidate inclusion logits, annealing ``k`` down the
     ladder.
@@ -241,6 +294,7 @@ class JuntaLearner:
         clip_norm: float = 10.0,
         seed: int | None = None,
         base: Literal["factual", "alternative", "both"] = "factual",
+        measurement: MeasurementStage | None = None,
     ) -> None:
         """:param base: Forwarded to each step's ``pci.sample(..., base=base)``.
             ``"factual"`` (the default) hands ``objective`` a single
@@ -337,6 +391,15 @@ class JuntaLearner:
             difference between two separately drawn ones. The stream is the
             learner's own, so whatever else the caller draws from the ambient
             RNG neither perturbs a run nor is perturbed by one.
+        :param measurement: Run the last rung as a :class:`MeasurementStage`
+            when that rung is 1. ``None`` trains every rung. A ladder ending
+            above 1 has no single-candidate stage to measure in, so the
+            request is logged and the run trains as if it were ``None``. The
+            stage needs ``min_draws`` steps at the least, and the last rung is
+            guaranteed only :attr:`stage_ceiling`, so a budget too small for
+            that is rejected here. So is a one-rung ladder: the covered set is
+            the top of the logits at stage entry, and nothing has ranked them.
+            :attr:`measurement_report` says afterwards what the stage did.
         """
         k_ladder = _dedupe(k_ladder)
         fitted = fit_ladder_to_budget(k_ladder, total_steps)
@@ -382,6 +445,30 @@ class JuntaLearner:
         # Offset so the subsets do not run off the same stream as the prompts.
         self._subset_rng = _seeded_rng_state(resolved_seed + 1)
         self._pair_schedule: list[int] = []
+        self.measurement = measurement
+        self.measurement_report: MeasurementReport | None = None
+        self._measured: list[torch.Tensor] = []  # one (n_candidates,) row per measurement step, nan where undrawn
+        self._covered: torch.Tensor | None = None
+        self._logits_at_entry: torch.Tensor | None = None
+        self._draws: torch.Tensor | None = None
+        self._draw_queue = torch.empty(0, dtype=torch.long)
+        self._draw_rng = torch.Generator().manual_seed(resolved_seed + 2)
+        if measurement is not None:
+            if k_ladder[-1] != 1:
+                logger.warning(
+                    "a measurement stage was requested, but the ladder {} ends at k={}: every rung trains",
+                    k_ladder,
+                    k_ladder[-1],
+                )
+            elif len(k_ladder) < 2:
+                raise ValueError(
+                    "the measurement stage covers the top candidates by logit, which a one-rung ladder never ranks"
+                )
+            elif total_steps // len(k_ladder) < measurement.min_draws:
+                raise ValueError(
+                    f"the last rung is guaranteed {total_steps // len(k_ladder)} steps; the measurement stage "
+                    f"needs at least min_draws={measurement.min_draws} to draw every covered candidate that often"
+                )
         beta_1, beta_2 = derive_betas(total_steps)
         self._witness_k_ladder = self._resolve_witness_ladder(witness_k_ladder)
         self.optimizer = ClippedAdam(
@@ -413,6 +500,7 @@ class JuntaLearner:
         clip_norm: float = 10.0,
         seed: int | None = None,
         base: Literal["factual", "alternative", "both"] = "factual",
+        measurement: MeasurementStage | None = None,
     ) -> "JuntaLearner":
         """Derive the ladder from its endpoints and the step budget, then build.
 
@@ -434,6 +522,7 @@ class JuntaLearner:
             clip_norm=clip_norm,
             seed=seed,
             base=base,
+            measurement=measurement,
         )
 
     @property
@@ -730,14 +819,202 @@ class JuntaLearner:
         self._previous_support = None
         return self.k
 
+    @property
+    def measuring(self) -> bool:
+        """Whether the current stage is the measurement stage: the last rung,
+        at k=1, on a run that asked for one."""
+        return self.measurement is not None and self._stage == self.n_stages - 1 and self.k == 1
+
+    def _enter_measurement(self, measurement: MeasurementStage) -> None:
+        """Cover as many candidates as the steps left can each measure ``min_draws`` times."""
+        logits = self.logits.detach()
+        remaining = self.total_steps - self._step
+        coverage = min(len(self.candidates), self.candidate_subsets_per_step * remaining // measurement.min_draws)
+        self._logits_at_entry = logits.clone()
+        self._covered = logits.topk(coverage).indices.cpu()
+        self._draws = torch.zeros_like(logits)
+        logger.info(
+            "measurement stage: {} steps of {} single-candidate worlds cover the top {} of {} candidates",
+            remaining,
+            self.candidate_subsets_per_step,
+            coverage,
+            len(self.candidates),
+        )
+
+    def _next_pick(self, n_worlds: int) -> torch.Tensor:
+        """``(n_worlds,)`` covered indices off a queue of permutations of the
+        covered set, so every covered candidate's draw count is the floor or
+        the ceiling of the stage's mean. A candidate already in this step's
+        pick goes to the back of the cycle that refills the queue, so a cycle
+        boundary inside a step repeats nothing it does not have to. The
+        constructor's ceiling check keeps the covered set at least a step wide,
+        so the loop refills at most once per call; a second pass would only
+        run for a covered set smaller than a step."""
+        assert self._covered is not None
+        pick = self._draw_queue[:n_worlds]
+        self._draw_queue = self._draw_queue[n_worlds:]
+        while pick.numel() < n_worlds:
+            cycle = self._covered[torch.randperm(self._covered.numel(), generator=self._draw_rng)]
+            repeated = torch.isin(cycle, pick)
+            cycle = torch.cat([cycle[~repeated], cycle[repeated]])
+            need = n_worlds - pick.numel()
+            pick = torch.cat([pick, cycle[:need]])
+            self._draw_queue = cycle[need:]
+        return pick
+
+    def measure_step(self) -> StepRecord:
+        """One measurement step: score ``candidate_subsets_per_step`` covered
+        candidates alone, on this step's prompts, and fold each score into its
+        candidate's running mean.
+
+        Recorded like a training step so the trace keeps one row per step:
+        ``objective`` holds this step's measurements, ``logit_grad`` is zero
+        because nothing was backpropagated, and ``selection_log_prob`` reads the
+        logits after the means moved. A candidate drawn twice in one step (only
+        when the covered set is smaller than a step) scores the same prompts
+        twice and counts once.
+        """
+        if self.measurement is None or not self.measuring:
+            raise ValueError("measure_step runs on the last rung at k=1 of a learner built with a MeasurementStage")
+        if self._covered is None:
+            self._enter_measurement(self.measurement)
+        assert self._draws is not None
+        pairs = self._next_pairs()
+        names = self.candidates
+        witnesses = self.witnesses
+        n_worlds = self.candidate_subsets_per_step
+        pick = self._next_pick(n_worlds)
+        mask = torch.zeros(n_worlds, len(names))
+        mask[torch.arange(n_worlds), pick] = 1.0
+        masks = {name: mask[:, i] for i, name in enumerate(names)}
+        with self._own_rng(), torch.no_grad():
+            result = self.pci.sample(
+                n_worlds=n_worlds,
+                world_batch_size=self.subset_chunk_size,
+                pair_indices=pairs,
+                base=self.base,
+                reseed=False,
+                enable_grad=False,
+                candidate_masks=masks,
+            )
+            scores = self.objective(result)
+        bookkept = result[0] if isinstance(result, tuple) else result
+        selection_mask = _snapshot(torch.stack([bookkept.candidate_indicators[name] for name in names], dim=-1))
+        subset_score = _snapshot(scores)
+        measured = self._attribute(selection_mask, subset_score)
+        drawn = measured.isnan().logical_not().to(self.logits.device)
+        with torch.no_grad():
+            self._draws[drawn] += 1
+            self.logits[drawn] += (measured.to(self.logits)[drawn] - self.logits[drawn]) / self._draws[drawn]
+        self._measured.append(measured)
+        self._step += 1
+
+        window = max(self.k, min(OVERLAP_WINDOW, len(names)))
+        current_support = torch.topk(self.logits.detach(), window).indices.tolist()
+        set_overlap = jaccard_overlap(current_support, self._previous_support)
+        self._previous_support = current_support
+        return StepRecord(
+            step_index=self._step,
+            stage_index=self._stage,
+            k=self.k,
+            loss=-subset_score.mean().item(),
+            objective_mean=subset_score.mean().item(),
+            logit_grad_norm=0.0,
+            set_overlap=set_overlap,
+            separation_margin=separation_margin(self.logits.detach(), self.k),
+            selection_mask=selection_mask,
+            subset_score=subset_score,
+            objective=measured,
+            selection_log_prob=_snapshot(torch.log_softmax(self.logits, dim=-1)),
+            logit_grad=torch.zeros(len(names)),
+            witness_mask=_snapshot(torch.stack([bookkept.witness_indicators[name] for name in witnesses], dim=-1))
+            if witnesses
+            else torch.zeros(n_worlds, 0),
+            witness_names=tuple(witnesses),
+        )
+
+    def signal_to_noise(self) -> float:
+        """Spread of the measured means over the standard error of one mean.
+
+        The standard error is the pooled within-candidate sd of the stage's
+        measurements (over candidates measured twice or more) divided by the
+        square root of the median draw count. Draw noise alone gives 1, and the
+        stage can only order candidates whose gaps exceed the standard error,
+        so a ranking needs the spread well above it. ``nan`` before the stage
+        has measured anything twice.
+        """
+        if not self._measured:
+            return float("nan")
+        measured = torch.stack(self._measured).double()
+        n = measured.isnan().logical_not().sum(dim=0)
+        mean = measured.nanmean(dim=0)
+        multi, drawn = n >= 2, n >= 1
+        if not multi.any() or drawn.sum() < 2:
+            return float("nan")
+        pooled_var = ((measured - mean) ** 2).nansum(dim=0)[multi].sum() / (n[multi] - 1).sum()
+        standard_error = (pooled_var / n[drawn].double().median()).sqrt()
+        return float(mean[drawn].std() / standard_error.clamp_min(1e-12))
+
+    def _finish_measurement(self, records: Sequence[StepRecord]) -> StepRecord:
+        """Apply the guard, write the report, and hand back the last record
+        with every field that reads the logits re-read after the guard, so
+        that ``trace.selection_log_prob[-1]`` is the ranking either way.
+
+        The guard fails closed: an undefined ratio (too few candidates
+        measured, or a nan score) reverts, since ``nan`` compares false
+        against everything and the stage then has no evidence to stand on.
+        """
+        assert self.measurement is not None and self._covered is not None
+        assert self._logits_at_entry is not None and self._draws is not None
+        snr = self.signal_to_noise()
+        reverted = not snr >= self.measurement.min_snr
+        if reverted:
+            logger.warning(
+                "measurement stage: the measured means spread {:.1f} standard errors, under {}; "
+                "the {} covered candidates keep their pre-stage logits",
+                snr,
+                self.measurement.min_snr,
+                self._covered.numel(),
+            )
+            covered = self._covered.to(self.logits.device)
+            with torch.no_grad():
+                self.logits[covered] = self._logits_at_entry[covered]
+        self.measurement_report = MeasurementReport(
+            covered=self._covered,
+            logits_at_entry=_snapshot(self._logits_at_entry),
+            draws=_snapshot(self._draws),
+            snr=snr,
+            reverted=reverted,
+        )
+        last = records[-1]
+        logits = self.logits.detach()
+        window = max(self.k, min(OVERLAP_WINDOW, len(self.candidates)))
+        previous = (
+            torch.topk(records[-2].selection_log_prob, window).indices.tolist()
+            if len(records) > 1 and records[-2].stage_index == last.stage_index
+            else None
+        )
+        return dataclasses.replace(
+            last,
+            set_overlap=jaccard_overlap(torch.topk(logits, window).indices.tolist(), previous),
+            separation_margin=separation_margin(logits, self.k),
+            selection_log_prob=_snapshot(torch.log_softmax(self.logits, dim=-1)),
+        )
+
     def fit(self) -> list[StepRecord]:
         """Run the whole budget, advancing when a stage settles.
 
         The last rung is never asked whether it has settled: it runs until the
         budget is gone, which is what absorbs the slack the earlier stages left.
+        On a run with a :class:`MeasurementStage` and a ladder ending at 1, that
+        rung measures instead of training (:meth:`measure_step`), and the guard
+        is applied once the budget is gone.
         """
         records: list[StepRecord] = []
         while self._step < self.total_steps:
+            if self.measuring:
+                records.append(self.measure_step())
+                continue
             record = self.step()
             if self._stage + 1 < self.n_stages:
                 current = [r for r in records if r.stage_index == self._stage] + [record]
@@ -748,6 +1025,8 @@ class JuntaLearner:
             records.append(record)
         if records and records[-1].stage_end_reason is None:
             records[-1] = dataclasses.replace(records[-1], stage_end_reason="budget")
+        if self._measured and records:
+            records[-1] = self._finish_measurement(records)
         return records
 
     @staticmethod

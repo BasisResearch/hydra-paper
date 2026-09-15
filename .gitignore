@@ -33,10 +33,12 @@ memory/
 models/
 !hydra/models/
 plots/
-experiments/rafal/nie/*_cache.json
-experiments/rafal/nie/*_cache*/
 docs/source/*_cache*/
 experiments/mn/nb_cache/
+
+# experiments/rafal's own logs are experiment records, not build noise --
+# un-ignore them despite the blanket *.log above.
+!experiments/rafal/**/*.log
 
 .worktrees/
 
@@ -48,9 +50,14 @@ experiments/mn/nb_cache/
 
 indirect-object-identification/
 
-# gpt2w prototyping: derived measurements, rebuildable from run.py/train.py
-experiments/rafal/nie/gpt2w/cache/
-experiments/rafal/nie/gpt2w/__pycache__/
+# iclear submission worksheets/notes - not part of the paper
+experiments/rafal/iclear/notes/
+
+# ru-refactor-variance: result.pt/results.json data is tracked (via git-lfs
+# for the .pt files) so it can be queried later without rerunning -- only
+# the regenerable plots stay untracked.
+experiments/rafal/compare_curves_*.png
+experiments/rafal/compare_metrics_*.png
 
 # Paper draft lives in Overleaf. Only the figure code and the figures it
 # generates are tracked here; a re-include needs the parent dirs un-excluded,

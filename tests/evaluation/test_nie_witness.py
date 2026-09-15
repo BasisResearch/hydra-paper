@@ -119,6 +119,7 @@ def test_the_sweep_skips_a_rung_the_contrast_cannot_read(monkeypatch):
 
 
 @pytest.mark.gpt2
+@pytest.mark.slow
 @pytest.mark.parametrize("task", sorted(TASKS))
 def test_smoke_run_ranks_and_transfers(task, tmp_path):
     config = NieWitnessConfig.smoke_test(task, root=tmp_path)
@@ -209,6 +210,7 @@ def test_smoke_run_ranks_and_transfers(task, tmp_path):
 
 
 @pytest.mark.gpt2
+@pytest.mark.slow
 def test_smoke_run_trains_and_ranks_on_nie_plus_pie(tmp_path):
     """objective="nie_plus_pie" runs the same pipeline as the "nie" smoke test
     (sweep/grid scoring and junta training both switch to the combined
@@ -227,6 +229,7 @@ def test_smoke_run_trains_and_ranks_on_nie_plus_pie(tmp_path):
 
 
 @pytest.mark.gpt2
+@pytest.mark.slow
 def test_smoke_run_trains_and_ranks_on_pie(tmp_path):
     """objective="pie" runs the same pipeline as the "nie" smoke test, scoring
     the pure indirect effect alone (sweep/grid scoring and junta training both
@@ -245,6 +248,7 @@ def test_smoke_run_trains_and_ranks_on_pie(tmp_path):
 
 
 @pytest.mark.gpt2
+@pytest.mark.slow
 def test_cache_resumes_a_run_and_redraw_needs_no_forward_pass(tmp_path):
     # smoke mode deliberately reads and writes no cache, so the cache path needs
     # a run with smoke off at the same size.
@@ -455,6 +459,7 @@ def test_the_derived_ladder_reproduces_the_one_gpt2_ran_with():
 
 
 @pytest.mark.gpt2
+@pytest.mark.slow
 def test_a_run_over_a_mixed_pool_harvests_and_ranks_the_mlp_writes(tmp_path):
     """End to end: an MLP write survives into the candidate pool, gets harvested
     for patching, and comes back with a rank like any other candidate."""

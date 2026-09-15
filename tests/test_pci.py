@@ -248,6 +248,7 @@ def _build_pci(
     witnesses: list[str] | None = None,
     witness_k: int | None | _Unset = _UNSET,
     witness_mode: Literal["drop", "keep"] | None | _Unset = _UNSET,
+    witness_fractions: Sequence[float] | None = None,
     candidates: Sequence[str] | None = None,
 ) -> PCI:
     # witnesses=[] has no pool to configure, so its default is None/None, not
@@ -265,6 +266,7 @@ def _build_pci(
         candidate_k=ingredients.candidate_k,
         witness_k=default_witness_k if isinstance(witness_k, _Unset) else witness_k,
         witness_mode=default_witness_mode if isinstance(witness_mode, _Unset) else witness_mode,
+        witness_fractions=witness_fractions,
         logits_site=ingredients.logits_site,
         witnesses=witnesses,
         seed=0,
@@ -408,6 +410,80 @@ def test_witnesses_override_restricts_the_pool(ingredients: Ingredients) -> None
     # restriction, not dropping.
     restricted = _build_pci(ingredients, witnesses=subset, witness_k=0, witness_mode="drop")
     assert set(restricted.query.witnesses) == set(subset)
+
+
+def test_witness_fractions_is_forwarded_to_the_sampler(ingredients: Ingredients) -> None:
+    pci = _build_pci(ingredients, witness_mode="keep", witness_fractions=(0.5,))
+    assert pci.witness_sampler is not None
+    assert pci.witness_sampler.fractions == (0.5,)
+
+
+def test_witness_fractions_pins_the_right_share_of_each_candidates_own_eligible_set(
+    ingredients: Ingredients,
+) -> None:
+    """The integration this refactor's variance-reduction work depends on:
+    WitnessSampler.fractions (already covered at the sampler level by
+    tests/samplers/test_witnesses.py) actually reaches a world sampled
+    through PCI, and pins a share of *that candidate's* own reachable
+    witnesses -- not a share of the whole static pool, which would pin
+    everything for a candidate whose own reach falls under the target share
+    (see hydra/samplers/witnesses.py's own k-vs-fractions docstring)."""
+    share = 0.5
+    pci = _build_pci(ingredients, witness_mode="keep", witness_fractions=(share,))
+    sampler = pci.witness_sampler
+    assert sampler is not None
+    eligible_counts = sampler.downstream_indicator.sum(dim=-1)
+    candidate = next(
+        (name for name, count in zip(sampler.candidate_names, eligible_counts.tolist()) if count > 0), None
+    )
+    assert candidate is not None, "fixture has no candidate with any eligible witness -- test setup is broken"
+    n_eligible = int(eligible_counts[sampler.candidate_names.index(candidate)])
+    expected = max(1, round(share * n_eligible))  # WitnessSampler's own rescue: a positive share pins >= 1
+
+    pyro.set_rng_seed(0)
+    masks = {c: torch.full((6,), float(c == candidate)) for c in sampler.candidate_names}
+    witness_masks = sampler.sample(masks)
+    held_per_world = torch.stack(list(witness_masks.values()), dim=-1).sum(dim=-1)
+    assert torch.equal(held_per_world, torch.full((6,), float(expected)))
+
+
+def test_witness_force_exclude_is_forwarded_to_the_sampler(pci: PCI) -> None:
+    """Plumbing only -- WitnessSampler.sample's own eligibility behavior under
+    force_exclude is covered at that level, in tests/samplers/test_witnesses.py.
+    This checks PCI.sample -> PCI.witness_masks -> WitnessSampler.sample
+    carries the caller's tensor through unchanged, since none of those layers
+    should recompute or reshape it along the way."""
+    assert pci.witness_sampler is not None
+    real_sample = pci.witness_sampler.sample
+    seen: list[dict[str, torch.Tensor] | None] = []
+
+    def _spy(
+        candidate_mask: dict[str, torch.Tensor], *, force_exclude: dict[str, torch.Tensor] | None = None
+    ) -> dict[str, torch.Tensor]:
+        seen.append(force_exclude)
+        return real_sample(candidate_mask, force_exclude=force_exclude)
+
+    pci.witness_sampler.sample = _spy  # type: ignore[method-assign]
+    try:
+        forced = {c: torch.zeros(3) for c in pci.candidates}
+        pci.sample(3, witness_force_exclude=forced)
+    finally:
+        del pci.witness_sampler.sample
+    assert len(seen) == 1
+    received = seen[0]
+    assert received is not None
+    assert received.keys() == forced.keys()
+    for name, tensor in forced.items():
+        torch.testing.assert_close(received[name], tensor)
+
+
+def test_witness_force_exclude_is_rejected_together_with_explicit_witness_masks(
+    pci: PCI, ingredients: Ingredients
+) -> None:
+    witness_masks = {w: torch.zeros(3) for w in pci.query.witnesses}
+    forced = {c: torch.zeros(3) for c in pci.candidates}
+    with pytest.raises(ValueError, match="witness_force_exclude"):
+        pci.sample(3, witness_masks=witness_masks, witness_force_exclude=forced)
 
 
 def test_rank_agnostic_patch_is_applied_when_needed(ingredients: Ingredients) -> None:
@@ -808,6 +884,60 @@ def test_drop_last_requires_sweeping_to_be_active(chunking_pci: PCI) -> None:
         chunking_pci.sample(4, world_batch_size=2, drop_last=True)  # batch_size=None -> sweeping inactive
     with pytest.raises(ValueError, match="drop_last only applies"):
         chunking_pci.sample(4, batch_size=2, drop_last=True)  # world_batch_size=None -> sweeping inactive
+
+
+def test_pair_permutation_makes_two_separate_calls_sweep_the_same_order(chunking_pci: PCI) -> None:
+    """The bug this closes: two independent sample() calls each draw their
+    own torch.randperm, so score_paired's included/excluded halves swept the
+    harvested pool in different orders and never shared a chunk's prompts.
+    Passing the same pair_permutation to both calls must make their
+    per-chunk pair_indices agree exactly."""
+    n_pairs = chunking_pci.llm_sampler.n_pairs
+    batch_size = 2
+    n_chunks = n_pairs // batch_size
+    permutation = torch.randperm(n_pairs).tolist()
+    first = chunking_pci.sample(
+        n_chunks, batch_size=batch_size, world_batch_size=1, sweep_pairs=True, pair_permutation=permutation
+    )
+    second = chunking_pci.sample(
+        n_chunks, batch_size=batch_size, world_batch_size=1, sweep_pairs=True, pair_permutation=permutation
+    )
+    torch.testing.assert_close(torch.as_tensor(first.pair_indices), torch.as_tensor(second.pair_indices))
+
+
+def test_pair_permutation_is_honored_not_just_coincidentally_matched(chunking_pci: PCI) -> None:
+    """Rule out the previous test passing by luck (e.g. a small enough pool
+    that any two draws tend to agree): the injected order must actually be
+    the one used, not merely reproducible."""
+    n_pairs = chunking_pci.llm_sampler.n_pairs
+    batch_size = 2
+    n_chunks = n_pairs // batch_size
+    permutation = list(range(n_pairs))  # identity order, trivially checkable
+    result = chunking_pci.sample(
+        n_chunks, batch_size=batch_size, world_batch_size=1, sweep_pairs=True, pair_permutation=permutation
+    )
+    pair_indices = torch.as_tensor(result.pair_indices)
+    expected = torch.tensor([permutation[i : i + batch_size] for i in range(0, n_pairs, batch_size)])
+    torch.testing.assert_close(pair_indices, expected)
+
+
+def test_pair_permutation_requires_sweeping_to_be_active(chunking_pci: PCI) -> None:
+    permutation = list(range(chunking_pci.llm_sampler.n_pairs))
+    with pytest.raises(ValueError, match="pair_permutation only applies"):
+        chunking_pci.sample(4, world_batch_size=2, pair_permutation=permutation)  # batch_size=None
+    with pytest.raises(ValueError, match="pair_permutation only applies"):
+        chunking_pci.sample(4, batch_size=2, pair_permutation=permutation)  # world_batch_size=None
+
+
+@pytest.mark.parametrize("build", [lambda n: list(range(n - 1)), lambda n: [0] * n, lambda n: list(range(n + 1))])
+def test_pair_permutation_must_be_a_permutation_of_the_whole_pool(chunking_pci: PCI, build) -> None:
+    """A short, repeated or over-long order would silently give empty or
+    duplicated trailing slices, and a caller sharing one across several calls
+    (mc_ranking's candidate chunks) would get a different sweep per call
+    without noticing."""
+    n_pairs = chunking_pci.llm_sampler.n_pairs
+    with pytest.raises(ValueError, match="must be a permutation"):
+        chunking_pci.sample(2, batch_size=2, world_batch_size=1, pair_permutation=build(n_pairs))
 
 
 def test_trace_is_rejected_together_with_world_batch_size(chunking_pci: PCI) -> None:

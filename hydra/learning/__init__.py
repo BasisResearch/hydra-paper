@@ -1,6 +1,8 @@
 from hydra.learning.junta import (
     JuntaLearner,
     JuntaTrace,
+    MeasurementReport,
+    MeasurementStage,
     StepRecord,
     check_config,
     derive_betas,
@@ -15,6 +17,8 @@ from hydra.learning.junta import (
 __all__ = [
     "JuntaLearner",
     "JuntaTrace",
+    "MeasurementReport",
+    "MeasurementStage",
     "StepRecord",
     "check_config",
     "derive_betas",

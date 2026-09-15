@@ -95,6 +95,15 @@ class PCI(pyro.nn.PyroModule):
         for the full semantics.
     :param witness_mode: ``"drop"`` or ``"keep"``, paired with ``witness_k``.
         See :class:`~hydra.samplers.witnesses.WitnessSampler`.
+    :param witness_fractions: Forwarded to
+        :class:`~hydra.samplers.witnesses.WitnessSampler`'s ``fractions``.
+        ``None`` (the default) leaves ``witness_k`` as an absolute count;
+        given, it takes over from ``witness_k`` (still required and still
+        validated, but otherwise unused) and each world pins a share of
+        *its own* reachable pool instead of a fixed count against the
+        static one -- the fix for an absolute count pinning nearly
+        everything reachable from a shallow candidate and nearly nothing
+        from a deep one.
     :param logits_site: Site from which next-token logits are read
         (e.g. ``"lm_head:out:posEND"``).
     :param witnesses: Restrict the witness pool to this subset. ``None``
@@ -142,6 +151,7 @@ class PCI(pyro.nn.PyroModule):
         candidate_k: int,
         witness_k: int | None = None,
         witness_mode: Literal["drop", "keep"] | None = None,
+        witness_fractions: Sequence[float] | None = None,
         logits_site: str,
         witnesses: Sequence[str] | None = None,
         seed: int | None = None,
@@ -200,7 +210,12 @@ class PCI(pyro.nn.PyroModule):
                 block = sorted(pool_nodes - keep)
             self.witness_block = block
             self.witness_sampler = WitnessSampler(
-                graph=self.graph, candidate_names=self.candidates, k=witness_k, mode=witness_mode, block=block
+                graph=self.graph,
+                candidate_names=self.candidates,
+                k=witness_k,
+                mode=witness_mode,
+                block=block,
+                fractions=witness_fractions,
             )
             self._witness_site_for_node = {w: node_to_site(self.graph, w) for w in self.witness_sampler.witness_names}
 
@@ -251,6 +266,16 @@ class PCI(pyro.nn.PyroModule):
         """
         return self.llm_sampler.clean()["target_logits"]
 
+    @property
+    def alternative_targets(self) -> torch.Tensor:
+        """Target-token logits on the alternative prompts, straight from harvest.
+
+        :func:`~hydra.estimands.mediation.pure_indirect_effect`'s baseline,
+        the alternative-side counterpart to :attr:`clean_targets`. Same
+        zero-cost read.
+        """
+        return self.llm_sampler.alternative()["target_logits"]
+
     def eligible_witnesses(self, candidates: str | Sequence[str]) -> set[str]:
         """Witness sites downstream of any site in ``candidates``, keyed by site.
 
@@ -280,7 +305,11 @@ class PCI(pyro.nn.PyroModule):
     # ------------------------------------------------------------------
 
     def witness_masks(
-        self, candidate_masks: Mapping[str, torch.Tensor], k: int | None = None
+        self,
+        candidate_masks: Mapping[str, torch.Tensor],
+        k: int | None = None,
+        *,
+        force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> dict[str, torch.Tensor]:
         """Draw witness masks for caller-supplied candidate masks, keyed by site.
 
@@ -304,6 +333,10 @@ class PCI(pyro.nn.PyroModule):
             the reason this exists: the sampler is stateful, and a caller
             assigning ``witness_sampler.k`` around each call leaks the last
             value on an exception.
+        :param force_exclude: Forwarded straight to
+            :meth:`~hydra.samplers.witnesses.WitnessSampler.sample`, same
+            keying convention as ``candidate_masks`` (``self.candidates``, not
+            a node name -- no translation needed, unlike the return value).
         :return: ``{witness_site: (..., N) 0/1 tensor}`` over
             ``self.query.witnesses``, empty when this ``PCI`` was built with
             ``witnesses=[]``.
@@ -314,6 +347,9 @@ class PCI(pyro.nn.PyroModule):
         if k is not None and not 0 <= k <= len(self.witness_sampler.witness_names):
             raise ValueError(f"k must satisfy 0 <= k <= {len(self.witness_sampler.witness_names)}, got {k}")
         on_device = {name: mask.to(self._device) for name, mask in candidate_masks.items()}
+        forced_on_device = (
+            {name: mask.to(self._device) for name, mask in force_exclude.items()} if force_exclude is not None else None
+        )
         unknown = sorted(set(self.witness_sampler.witness_names) - set(self._witness_site_for_node))
         if unknown:
             raise ValueError(
@@ -325,7 +361,7 @@ class PCI(pyro.nn.PyroModule):
         if k is not None:
             self.witness_sampler.k = k
         try:
-            witness_masks_by_node = self.witness_sampler.sample(on_device)
+            witness_masks_by_node = self.witness_sampler.sample(on_device, force_exclude=forced_on_device)
         finally:
             self.witness_sampler.k = previous
         return {self._witness_site_for_node[node]: mask for node, mask in witness_masks_by_node.items()}
@@ -358,19 +394,23 @@ class PCI(pyro.nn.PyroModule):
         sweep_candidates: bool,
         candidate_masks: Mapping[str, torch.Tensor] | None,
         witness_masks: Mapping[str, torch.Tensor] | None,
+        witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
         """Supplied masks win on each axis; the rest come from the samplers.
 
         A supplied candidate axis still feeds :meth:`witness_masks` when the
         witness axis is drawn, so eligibility is computed against the set the
-        caller actually named.
+        caller actually named. ``witness_force_exclude`` only applies when the
+        witness axis is actually drawn here (``witness_masks is None``); a
+        caller supplying its own witness axis has already made whatever
+        exclusion decision it needed.
         """
         if candidate_masks is None:
             candidates = self._draw_candidate_masks(n_worlds, sweep_candidates)
         else:
             candidates = {site: mask.to(self._device) for site, mask in candidate_masks.items()}
         if witness_masks is None:
-            witnesses = self.witness_masks(candidates)
+            witnesses = self.witness_masks(candidates, force_exclude=witness_force_exclude)
         else:
             witnesses = {site: mask.to(self._device) for site, mask in witness_masks.items()}
         return candidates, witnesses
@@ -389,8 +429,10 @@ class PCI(pyro.nn.PyroModule):
         sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
+        pair_permutation: Sequence[int] | None = None,
         candidate_masks: Mapping[str, torch.Tensor] | None = None,
         witness_masks: Mapping[str, torch.Tensor] | None = None,
+        witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> SampleResult: ...
 
     @overload
@@ -408,8 +450,10 @@ class PCI(pyro.nn.PyroModule):
         sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
+        pair_permutation: Sequence[int] | None = None,
         candidate_masks: Mapping[str, torch.Tensor] | None = None,
         witness_masks: Mapping[str, torch.Tensor] | None = None,
+        witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> tuple[SampleResult, SampleResult]: ...
 
     # A caller that only knows `base` as the full three-way Literal (received
@@ -433,8 +477,10 @@ class PCI(pyro.nn.PyroModule):
         sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
+        pair_permutation: Sequence[int] | None = None,
         candidate_masks: Mapping[str, torch.Tensor] | None = None,
         witness_masks: Mapping[str, torch.Tensor] | None = None,
+        witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> SampleResult | tuple[SampleResult, SampleResult]: ...
 
     def sample(
@@ -450,8 +496,10 @@ class PCI(pyro.nn.PyroModule):
         sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
+        pair_permutation: Sequence[int] | None = None,
         candidate_masks: Mapping[str, torch.Tensor] | None = None,
         witness_masks: Mapping[str, torch.Tensor] | None = None,
+        witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> SampleResult | tuple[SampleResult, SampleResult]:
         """Draw ``n_worlds`` counterfactual worlds and return a
         :class:`~hydra.utils.io.SampleResult`, or a ``(factual, alternative)``
@@ -530,6 +578,22 @@ class PCI(pyro.nn.PyroModule):
             chunking every chunk scores these same pairs, which is what a
             caller splitting one training step across several calls needs to
             compare its subsets on identical prompts.
+        :param pair_permutation: The shuffled pool order sweeping partitions
+            into ``batch_size``-sized slices, in place of ``sweep_pairs``'s own
+            fresh ``torch.randperm`` draw. Must be a permutation of the whole
+            ``range(self.llm_sampler.n_pairs)``, even under ``drop_last``,
+            which truncates it here rather than expecting a short one. Only
+            valid when sweeping is active (``sweep_pairs=True`` together with
+            both ``world_batch_size`` and ``batch_size``); passing one
+            otherwise raises rather than being ignored the way ``sweep_pairs``
+            itself is.
+            Without this, two separate ``sample()`` calls each draw their own
+            permutation and so sweep the pool in different orders -- a caller
+            scoring a candidate against a partner in two calls (
+            :func:`~hydra.learning.wise.score_paired`'s included/excluded
+            halves, say) and relying on both landing on the same prompts each
+            chunk needs to draw one permutation itself and pass it to both
+            calls.
         :param candidate_masks: Score these exact candidate masks instead of
             drawing them from ``cand_sampler``, keyed by site and covering
             exactly ``self.candidates``, each of last dimension ``n_worlds``.
@@ -544,11 +608,26 @@ class PCI(pyro.nn.PyroModule):
             ``self.query.witnesses``. Combines with either candidate axis: pass
             both to fix the whole world, or ``witness_masks`` alone to hold a
             named set while the candidate axis is still drawn.
+        :param witness_force_exclude: Forwarded to :meth:`witness_masks`,
+            same keying convention as ``candidate_masks``. Excludes a
+            candidate from a world's eligible witnesses regardless of
+            whether that world's own ``candidate_masks`` has it active --
+            unlike the sampler's own ``self_active`` rule, which only
+            excludes whichever candidate a world actually drew. Needed by a
+            paired comparison's excluded half, where the candidate under
+            test is (mostly) inactive by construction and so wouldn't
+            otherwise be excluded from its own witness set at all. Rejected
+            together with ``witness_masks``: that axis wouldn't get drawn
+            here, so there'd be nothing left to apply the exclusion to.
         :raises ValueError:
             - ``enable_grad`` is set with ``world_batch_size`` below
               ``n_worlds``.
             - ``pair_indices`` and ``batch_size`` are both set.
             - ``drop_last`` is set without sweeping actually active.
+            - ``pair_permutation`` is set without sweeping actually active,
+              or isn't a permutation of ``range(n_pairs)``.
+            - ``witness_force_exclude`` is passed together with
+              ``witness_masks``.
             - ``trace`` is set together with ``world_batch_size``.
             - Sweeping is active and the pool size isn't evenly divisible by
               ``batch_size``, with ``drop_last=False``.
@@ -563,11 +642,24 @@ class PCI(pyro.nn.PyroModule):
             raise ValueError("sweep_candidates builds its own candidate masks; pass one or the other")
         _check_supplied_masks("candidate_masks", candidate_masks, self.candidates, n_worlds)
         _check_supplied_masks("witness_masks", witness_masks, self.query.witnesses, n_worlds)
+        _check_supplied_masks("witness_force_exclude", witness_force_exclude, self.candidates, n_worlds)
+        if witness_force_exclude is not None and witness_masks is not None:
+            raise ValueError("witness_force_exclude has nothing to apply to when witness_masks is supplied directly")
         sweep_active = sweep_pairs and world_batch_size is not None and batch_size is not None
         if drop_last and not sweep_active:
             raise ValueError(
                 "drop_last only applies when sweeping is active (sweep_pairs=True together with "
                 "both world_batch_size and batch_size set)"
+            )
+        if pair_permutation is not None and not sweep_active:
+            raise ValueError(
+                "pair_permutation only applies when sweeping is active (sweep_pairs=True together with "
+                "both world_batch_size and batch_size set)"
+            )
+        if pair_permutation is not None and sorted(pair_permutation) != list(range(self.llm_sampler.n_pairs)):
+            raise ValueError(
+                f"pair_permutation must be a permutation of range(n_pairs) ({self.llm_sampler.n_pairs}), "
+                f"got {len(pair_permutation)} entries"
             )
         if trace and world_batch_size is not None:
             raise ValueError("trace=True is not supported together with world_batch_size chunking")
@@ -585,7 +677,9 @@ class PCI(pyro.nn.PyroModule):
             start = time.perf_counter()
 
             if world_batch_size is None:
-                cand_masks, wit_masks = self._resolve_masks(n_worlds, sweep_candidates, candidate_masks, witness_masks)
+                cand_masks, wit_masks = self._resolve_masks(
+                    n_worlds, sweep_candidates, candidate_masks, witness_masks, witness_force_exclude
+                )
                 result = self.llm_sampler.sample(
                     cand_masks,
                     witness_masks=wit_masks,
@@ -607,7 +701,12 @@ class PCI(pyro.nn.PyroModule):
                             f"pass drop_last=True to truncate the pool instead of raising"
                         )
                     n_pairs = (n_pairs // batch_size) * batch_size
-                perm = torch.randperm(self.llm_sampler.n_pairs)[:n_pairs].tolist()
+                full_perm = (
+                    list(pair_permutation)
+                    if pair_permutation is not None
+                    else torch.randperm(self.llm_sampler.n_pairs).tolist()
+                )
+                perm = full_perm[:n_pairs]
                 pair_slices = [perm[i : i + batch_size] for i in range(0, n_pairs, batch_size)]
 
             both = base == "both"
@@ -624,7 +723,7 @@ class PCI(pyro.nn.PyroModule):
             # interaction), so slicing both together afterward matches drawing
             # witness_masks per chunk, in one Gumbel draw.
             candidate_masks_full, witness_masks_full = self._resolve_masks(
-                n_worlds, sweep_candidates, candidate_masks, witness_masks
+                n_worlds, sweep_candidates, candidate_masks, witness_masks, witness_force_exclude
             )
 
             worlds_drawn = 0
