@@ -16,7 +16,7 @@ from typing import Literal
 import torch
 from loguru import logger
 
-from hydra.estimands.mediation import natural_indirect_effect, nie_plus_pie, pure_indirect_effect
+from hydra.estimands.mediation import nie_pie_bottleneck, natural_indirect_effect, nie_plus_pie, pure_indirect_effect
 from hydra.evaluation.nie_witness import (
     FLAT_LADDER,
     RANDOM_LABEL,
@@ -419,6 +419,14 @@ class _ScorerMixin(_WorldRunnerMixin):
                 result, alternative_baseline, logit_difference
             ).values.mean(dim=-1)
             base = "alternative"
+        elif self.config.objective == "nie_pie_bottleneck":
+            alternative_baseline = pci.llm_sampler.alternative()["target_logits"]
+
+            def objective_fn(results: tuple) -> torch.Tensor:
+                factual, alternative = results
+                return nie_pie_bottleneck(factual, alternative, baseline, alternative_baseline, logit_difference)
+
+            base = "both"
         else:
             alternative_baseline = pci.llm_sampler.alternative()["target_logits"]
 

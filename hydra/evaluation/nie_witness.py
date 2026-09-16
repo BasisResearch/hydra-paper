@@ -719,7 +719,7 @@ class NieWitnessConfig:
     seed: int = 0
     candidate_pool: Literal["heads", "heads_and_mlp"] = "heads"
     witness_pool: Literal["heads", "heads_and_mlp"] | None = None
-    objective: Literal["nie", "nie_plus_pie", "pie"] = "nie"
+    objective: Literal["nie", "nie_plus_pie", "pie", "nie_pie_bottleneck"] = "nie"
     witness_ladder: tuple[int, ...] = (0, 6, 12, 18, 27)
     full_range_ladder: tuple[int, ...] = (18, 36, 72, 144)
     draws_per_k: tuple[tuple[int, int], ...] = DRAWS_PER_K

@@ -19,7 +19,7 @@ from typing import Literal
 
 import torch
 
-from hydra.estimands.mediation import natural_indirect_effect, nie_plus_pie, pure_indirect_effect
+from hydra.estimands.mediation import nie_pie_bottleneck, natural_indirect_effect, nie_plus_pie, pure_indirect_effect
 from hydra.evaluation.nie_witness import Baseline, Prompts, _ExperimentState, _safe_ratio, logit_difference
 from hydra.pci import PCI
 from hydra.utils.io import SampleResult
@@ -205,6 +205,24 @@ class _WorldRunnerMixin(_ExperimentState):
         ]
         return torch.cat(values) if values else torch.zeros(0)
 
+    def _nie_pie_bottleneck(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
+        """The AND objective of each set, on one shared ``base="both"`` draw
+        per chunk.
+
+        The same pair of draws NIE+PIE reads, combined by the soft minimum
+        rather than the sum, so a set only scores where both effects are
+        present instead of where either one is large.
+        """
+        clean_baseline = pci.clean_targets
+        alternative_baseline = pci.llm_sampler.alternative()["target_logits"]
+        values = [
+            nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, logit_difference)
+            .detach()
+            .cpu()
+            for factual, alternative in self._run_sets(pci, sets, regime, base="both")
+        ]
+        return torch.cat(values) if values else torch.zeros(0)
+
     def _pie(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
         """Pure indirect effect of each set, averaged over the pool's prompts."""
         baseline = pci.llm_sampler.alternative()["target_logits"]
@@ -220,6 +238,8 @@ class _WorldRunnerMixin(_ExperimentState):
             return self._nie(pci, sets, regime)
         if self.config.objective == "pie":
             return self._pie(pci, sets, regime)
+        if self.config.objective == "nie_pie_bottleneck":
+            return self._nie_pie_bottleneck(pci, sets, regime)
         return self._nie_plus_pie(pci, sets, regime)
 
     def _read(self, pci: PCI, prompts: Prompts, sets: Sequence[Sequence[str]], reference: Baseline) -> list[tuple]:
