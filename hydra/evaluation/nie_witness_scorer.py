@@ -151,6 +151,17 @@ def training_readout_scores(trace: JuntaTrace) -> torch.Tensor:
     return scores
 
 
+# What the per-candidate grid is a grid *of*, per objective. _grid scores each
+# candidate on its own through _score, so the quantity follows the configured
+# objective; only the name was ever fixed.
+GRID_LABEL = {
+    "nie": "per-head NIE",
+    "pie": "per-head PIE",
+    "nie_plus_pie": "per-head NIE+PIE",
+    "nie_pie_bottleneck": "per-head AND",
+}
+
+
 class _ScorerMixin(_WorldRunnerMixin):
     """``_sweep``, ``_grid``, ``_wasserstein``, ``_eap``, ``_train`` and ``_wang_ranking``.
 
@@ -222,6 +233,23 @@ class _ScorerMixin(_WorldRunnerMixin):
     def _grid(self, pci: PCI) -> torch.Tensor:
         """Each candidate patched on its own, nothing held."""
         return self._cached("grid.pt", lambda: self._score(pci, [[site] for site in self.candidates], "free"))
+
+    def _grid_nie(self, pci: PCI) -> torch.Tensor:
+        """Each candidate patched on its own, scored as NIE whatever the run's
+        objective is.
+
+        A baseline is a fixed external method, so per-head NIE has to mean the
+        same thing in every run on a given model and task. _grid does not: it
+        goes through _score, so it returns per-head PIE on a pie run and
+        per-head AND on an AND run. Comparing "the per-head baseline" across
+        two objectives was therefore comparing two different methods.
+
+        Cached separately from grid.pt, and on an nie run the two are the same
+        computation, so that one is read rather than repeated.
+        """
+        if self.config.objective == "nie":
+            return self._grid(pci)
+        return self._cached("grid_nie.pt", lambda: self._nie(pci, [[site] for site in self.candidates], "free"))
 
     def _wasserstein(self, pci: PCI) -> dict[str, torch.Tensor]:
         """How far the prompt swap moved each candidate's own write.
@@ -490,6 +518,7 @@ class _ScorerMixin(_WorldRunnerMixin):
         self,
         swept: Mapping[str, torch.Tensor],
         grid: torch.Tensor,
+        grid_nie: torch.Tensor,
         eap: Mapping[int, torch.Tensor],
         wasserstein: Mapping[str, torch.Tensor],
         traces: Mapping[tuple[str, int], JuntaTrace],
@@ -531,12 +560,26 @@ class _ScorerMixin(_WorldRunnerMixin):
             ordering = top_signed(scores, self.candidates)
             rankings[label] = Ranking(label, "baselines", ordering, scores, self._seconds("wasserstein.pt"))
         grid_seconds = self._seconds("grid.pt")
+        # per-head NIE is the fixed reference every run is read against, so it
+        # is emitted under that name on every objective. Where the run's own
+        # objective differs, its grid goes in beside it under its own name,
+        # which is a diagnostic rather than the baseline.
+        nie_seconds = grid_seconds if self.config.objective == "nie" else self._seconds("grid_nie.pt")
         rankings["per-head NIE"] = Ranking(
-            "per-head NIE", "baselines", top_magnitude(grid, self.candidates), grid, grid_seconds
+            "per-head NIE", "baselines", top_magnitude(grid_nie, self.candidates), grid_nie, nie_seconds
         )
         rankings["per-head NIE, signed"] = Ranking(
-            "per-head NIE, signed", "baselines", top_signed(grid, self.candidates), grid, grid_seconds
+            "per-head NIE, signed", "baselines", top_signed(grid_nie, self.candidates), grid_nie, nie_seconds
         )
+        grid_name = GRID_LABEL[self.config.objective]
+        if grid_name != "per-head NIE":
+            rankings[grid_name] = Ranking(
+                grid_name, "baselines", top_magnitude(grid, self.candidates), grid, grid_seconds
+            )
+            grid_signed = f"{grid_name}, signed"
+            rankings[grid_signed] = Ranking(
+                grid_signed, "baselines", top_signed(grid, self.candidates), grid, grid_seconds
+            )
         # The floor, drawn several times off one generator so that a run at
         # ``random_orders=1`` gives back the single shuffle the earlier runs
         # used. A shuffle is free, and saying so keeps it on the cost figure.

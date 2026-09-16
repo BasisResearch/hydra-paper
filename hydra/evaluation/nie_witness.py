@@ -1418,6 +1418,7 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         _log_baseline("train", baseline_train)
         swept = self._sweep(pci)
         grid = self._grid(pci)
+        grid_nie = self._grid_nie(pci)
         wasserstein = self._cached("wasserstein.pt", lambda pci=pci: self._wasserstein(pci))
         traces = self._train(pci)
         del pci
@@ -1427,7 +1428,7 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
             steps: self._cached(f"eap_m{steps}.pt", lambda steps=steps: self._eap(train, steps))
             for steps in self.config.eap_steps
         }
-        rankings = self._assemble(swept, grid, eap, wasserstein, traces)
+        rankings = self._assemble(swept, grid, grid_nie, eap, wasserstein, traces)
         logger.info("{} orderings over {} candidates", len(rankings), len(self.candidates))
 
         pci = self._build_pci(test)
