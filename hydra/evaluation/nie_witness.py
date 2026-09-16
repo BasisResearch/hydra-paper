@@ -720,6 +720,13 @@ class NieWitnessConfig:
     candidate_pool: Literal["heads", "heads_and_mlp"] = "heads"
     witness_pool: Literal["heads", "heads_and_mlp"] | None = None
     objective: Literal["nie", "nie_plus_pie", "pie", "nie_pie_bottleneck"] = "nie"
+    #: Run the ladder's last rung as a measurement stage instead of training
+    #: through it, with this many draws per covered candidate. ``None`` trains
+    #: throughout, which is what every main-pipeline run has done: the stage
+    #: existed only in the curriculum matrix and in hand-rolled Llama scripts,
+    #: so it was unreachable from a config and therefore unsweepable. It
+    #: engages only on a ladder whose last rung is 1, per MeasurementStage.
+    junta_measurement_min_draws: int | None = None
     witness_ladder: tuple[int, ...] = (0, 6, 12, 18, 27)
     full_range_ladder: tuple[int, ...] = (18, 36, 72, 144)
     draws_per_k: tuple[tuple[int, int], ...] = DRAWS_PER_K

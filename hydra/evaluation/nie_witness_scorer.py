@@ -35,7 +35,7 @@ from hydra.evaluation.nie_witness import (
     within_size_contrast,
 )
 from hydra.evaluation.nie_witness_worldrunner import _WorldRunnerMixin
-from hydra.learning.junta import JuntaLearner, JuntaTrace
+from hydra.learning.junta import MeasurementStage, JuntaLearner, JuntaTrace
 from hydra.pci import PCI
 from hydra.samplers.configurations import ConfigurationSampler
 
@@ -475,6 +475,11 @@ class _ScorerMixin(_WorldRunnerMixin):
             witness_mode="keep",
             seed=seed,
             base=base,
+            measurement=(
+                MeasurementStage(min_draws=self.config.junta_measurement_min_draws)
+                if self.config.junta_measurement_min_draws is not None
+                else None
+            ),
         )
         return JuntaTrace.from_records(learner.fit())
 
