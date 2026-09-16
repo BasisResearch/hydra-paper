@@ -68,3 +68,6 @@ experiments/rafal/paper/*
 experiments/rafal/paper/figures/*
 !experiments/rafal/paper/figures/generated/
 *.DS_Store
+# CatBoost writes per-fold training logs next to catboost_model.py on every
+# cv() call; regenerable, never read.
+experiments/rafal/knob_gp/catboost_info/
