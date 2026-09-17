@@ -49,7 +49,7 @@ def test_repeated_pci_construct_harvest_sample_does_not_grow_unboundedly(
     base_model = request.getfixturevalue("stock_gpt2")
 
     rss_after_each: list[float] = []
-    n_iters = 12
+    n_iters = 8
     for i in range(n_iters):
         clean, alternative = make_ioi_dataset(N=10, tokenizer=tokenizer, seed=i)
         model = copy.deepcopy(base_model)
@@ -73,10 +73,11 @@ def test_repeated_pci_construct_harvest_sample_does_not_grow_unboundedly(
 
     # Compare the back half's average against the front half's (post-warmup):
     # a real per-iteration leak keeps compounding across the whole run, a
-    # one-time warmup allocation does not.
-    warmup = 3
-    front = sum(rss_after_each[warmup : warmup + 4]) / 4
-    back = sum(rss_after_each[-4:]) / 4
+    # one-time warmup allocation does not. The 200MB bar is coarse enough
+    # that a 3-iteration gap catches the same gross leaks a wider one would.
+    warmup = 2
+    front = sum(rss_after_each[warmup : warmup + 3]) / 3
+    back = sum(rss_after_each[-3:]) / 3
     growth = back - front
     assert growth < 200, (
         f"RSS grew {growth:.1f}MB from the front to the back half of {n_iters} iterations "

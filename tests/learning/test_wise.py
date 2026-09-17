@@ -409,7 +409,10 @@ def test_junta_step_with_witnesses_recovers_the_witnessed_ground_truth() -> None
         pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0)
         opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
         pyro.set_rng_seed(opt_seed)
-        for _ in range(150):
+        # All three seeds converge to the correct candidate by step 10; 50
+        # keeps a 5x margin against flakiness without paying for the original
+        # 150.
+        for _ in range(50):
             junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
         trained_top = int(pci.cand_sampler.logits.detach().argmax())
         assert trained_top == true_top, (

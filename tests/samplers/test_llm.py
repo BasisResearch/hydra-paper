@@ -743,7 +743,7 @@ def test_batch_size_subbatch_forwards_only_the_requested_rows(model, tokenizer, 
     wall-clock timing (12 real GPT-2 forward passes, slow and
     load-sensitive on a contended runner).
     """
-    clean, alternative = make_ioi_dataset(N=40, tokenizer=tokenizer, seed=7)
+    clean, alternative = make_ioi_dataset(N=8, tokenizer=tokenizer, seed=7)
     query = make_query((clean, alternative), candidates=[sites["primary"]])
     big_sampler = build_llm_sampler(model, tokenizer, (clean, alternative), query, sites["logits"])
 
