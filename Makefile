@@ -11,7 +11,7 @@ test: FORCE
 	./scripts/test_modules.sh
 
 test_fast: FORCE
-	./scripts/test_modules.sh -m "not llama and not qwen3 and not slow"
+	./scripts/test_modules.sh -m "not llama and not qwen3 and not slow and not heavy_gpt2"
 
 test_notebooks: FORCE
 	./scripts/test_notebooks.sh

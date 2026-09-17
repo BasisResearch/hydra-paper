@@ -11,7 +11,7 @@ from hydra.learning.junta import JuntaLearner
 from hydra.utils.io import SampleResult
 from tests.conftest import requires_cuda
 
-pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
+pytestmark = [pytest.mark.gpt2, pytest.mark.heavy_gpt2, pytest.mark.xdist_group(name="gpt2")]
 
 TOTAL_SUBSETS = 8
 

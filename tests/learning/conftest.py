@@ -7,6 +7,11 @@ the same split as tests/test_pci.py:
   compatible. No download, runs every time.
 - ``gpt2``: real pretrained GPT-2 on a small IOI pool, marked ``gpt2`` and
   pinned to that xdist group so it shares the session-scoped checkpoint.
+  Also marked ``heavy_gpt2``: ``make_pci`` builds a fresh ``PCI`` (a real
+  forward pass) per test rather than sharing one, so this backend alone
+  accounts for the large majority of make test_fast's wall time despite no
+  single test being individually slow -- see ``heavy_gpt2``'s definition in
+  pyproject.toml for why it is deferred to make test instead of fixed here.
 - ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
   toy prompts, so the learner runs against grouped-query attention and
   ``o_proj:in`` head sites. No download.
@@ -182,7 +187,7 @@ def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
         pytest.param("llama", id="llama"),
         pytest.param(
             "gpt2",
-            marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")],
+            marks=[pytest.mark.gpt2, pytest.mark.heavy_gpt2, pytest.mark.xdist_group(name="gpt2")],
             id="gpt2",
         ),
     ],

@@ -61,6 +61,7 @@ markers = [
     "llama: exercises the real pretrained Llama 3.1 8B checkpoint (downloads on first run, ~16GB in float16); deselect with -m \"not llama\" in memory- or network-constrained environments.",
     "qwen3: exercises the real pretrained Qwen3 1.7B checkpoint (downloads on first run, ~3.4GB in float16); deselect with -m \"not qwen3\" in memory- or network-constrained environments.",
     "slow: a full NieWitnessExperiment pipeline run (sweep, grid, EAP, junta training, walks) or other single test costing north of 30s; deselect with -m \"not slow\" for a fast local loop (make test_fast). Still runs in make test/CI.",
+    "heavy_gpt2: tests/learning's real-GPT2 backend, applied alongside gpt2 (see tests/learning/conftest.py). No single test is slow, but make_pci builds a fresh real-GPT2-backed PCI per test rather than sharing one, so this backend alone accounts for roughly 60% of make test_fast's wall time; deselected there and run only on make test/CI's push-to-main gate.",
 ]
 
 [tool.coverage.run]
