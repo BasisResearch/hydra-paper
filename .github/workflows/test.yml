@@ -3,15 +3,33 @@ name: Test
 on:
   push:
     branches: [main, staging, "staging-*"]
+    paths-ignore: &non_code_paths
+      - "**/*.pt"
+      - "**/*.png"
+      - "**/*.pdf"
+      - "**/*.csv"
+      - "**/*.xlsx"
+      - "**/*.log"
+      - "**/.~lock.*"
   pull_request:
     branches: [main, staging, "staging-*"]
+    paths-ignore: *non_code_paths
   workflow_dispatch:
+
+# A branch pushed again before its previous run finished (e.g. an automated
+# pod landing several experiment results in a row) cancels the stale run
+# rather than paying for both: only the latest push's result matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -32,7 +50,18 @@ jobs:
           path: ~/.cache/huggingface/hub
           key: hf-hub-gpt2-v1
 
+      # PR pushes get the fast lane (make test_fast, ~a few minutes): the full
+      # suite's five NieWitnessExperiment smoke tests each run a real
+      # sweep+grid+EAP+junta pipeline and account for most of make test's
+      # wall time. The full suite still gates every push to main/staging
+      # (i.e. every merge), so nothing skips it permanently -- a PR just
+      # doesn't re-pay for it on every intermediate push.
       - name: Run tests
         env:
           MKL_NUM_THREADS: 1
-        run: make test
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            make test_fast
+          else
+            make test
+          fi

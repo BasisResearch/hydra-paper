@@ -16,7 +16,7 @@ from typing import Literal
 import torch
 from loguru import logger
 
-from hydra.estimands.mediation import nie_pie_bottleneck, natural_indirect_effect, nie_plus_pie, pure_indirect_effect
+from hydra.estimands.mediation import natural_indirect_effect, nie_pie_bottleneck, nie_plus_pie, pure_indirect_effect
 from hydra.evaluation.nie_witness import (
     FLAT_LADDER,
     RANDOM_LABEL,
@@ -35,7 +35,7 @@ from hydra.evaluation.nie_witness import (
     within_size_contrast,
 )
 from hydra.evaluation.nie_witness_worldrunner import _WorldRunnerMixin
-from hydra.learning.junta import MeasurementStage, JuntaLearner, JuntaTrace
+from hydra.learning.junta import JuntaLearner, JuntaTrace, MeasurementStage
 from hydra.pci import PCI
 from hydra.samplers.configurations import ConfigurationSampler
 
