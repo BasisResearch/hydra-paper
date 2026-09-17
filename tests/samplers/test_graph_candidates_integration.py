@@ -165,9 +165,19 @@ def test_candidate_sampler_into_llmsampler(sampler, candidate_sites):
 def test_select_sites_output_feeds_candidate_sampler_end_to_end(sampler, graph, candidate_sites):
     """select_sites's output needs no adapter to reach CausalCandidateSampler /
     LLMSampler.sample: same assertions as test_candidate_sampler_into_llmsampler,
-    with select_sites as the pool source."""
+    with select_sites as the pool source.
+
+    Seeded: the overlap between select_sites's output and candidate_sites is
+    small enough (a handful of c_proj heads) that an unseeded draw has a
+    real (single-digit percent) chance of landing all N_WORLDS draws on the
+    same subset by chance, which would fail this test for a reason that has
+    nothing to do with select_sites's output reaching the trace. See
+    test_gradient_reaches_candidate_logits_through_sample below for the same
+    convention.
+    """
     from hydra.graph import select_sites
 
+    pyro.set_rng_seed(0)
     pool = select_sites(graph, "c_proj", at=list(range(3)))
     assert len(pool) >= K_SELECT, f"need at least {K_SELECT} c_proj heads in layers 0-2, got {len(pool)}"
     # sampler is chirhoized for `candidate_sites` (K_CANDIDATES spread pool, see
