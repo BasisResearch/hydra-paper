@@ -20,6 +20,7 @@ test_experiments_smoke: FORCE
 	./scripts/test_experiment_smoke.sh
 
 coverage: FORCE
+	uv run coverage html
 	xdg-open tests/coverage/index.html
 
 install-hooks:
