@@ -5,6 +5,7 @@ All concrete dataset classes satisfy :class:`PatchDataset` and return a
 """
 
 from hydra.datasets.arithmetic_dataset import ArithmeticDataset, make_arithmetic_dataset
+from hydra.datasets.entity_tracking_dataset import EntityTrackingDataset, make_entity_tracking_v2_dataset
 from hydra.datasets.greater_than_dataset import GreaterThanDataset, make_greater_than_dataset
 from hydra.datasets.induction_dataset import InductionDataset, make_induction_dataset
 from hydra.datasets.ioi_dataset import IOIDataset, make_ioi_dataset
@@ -23,4 +24,6 @@ __all__ = [
     "make_greater_than_dataset",
     "InductionDataset",
     "make_induction_dataset",
+    "EntityTrackingDataset",
+    "make_entity_tracking_v2_dataset",
 ]

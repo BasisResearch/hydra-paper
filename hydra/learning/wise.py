@@ -492,6 +492,15 @@ def junta_anneal(
     if steps_per_rung < 1:
         raise ValueError(f"steps_per_rung must be at least 1, got {steps_per_rung}")
 
+    if prompts_per_step is not None and prompts_per_step > pci.llm_sampler.n_pairs:
+        import warnings
+
+        warnings.warn(
+            f"prompts_per_step ({prompts_per_step}) exceeds the prompt pool "
+            f"({pci.llm_sampler.n_pairs}); clamping to pool size",
+            stacklevel=2,
+        )
+        prompts_per_step = pci.llm_sampler.n_pairs
     schedule = PairSchedule(pci.llm_sampler.n_pairs, seed=seed) if prompts_per_step is not None else None
     results = []
     for k in k_ladder:
@@ -613,6 +622,15 @@ def junta_anneal_adaptive(
     if ceiling < 1:
         raise ValueError(f"ceiling must be at least 1, got {ceiling}")
 
+    if prompts_per_step is not None and prompts_per_step > pci.llm_sampler.n_pairs:
+        import warnings
+
+        warnings.warn(
+            f"prompts_per_step ({prompts_per_step}) exceeds the prompt pool "
+            f"({pci.llm_sampler.n_pairs}); clamping to pool size",
+            stacklevel=2,
+        )
+        prompts_per_step = pci.llm_sampler.n_pairs
     schedule = PairSchedule(pci.llm_sampler.n_pairs, seed=seed) if prompts_per_step is not None else None
     results = []
     for k in k_ladder:

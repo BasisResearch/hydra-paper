@@ -39,6 +39,7 @@ from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 import hydra.models.gpt2  # noqa: F401  registers GPT-2's rank-agnostic patch
 from hydra.datasets import (
     make_arithmetic_dataset,
+    make_entity_tracking_v2_dataset,
     make_greater_than_dataset,
     make_induction_dataset,
     make_ioi_dataset,
@@ -517,12 +518,17 @@ def _induction(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
     return make_induction_dataset(n=n, tokenizer=tokenizer, seed=seed)
 
 
+def _entity_tracking_v2(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
+    return make_entity_tracking_v2_dataset(n=n, tokenizer=tokenizer, seed=seed)
+
+
 TASKS: dict[str, TaskFactory] = {
     "ioi": _ioi,
     "sva": _sva,
     "arithmetic": _arithmetic,
     "greater_than": _greater_than,
     "induction": _induction,
+    "entity_tracking_v2": _entity_tracking_v2,
 }
 # Directory names go in a title, so a figure spells them the way the paper does.
 TASK_LABEL = {
@@ -531,6 +537,7 @@ TASK_LABEL = {
     "arithmetic": "Arithmetic",
     "greater_than": "Greater-Than",
     "induction": "Induction",
+    "entity_tracking_v2": "Entity-Tracking-v2",
 }
 
 

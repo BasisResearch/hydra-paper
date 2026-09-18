@@ -94,4 +94,5 @@ exclude = ["tests*"]
     "data/arithmetic_addition/*.json",
     "data/arithmetic_subtraction/*.json",
     "data/greater_than/*.csv",
+    "data/entity_tracking_v2/*.jsonl",
 ]
