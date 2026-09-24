@@ -29,6 +29,7 @@ dev = [
     "nnsight>=0.7",
     "openpyxl>=3.1.5",
     "psutil>=5.9",
+    "pypalettes==0.2.1",
     "pytest>=8.0",
     "pytest-cov",
     "pytest-xdist",
