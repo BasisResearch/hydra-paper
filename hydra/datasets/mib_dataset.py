@@ -4,8 +4,9 @@ Each pair is formatted and filtered the way MIB's own ``HFEAPDataset`` does it
 (``MIB_circuit_track/dataset.py`` at 582fdbc), with the counterfactual its
 evaluator uses by default, so a ranking trained here is scored by MIB on the
 same kind of pair it was trained on. MIB tokenizes with a prepended BOS token
-(``tokenize_plus``); a tokenizer that does not add one itself gets it written
-at the head of every prompt.
+(``tokenize_plus``), which TransformerLens takes to be EOS where a tokenizer
+has no BOS (Qwen); a tokenizer that does not add it itself gets it written at
+the head of every prompt.
 """
 
 from __future__ import annotations
@@ -46,11 +47,11 @@ def _ids(tokenizer: Any, text: str) -> list[int]:
 
 def _bos_prefix(tokenizer: Any) -> str:
     """The text to write before each prompt so it starts on BOS, as MIB's evaluator's do."""
-    bos = tokenizer.bos_token_id
-    if bos is None:
+    token = tokenizer.bos_token or tokenizer.eos_token
+    if token is None:
         return ""
     added = tokenizer("x").input_ids
-    return "" if added and added[0] == bos else tokenizer.bos_token
+    return "" if added and added[0] == tokenizer.convert_tokens_to_ids(token) else token
 
 
 def _load(task: str, split: str):
