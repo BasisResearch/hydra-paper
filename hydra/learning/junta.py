@@ -82,6 +82,23 @@ def _snapshot(t: torch.Tensor) -> torch.Tensor:
     return t.detach().cpu().clone()
 
 
+def _leave_one_out(mask: torch.Tensor, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
+    """Remove a uniformly chosen active member per row, retaining the mask's gradient.
+
+    The discrete removal choice is stopped-gradient. Like the parent top-k
+    sampler, this is a straight-through surrogate, not an unbiased gradient
+    of the discrete expected objective. The *value* is an unbiased estimate
+    of the mean marginal contribution within each sampled set.
+    """
+    removed = torch.multinomial(mask.detach().cpu(), 1, generator=generator).squeeze(-1).to(mask.device)
+    if bool(mask.detach().sum(dim=-1).eq(1).all()):
+        # The empty set is constant, including at inactive mask entries whose
+        # straight-through gradients would otherwise leak into the partner.
+        return torch.zeros_like(mask), removed
+    gate = torch.ones_like(mask).scatter(1, removed[:, None], 0.0)
+    return mask * gate, removed
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class StepRecord:
     """What one step did.
@@ -117,6 +134,12 @@ class StepRecord:
     # built with `witnesses=[]`.
     witness_mask: torch.Tensor = dataclasses.field(default_factory=lambda: torch.zeros(0, 0))
     witness_names: tuple[str, ...] = ()
+    # LOO diagnostics, per subset. `objective` remains a set-conditional
+    # attribution; only rows that removed i directly measure i's LOO effect.
+    # Plain defaults also let old pickles without these fields read as None.
+    loo_removed: torch.Tensor | None = None
+    included_score: torch.Tensor | None = None
+    excluded_score: torch.Tensor | None = None
 
     @property
     def draws(self) -> torch.Tensor:
@@ -159,6 +182,9 @@ class JuntaTrace:
     stage_end_reason: tuple[str | None, ...]  # strings do not stack into a tensor
     witness_mask: torch.Tensor  # (n_steps, n_subsets, n_witnesses)
     witness_names: tuple[str, ...]  # the column key for witness_mask
+    loo_removed: torch.Tensor | None = None  # (n_steps, n_subsets), candidate indices
+    included_score: torch.Tensor | None = None
+    excluded_score: torch.Tensor | None = None
 
     @property
     def pinned(self) -> torch.Tensor:
@@ -205,11 +231,21 @@ class JuntaTrace:
         names = {r.witness_names for r in records}
         if len(names) > 1:
             raise ValueError(f"records disagree on witness_names: {sorted(names)}")
+        diagnostics: dict[str, torch.Tensor | None] = {}
+        for name in ("loo_removed", "included_score", "excluded_score"):
+            values = [getattr(r, name, None) for r in records]
+            present = [v for v in values if v is not None]
+            if present and len(present) != len(records):
+                raise ValueError(f"records mix missing and present {name}")
+            diagnostics[name] = torch.stack(present) if present else None
         return cls(
             **{name: torch.tensor([getattr(r, name) for r in records]) for name in scalars},
             **{name: torch.stack([getattr(r, name) for r in records]) for name in vectors},
             stage_end_reason=tuple(r.stage_end_reason for r in records),
             witness_names=names.pop(),
+            loo_removed=diagnostics["loo_removed"],
+            included_score=diagnostics["included_score"],
+            excluded_score=diagnostics["excluded_score"],
         )
 
 
@@ -295,6 +331,7 @@ class JuntaLearner:
         seed: int | None = None,
         base: Literal["factual", "alternative", "both"] = "factual",
         measurement: MeasurementStage | None = None,
+        contrast: Literal["set", "loo"] = "set",
     ) -> None:
         """:param base: Forwarded to each step's ``pci.sample(..., base=base)``.
             ``"factual"`` (the default) hands ``objective`` a single
@@ -400,7 +437,20 @@ class JuntaLearner:
             that is rejected here. So is a one-rung ladder: the covered set is
             the top of the logits at stage entry, and nothing has ranked them.
             :attr:`measurement_report` says afterwards what the stage did.
+        :param contrast: ``"set"`` maximizes the supplied set objective as
+            before. ``"loo"`` maximizes its difference against the same set
+            with one uniformly sampled member removed, on identical prompts
+            and witnesses. This estimates E[mean_i(F(C,T)-F(C-i,T))], weighting
+            sites by their inclusion probabilities rather than uniformly.
+            Both evaluations carry gradients, except the constant empty
+            partner at k=1. Removal uses a separate RNG and a stopped-gradient
+            choice; the resulting straight-through gradient is biased.
+            LOO cannot be combined with a measurement stage.
         """
+        if contrast not in ("set", "loo"):
+            raise ValueError(f"contrast must be 'set' or 'loo', got {contrast!r}")
+        if contrast == "loo" and measurement is not None:
+            raise ValueError("LOO contrast cannot be combined with a measurement stage")
         k_ladder = _dedupe(k_ladder)
         fitted = fit_ladder_to_budget(k_ladder, total_steps)
         if fitted != k_ladder:
@@ -426,6 +476,7 @@ class JuntaLearner:
         self.pci = pci
         self.objective = objective
         self.base = base
+        self.contrast = contrast
         self.total_steps = total_steps
         self.candidate_subsets_per_step = candidate_subsets_per_step
         self.prompts_per_step = prompts_per_step
@@ -453,6 +504,7 @@ class JuntaLearner:
         self._draws: torch.Tensor | None = None
         self._draw_queue = torch.empty(0, dtype=torch.long)
         self._draw_rng = torch.Generator().manual_seed(resolved_seed + 2)
+        self._loo_rng = torch.Generator().manual_seed(resolved_seed + 3)
         if measurement is not None:
             if k_ladder[-1] != 1:
                 logger.warning(
@@ -742,6 +794,9 @@ class JuntaLearner:
         chunk_masks: list[torch.Tensor] = []
         chunk_scores: list[torch.Tensor] = []
         chunk_witness: list[torch.Tensor] = []
+        chunk_removed: list[torch.Tensor] = []
+        chunk_included: list[torch.Tensor] = []
+        chunk_excluded: list[torch.Tensor] = []
         witnesses = self.witnesses
         drawn = 0
         while drawn < self.candidate_subsets_per_step:
@@ -756,13 +811,31 @@ class JuntaLearner:
                     enable_grad=True,
                 )
             scores = self.objective(result)
+            bookkept = result[0] if isinstance(result, tuple) else result
+            if self.contrast == "loo":
+                mask = torch.stack([bookkept.candidate_indicators[name] for name in self.candidates], dim=-1)
+                partner_mask, removed = _leave_one_out(mask, self._loo_rng)
+                with self._own_rng():
+                    partner = self.pci.sample(
+                        n_worlds=n_worlds,
+                        pair_indices=pairs,
+                        base=self.base,
+                        reseed=False,
+                        enable_grad=self.k > 1,
+                        candidate_masks={name: partner_mask[:, i] for i, name in enumerate(self.candidates)},
+                        witness_masks=bookkept.witness_indicators,
+                    )
+                excluded = self.objective(partner)
+                chunk_removed.append(_snapshot(removed))
+                chunk_included.append(_snapshot(scores))
+                chunk_excluded.append(_snapshot(excluded))
+                scores = scores - excluded
             # Summed and divided by the whole step's count, so the chunks add
             # up to the mean over every subset at any mix of chunk sizes.
             (-scores.sum() / self.candidate_subsets_per_step).backward()
             # base="both" hands the objective a (factual, alternative) pair;
             # both halves share one draw's masks, so either indexes the same
             # indicators/witnesses for this step's bookkeeping.
-            bookkept = result[0] if isinstance(result, tuple) else result
             chunk_masks.append(
                 _snapshot(torch.stack([bookkept.candidate_indicators[name] for name in self.candidates], dim=-1))
             )
@@ -804,6 +877,9 @@ class JuntaLearner:
             logit_grad=logit_grad,
             witness_mask=torch.cat(chunk_witness),
             witness_names=tuple(witnesses),
+            loo_removed=torch.cat(chunk_removed) if chunk_removed else None,
+            included_score=torch.cat(chunk_included) if chunk_included else None,
+            excluded_score=torch.cat(chunk_excluded) if chunk_excluded else None,
         )
 
     def advance_stage(self, reason: str = "manual") -> int | None:

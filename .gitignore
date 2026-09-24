@@ -71,3 +71,5 @@ experiments/rafal/paper/figures/*
 # CatBoost writes per-fold training logs next to catboost_model.py on every
 # cv() call; regenerable, never read.
 experiments/rafal/knob_gp/catboost_info/
+# Local experiment scratch and PDF-rendering intermediates.
+/tmp/
