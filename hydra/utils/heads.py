@@ -165,6 +165,8 @@ LAZY_MODEL_MODULES: dict[str, str] = {
     "Qwen2ForCausalLM": "hydra.models.qwen2",
     "Qwen3ForCausalLM": "hydra.models.qwen3",
     "Qwen3Model": "hydra.models.qwen3",
+    "Gemma2ForCausalLM": "hydra.models.gemma2",
+    "Gemma2Model": "hydra.models.gemma2",
 }
 
 
@@ -476,6 +478,21 @@ register_arch(
     ),
 )
 
+register_arch(
+    "Gemma2Attention",
+    ArchSpec(
+        n_heads=lambda m: _cfg(m, "num_attention_heads"),
+        n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
+        head_dim=lambda m: _cfg(m, "head_dim"),
+        projections={
+            "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
+            "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
+            "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
+            "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
+        },
+    ),
+)
+
 # hydra.models.toy registers ToyGPT's base site the same way.
 register_base_site("GPT2LMHeadModel", "transformer.h.0:in")
 register_base_site("LlamaModel", "layers.0:in")
@@ -483,6 +500,7 @@ register_base_site("LlamaForCausalLM", "model.layers.0:in")
 register_base_site("Qwen2ForCausalLM", "model.layers.0:in")
 register_base_site("Qwen3Model", "layers.0:in")
 register_base_site("Qwen3ForCausalLM", "model.layers.0:in")
+register_base_site("Gemma2ForCausalLM", "model.layers.0:in")
 
 # The four causal-LM variants all read their logits off a top-level "lm_head",
 # at the final position of whatever's traced there.
@@ -490,6 +508,7 @@ register_readout_site("GPT2LMHeadModel", "lm_head:out:posEND")
 register_readout_site("LlamaForCausalLM", "lm_head:out:posEND")
 register_readout_site("Qwen2ForCausalLM", "lm_head:out:posEND")
 register_readout_site("Qwen3ForCausalLM", "lm_head:out:posEND")
+register_readout_site("Gemma2ForCausalLM", "lm_head:out:posEND")
 
 register_attention_class("GPT2LMHeadModel", "GPT2Attention")
 register_attention_class("GPT2Model", "GPT2Attention")
@@ -498,6 +517,7 @@ register_attention_class("LlamaModel", "LlamaAttention")
 register_attention_class("Qwen2ForCausalLM", "Qwen2Attention")
 register_attention_class("Qwen3ForCausalLM", "Qwen3Attention")
 register_attention_class("Qwen3Model", "Qwen3Attention")
+register_attention_class("Gemma2ForCausalLM", "Gemma2Attention")
 
 
 @dataclasses.dataclass(frozen=True)

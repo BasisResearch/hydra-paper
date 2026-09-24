@@ -24,11 +24,13 @@ from transformers import (  # type: ignore[attr-defined]
     GPT2LMHeadModel,
     GPT2TokenizerFast,
     LlamaForCausalLM,
+    Gemma2ForCausalLM,
     Qwen2ForCausalLM,
     Qwen3ForCausalLM,
 )
 
 from hydra.models.gpt2 import make_rank_agnostic
+from hydra.models.gemma2 import make_rank_agnostic as gemma2_make_rank_agnostic
 from hydra.models.qwen2 import make_rank_agnostic as qwen2_make_rank_agnostic
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
@@ -95,6 +97,30 @@ def stock_llama():
 
 
 QWEN3_MODEL_NAME = "Qwen/Qwen3-1.7B-Base"
+#: The Gemma-2 model MIB's circuit track evaluates (gated).
+GEMMA2_MODEL_NAME = "google/gemma-2-2b"
+
+
+@pytest.fixture(scope="session")
+def gemma2_tokenizer():
+    return AutoTokenizer.from_pretrained(GEMMA2_MODEL_NAME)
+
+
+@pytest.fixture(scope="session")
+def stock_gemma2():
+    """The real Gemma-2 2B in float16 (~5GB), small enough to deepcopy."""
+    model = Gemma2ForCausalLM.from_pretrained(GEMMA2_MODEL_NAME, torch_dtype=torch.float16)
+    model.eval()
+    return model
+
+
+@pytest.fixture(scope="session")
+def rank_agnostic_gemma2(stock_gemma2: Gemma2ForCausalLM) -> Gemma2ForCausalLM:
+    model = copy.deepcopy(stock_gemma2)
+    gemma2_make_rank_agnostic(model)
+    return model
+
+
 #: The Qwen2-architecture model MIB's circuit track evaluates.
 QWEN2_MODEL_NAME = "Qwen/Qwen2.5-0.5B"
 

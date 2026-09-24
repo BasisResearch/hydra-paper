@@ -128,8 +128,8 @@ class _RankAgnosticAttentionHost(Protocol):
 class RankAgnosticAttentionMixin:
     """Shared ``forward`` for rank-agnostic Llama-family attention variants.
 
-    ``RankAgnosticLlamaAttention``, ``RankAgnosticQwen2Attention``, and
-    ``RankAgnosticQwen3Attention`` run the identical q/k/v-projection,
+    ``RankAgnosticLlamaAttention``, ``RankAgnosticQwen2Attention``,
+    ``RankAgnosticQwen3Attention`` and ``RankAgnosticGemma2Attention`` run the identical q/k/v-projection,
     rotary-embedding, cache-update, and eager-attention sequence; they differ
     only in which module's ``apply_rotary_pos_emb`` applies the rotary
     embedding, and in whether ``q_norm``/``k_norm`` normalise the query/key
@@ -192,6 +192,8 @@ class RankAgnosticAttentionMixin:
             attention_mask,
             dropout=dropout_rate if self.training else 0.0,
             scaling=self.scaling,
+            # Gemma-2's attention-logit soft-cap; the other families have none
+            softcap=getattr(self, "attn_logit_softcapping", None),
         )
 
         attn_output = attn_output.reshape(*attn_output.shape[:-2], -1).contiguous()

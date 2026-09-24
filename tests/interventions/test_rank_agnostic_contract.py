@@ -49,6 +49,8 @@ from chirho.counterfactual.handlers.counterfactual import BatchedAction, Batched
 from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 from transformers import (
+    Gemma2Config,
+    Gemma2ForCausalLM,
     GPT2Config,
     GPT2LMHeadModel,
     LlamaConfig,
@@ -61,6 +63,7 @@ from transformers import (
 from transformers.models.gpt2.modeling_gpt2 import GPT2Attention
 from transformers.models.llama.modeling_llama import LlamaAttention
 from transformers.models.qwen2.modeling_qwen2 import Qwen2Attention
+from transformers.models.gemma2.modeling_gemma2 import Gemma2Attention
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention
 
 from hydra.models._world_safe import world_safe_causal_mask_wrapper
@@ -70,6 +73,8 @@ from hydra.models.llama import RankAgnosticLlamaAttention
 from hydra.models.llama import make_rank_agnostic as llama_patch
 from hydra.models.qwen2 import RankAgnosticQwen2Attention
 from hydra.models.qwen2 import make_rank_agnostic as qwen2_patch
+from hydra.models.gemma2 import RankAgnosticGemma2Attention
+from hydra.models.gemma2 import make_rank_agnostic as gemma2_patch
 from hydra.models.qwen3 import RankAgnosticQwen3Attention
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_patch
 from hydra.utils.heads import ARCH_REGISTRY
@@ -194,6 +199,37 @@ _LLAMA_FAMILY_KW: dict[str, Any] = dict(
 )
 
 ARCHS = [
+    Arch(
+        name="gemma2",
+        config_cls=Gemma2Config,
+        # sliding_window 4 against seq_len 6, so the sliding layers really do cut off
+        # early tokens; soft-cap values are Gemma-2 2B's
+        config_kwargs=dict(
+            _LLAMA_FAMILY_KW,
+            query_pre_attn_scalar=4,
+            sliding_window=4,
+            attn_logit_softcapping=50.0,
+            final_logit_softcapping=30.0,
+        ),
+        model_cls=Gemma2ForCausalLM,
+        attn_cls=Gemma2Attention,
+        ra_attn_cls=RankAgnosticGemma2Attention,
+        make_rank_agnostic=gemma2_patch,
+        backbone_attr="model",
+        layers_attr="layers",
+        embed_leaf="embed_tokens",
+        norm_leaf="norm",
+        needs_position_embeddings=True,
+        qkv_fused=False,
+        is_gqa=True,
+        n_heads=4,
+        n_kv_heads=2,
+        head_dim=4,
+        hidden_size=16,
+        vocab_size=50,
+        seq_len=6,
+        n_layers=4,
+    ),
     Arch(
         name="gpt2",
         config_cls=GPT2Config,
