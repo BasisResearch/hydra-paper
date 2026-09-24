@@ -16,6 +16,8 @@ tasks, which is what separates a circuit from a list of generally useful heads.
 
 from __future__ import annotations
 
+from functools import partial
+
 import argparse
 import json
 import math
@@ -37,6 +39,7 @@ from matplotlib.typing import FillStyleType, RcKeyType
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 import hydra.models.gpt2  # noqa: F401  registers GPT-2's rank-agnostic patch
+from hydra.datasets.mib_dataset import MIB_REPOS, make_mib_dataset
 from hydra.datasets import (
     make_arithmetic_dataset,
     make_entity_tracking_v2_dataset,
@@ -518,6 +521,10 @@ def _induction(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
     return make_induction_dataset(n=n, tokenizer=tokenizer, seed=seed)
 
 
+def _mib(task: str, n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
+    return make_mib_dataset(task, n, tokenizer, seed, split="train")
+
+
 def _entity_tracking_v2(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
     return make_entity_tracking_v2_dataset(n=n, tokenizer=tokenizer, seed=seed)
 
@@ -529,6 +536,8 @@ TASKS: dict[str, TaskFactory] = {
     "greater_than": _greater_than,
     "induction": _induction,
     "entity_tracking_v2": _entity_tracking_v2,
+    # MIB's circuit-track tasks, read off its train split (hydra.datasets.mib_dataset).
+    **{f"mib_{task}": partial(_mib, task) for task in MIB_REPOS},
 }
 # Directory names go in a title, so a figure spells them the way the paper does.
 TASK_LABEL = {
@@ -786,7 +795,9 @@ class NieWitnessConfig:
     def control_tasks(self) -> tuple[str, ...]:
         if self.other_tasks is not None:
             return tuple(self.other_tasks)
-        return tuple(name for name in TASKS if name != self.task)
+        # MIB's tasks stay out of the default controls: they joined the table after
+        # every run that relies on this default, and would change what those runs walk.
+        return tuple(name for name in TASKS if name != self.task and not name.startswith("mib_"))
 
     def walk_grid(self, task: str) -> tuple[int, ...]:
         if task == self.task or self.transfer_k_grid is None:

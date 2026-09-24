@@ -16,6 +16,7 @@ dependencies = [
     "networkx>=3.0",
     "loguru>=0.7",
     "catboost>=1.2.10",
+    "datasets>=5.0.1",
 ]
 
 [dependency-groups]
