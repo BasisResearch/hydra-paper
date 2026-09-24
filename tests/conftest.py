@@ -24,10 +24,12 @@ from transformers import (  # type: ignore[attr-defined]
     GPT2LMHeadModel,
     GPT2TokenizerFast,
     LlamaForCausalLM,
+    Qwen2ForCausalLM,
     Qwen3ForCausalLM,
 )
 
 from hydra.models.gpt2 import make_rank_agnostic
+from hydra.models.qwen2 import make_rank_agnostic as qwen2_make_rank_agnostic
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
 
@@ -93,6 +95,31 @@ def stock_llama():
 
 
 QWEN3_MODEL_NAME = "Qwen/Qwen3-1.7B-Base"
+#: The Qwen2-architecture model MIB's circuit track evaluates.
+QWEN2_MODEL_NAME = "Qwen/Qwen2.5-0.5B"
+
+
+@pytest.fixture(scope="session")
+def qwen2_tokenizer():
+    tok = AutoTokenizer.from_pretrained(QWEN2_MODEL_NAME)
+    tok.pad_token = tok.eos_token
+    return tok
+
+
+@pytest.fixture(scope="session")
+def stock_qwen2():
+    """The real Qwen2.5 0.5B in float16 (~1GB), small enough to deepcopy like GPT-2."""
+    model = Qwen2ForCausalLM.from_pretrained(QWEN2_MODEL_NAME, torch_dtype=torch.float16)
+    model.eval()
+    return model
+
+
+@pytest.fixture(scope="session")
+def rank_agnostic_qwen2(stock_qwen2: Qwen2ForCausalLM) -> Qwen2ForCausalLM:
+    model = copy.deepcopy(stock_qwen2)
+    qwen2_make_rank_agnostic(model)
+    return model
+
 
 
 @pytest.fixture(scope="session")
