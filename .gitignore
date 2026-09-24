@@ -68,3 +68,5 @@ experiments/rafal/paper/*
 experiments/rafal/paper/figures/*
 !experiments/rafal/paper/figures/generated/
 *.DS_Store
+# Local experiment scratch and PDF-rendering intermediates.
+/tmp/
