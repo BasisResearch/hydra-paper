@@ -268,6 +268,8 @@ _BLOCK_LAYOUT: dict[str, tuple[str, str, str, str]] = {
     "LlamaAttention": ("self_attn", "mlp", "down_proj", "embed_tokens"),
     "Qwen2Attention": ("self_attn", "mlp", "down_proj", "embed_tokens"),
     "Qwen3Attention": ("self_attn", "mlp", "down_proj", "embed_tokens"),
+    # the MLP site is down_proj's output, before Gemma-2's post-feedforward norm
+    "Gemma2Attention": ("self_attn", "mlp", "down_proj", "embed_tokens"),
 }
 
 
