@@ -86,9 +86,11 @@ def test_sliced_wasserstein_reads_a_shift_and_ignores_the_order_of_the_positions
     assert torch.allclose(sliced_wasserstein(cloud, shuffled, directions), moved, atol=1e-5)
 
 
-def test_control_tasks_default_to_every_other_task():
+def test_control_tasks_default_to_every_other_non_mib_task():
     config = NieWitnessConfig(task="ioi")
-    assert set(config.control_tasks()) == set(TASKS) - {"ioi"}
+    controls = set(config.control_tasks())
+    assert controls == {t for t in TASKS if t != "ioi" and not t.startswith("mib_")}
+    assert any(t.startswith("mib_") for t in TASKS)
 
 
 def test_unknown_task_is_rejected():

@@ -36,7 +36,8 @@ from hydra.utils.heads import ARCH_REGISTRY, register_arch, register_rank_agnost
 __all__ = ["RankAgnosticGemma2Attention", "make_rank_agnostic"]
 
 
-class RankAgnosticGemma2Attention(RankAgnosticAttentionMixin, Gemma2Attention):
+# transformers annotates Gemma2Attention.forward as a 3-tuple but returns (output, weights).
+class RankAgnosticGemma2Attention(RankAgnosticAttentionMixin, Gemma2Attention):  # type: ignore[misc]
     """``Gemma2Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
     The mixin's ``forward`` with Gemma-2's rotary function; the soft-cap comes

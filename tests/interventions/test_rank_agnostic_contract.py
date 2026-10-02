@@ -60,21 +60,21 @@ from transformers import (
     Qwen3Config,
     Qwen3ForCausalLM,
 )
+from transformers.models.gemma2.modeling_gemma2 import Gemma2Attention
 from transformers.models.gpt2.modeling_gpt2 import GPT2Attention
 from transformers.models.llama.modeling_llama import LlamaAttention
 from transformers.models.qwen2.modeling_qwen2 import Qwen2Attention
-from transformers.models.gemma2.modeling_gemma2 import Gemma2Attention
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention
 
 from hydra.models._world_safe import world_safe_causal_mask_wrapper
+from hydra.models.gemma2 import RankAgnosticGemma2Attention
+from hydra.models.gemma2 import make_rank_agnostic as gemma2_patch
 from hydra.models.gpt2 import RankAgnosticGPT2Attention
 from hydra.models.gpt2 import make_rank_agnostic as gpt2_patch
 from hydra.models.llama import RankAgnosticLlamaAttention
 from hydra.models.llama import make_rank_agnostic as llama_patch
 from hydra.models.qwen2 import RankAgnosticQwen2Attention
 from hydra.models.qwen2 import make_rank_agnostic as qwen2_patch
-from hydra.models.gemma2 import RankAgnosticGemma2Attention
-from hydra.models.gemma2 import make_rank_agnostic as gemma2_patch
 from hydra.models.qwen3 import RankAgnosticQwen3Attention
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_patch
 from hydra.utils.heads import ARCH_REGISTRY

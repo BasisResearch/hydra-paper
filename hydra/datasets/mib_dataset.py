@@ -87,10 +87,10 @@ def _pair(task: str, row: dict, tokenizer: Any) -> tuple[str, str, int, int] | N
         cf = row["random_counterfactual"]
         if cf is None or cf["prompt"] is None or row["operator"] != operator:
             return None
-        answer, foil = _ids(tokenizer, str(row["label"])), _ids(tokenizer, str(cf["label"]))
-        if len(answer) != 1 or len(foil) != 1:
+        answer_ids, foil_ids = _ids(tokenizer, str(row["label"])), _ids(tokenizer, str(cf["label"]))
+        if len(answer_ids) != 1 or len(foil_ids) != 1:
             return None
-        return row["prompt"], cf["prompt"], answer[0], foil[0]
+        return row["prompt"], cf["prompt"], answer_ids[0], foil_ids[0]
     raise ValueError(f"unknown MIB task {task!r}; known: {sorted(MIB_REPOS)}")
 
 

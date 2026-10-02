@@ -21,16 +21,16 @@ import pytest
 import torch
 from transformers import (  # type: ignore[attr-defined]
     AutoTokenizer,
+    Gemma2ForCausalLM,
     GPT2LMHeadModel,
     GPT2TokenizerFast,
     LlamaForCausalLM,
-    Gemma2ForCausalLM,
     Qwen2ForCausalLM,
     Qwen3ForCausalLM,
 )
 
-from hydra.models.gpt2 import make_rank_agnostic
 from hydra.models.gemma2 import make_rank_agnostic as gemma2_make_rank_agnostic
+from hydra.models.gpt2 import make_rank_agnostic
 from hydra.models.qwen2 import make_rank_agnostic as qwen2_make_rank_agnostic
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
@@ -145,7 +145,6 @@ def rank_agnostic_qwen2(stock_qwen2: Qwen2ForCausalLM) -> Qwen2ForCausalLM:
     model = copy.deepcopy(stock_qwen2)
     qwen2_make_rank_agnostic(model)
     return model
-
 
 
 @pytest.fixture(scope="session")

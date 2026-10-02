@@ -16,8 +16,6 @@ tasks, which is what separates a circuit from a list of generally useful heads.
 
 from __future__ import annotations
 
-from functools import partial
-
 import argparse
 import json
 import math
@@ -28,6 +26,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,7 +38,6 @@ from matplotlib.typing import FillStyleType, RcKeyType
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 import hydra.models.gpt2  # noqa: F401  registers GPT-2's rank-agnostic patch
-from hydra.datasets.mib_dataset import MIB_REPOS, make_mib_dataset
 from hydra.datasets import (
     make_arithmetic_dataset,
     make_entity_tracking_v2_dataset,
@@ -48,6 +46,7 @@ from hydra.datasets import (
     make_ioi_dataset,
     make_sva_dataset,
 )
+from hydra.datasets.mib_dataset import MIB_REPOS, make_mib_dataset
 from hydra.learning.junta import JuntaTrace
 from hydra.metrics.faithfulness import K_PROPORTIONS, circuit_model_distance, circuit_performance_ratio
 from hydra.utils.heads import (
