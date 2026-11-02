@@ -1,3 +1,4 @@
+# HUMAN-REFACTORED-AND-APPROVED 2026-11-02 rfl-urbaniak 8c3e4cad: change only in small steps, each approved by a human
 """Harvest a model's clean and alternative activations, then sample
 counterfactual worlds by patching them."""
 
@@ -24,7 +25,13 @@ from hydra.utils.wrapper import as_pyro_model
 
 
 def _parse_site_name(site_name: str) -> tuple[str, str, str | None]:
-    """Parse ``"module.path:in|out[:head{h}][:pos{LABEL}]"``."""
+    """Parse ``"module.path:in|out[:head{h}][:pos{LABEL}]"`` into module path, hook type and position label.
+
+    >>> _parse_site_name("transformer.h.3.attn.c_proj:in:head5:posEND")
+    ('transformer.h.3.attn.c_proj', 'in', 'END')
+    >>> _parse_site_name("transformer.h.3.mlp.c_proj:out")
+    ('transformer.h.3.mlp.c_proj', 'out', None)
+    """
     parts = site_name.split(":")
     module_path, hook_type = parts[0], parts[1]
     pos_label = next((p[3:] for p in parts[2:] if p.startswith("pos")), None)
@@ -34,12 +41,15 @@ def _parse_site_name(site_name: str) -> tuple[str, str, str | None]:
 def _select_rows(pool: Mapping[str, Any], indices: Sequence[int]) -> dict[str, Any]:
     """Row-index every entry of a harvested pool (:meth:`LLMSampler.clean`/``alternative``).
 
-    The pool's own keys drive the loop, since which traced sites are present
-    varies (``harvest()`` omits ``logits_site`` unless it doubles as a
-    candidate or witness) and the pool carries non-site entries too
-    (``input_ids``, ``winner_token``, and so on). Tensors take ``indices``
-    directly. ``winner_token`` is a plain list of decoded strings, which
-    accepts neither tensor nor list indexing, so it goes element-wise.
+    Pool is the cache of one forward pass over every prompt pair. Its keys,
+    each with one row per pair:
+
+    - each traced site name (e.g. ``"transformer.h.3.attn.c_proj:in"``): that
+      site's activation tensor;
+    - ``input_ids``: the tokenized prompts;
+    - ``target_logits``: the logits of the pair's target tokens;
+    - ``winner_logit``: the logit of the top token;
+    - ``winner_token``: the top token decoded, a list of strings.
     """
     return {
         key: value[indices] if isinstance(value, torch.Tensor) else [value[i] for i in indices]
@@ -58,8 +68,6 @@ def independent_bernoulli_masks(
     soft-top-k is the learnable option. Feed the result straight into
     :meth:`LLMSampler.sample` as ``candidate_masks`` (or ``witness_masks``).
 
-    ``device`` must match the sampler these go to, which blends them against
-    activations held there.
     """
     return {site: dist.Bernoulli(0.5).sample((n,)).to(device) for site in sites}
 
@@ -68,29 +76,26 @@ def exhaustive_masks(sites: Sequence[str], device: str | torch.device | None = N
     """Every on/off combination over ``sites``, ``{site: (2**len(sites),)}``.
 
     Grows exponentially in ``len(sites)``, which is fine for the handful of
-    sites a hand-built query names. Use
-    :class:`~hydra.samplers.candidates.CausalCandidateSampler` for a large
-    candidate pool. ``device`` must match the sampler, as in
-    :func:`independent_bernoulli_masks`.
+    sites. Use :class:`~hydra.samplers.candidates.CausalCandidateSampler` for a large
+    candidate pool.
     """
     sites = list(sites)
     n_worlds = 2 ** len(sites)
-    # torch.cartesian_prod collapses to a flat (2,) with a single site;
-    # reshape restores the (2, 1) column shape the indexing below expects.
     values = torch.tensor([0.0, 1.0], device=device)
     patterns = torch.cartesian_prod(*[values] * len(sites)).reshape(n_worlds, len(sites))
     return {site: patterns[:, i] for i, site in enumerate(sites)}
 
 
 def sample_pair_indices(n_pool: int, n_batch: int) -> list[int]:
-    """``n_batch`` distinct indices out of ``range(n_pool)``, without replacement.
+    """``n_batch`` distinct random pair numbers out of ``range(n_pool)``, without replacement.
 
-    For drawing a fresh mini-batch of ``(i_s, i_n)`` pairs out of a larger
-    harvested pool each call. Feed the result straight into
-    :meth:`LLMSampler.sample` as ``pair_indices``. To use the whole pool in
-    its own order, pass ``range(n_pool)`` there directly; this shuffles.
+    :meth:`LLMSampler.harvest` runs the model once over all ``n_pool`` prompt
+    pairs. A later :meth:`LLMSampler.sample` call can patch worlds on a random
+    mini-batch of those pairs, as SGD uses a mini-batch
+    of a dataset; ``sample(batch_size=b)`` draws that mini-batch with this
+    function. To choose the pairs yourself, pass them as ``pair_indices``; to
+    use all pairs in order, pass neither.
 
-    :raises ValueError: if ``n_batch`` is not in ``[0, n_pool]``.
     """
     if not 0 <= n_batch <= n_pool:
         raise ValueError(f"n_batch must satisfy 0 <= n_batch <= n_pool ({n_pool}), got {n_batch}")
@@ -98,42 +103,34 @@ def sample_pair_indices(n_pool: int, n_batch: int) -> list[int]:
 
 
 class LLMSampler(pyro.nn.PyroModule):
-    """Harvest clean/alternative activations and sample counterfactual worlds.
+    """Runs the language model with heads patched, many counterfactual worlds per forward pass.
 
-    Chirhoizes ``model`` at construction: each traced site name is parsed into the
-    ``input_sites``/``output_sites``/``split_positions``
-    :func:`~hydra.utils.wrapper.as_pyro_model` needs.
+    This is a part of :class:`~hydra.pci.PCI`. It has two jobs:
 
-    A ``PyroModule``, so that learnable state attached to it (a
-    :class:`~hydra.samplers.candidates.CausalCandidateSampler`'s logits, say)
-    registers and reaches an optimizer through ``.parameters()``.
+    - :meth:`harvest`, once: run the model on every factual prompt and every
+      alternative prompt, and cache the activation at every site (each
+      attention head, for instance). On IOI, a factual prompt ends "...Amber
+      decided to give a snack to", and its alternative swaps the second Amber
+      for Rose.
+    - :meth:`sample`, every step: given ``n`` worlds, run the factual prompts
+      once with each world's patches applied. In each world, the candidates its
+      mask selects take their cached alternative values, and the witnesses its
+      mask selects are held at their cached factual values. It returns the
+      target logits per world, from which an objective reads the NIE.
 
-    ``self.pm`` holds a :class:`~hydra.utils.wrapper.HookedModel`, a plain
-    wrapper that ``nn.Module.__setattr__`` ignores, so the language model
-    itself stays out of the module tree. It is frozen here, and sweeping its
-    parameters into ``.parameters()``/``.state_dict()`` would hand an
-    optimizer millions of tensors nothing in this class trains.
+    In one :class:`~hydra.learning.junta.JuntaLearner` step,
+    :class:`~hydra.samplers.candidates.CausalCandidateSampler` picks which
+    candidates each world patches, :class:`~hydra.samplers.witnesses.WitnessSampler`
+    picks which witnesses it holds, and this class runs them.
 
-    .. warning::
-        :meth:`sample`'s ``expanded_model`` nests three layers, in this
-        order: ``BatchedWorldCounterfactual`` (outermost) around ``do()``
-        (candidates, then witnesses) around ``poutine.trace()`` (innermost,
-        wrapping only the ``self.pm(...)`` call). The order is load-bearing.
+    Under the hood, ``self.pm`` is the model wrapped as a
+    :class:`~hydra.utils.wrapper.HookedModel`, where every traced site is a pyro
+    sample site. :meth:`sample` patches those sites with chirho's ``do()`` inside
+    ``BatchedWorldCounterfactual``, which adds the world axis.
 
-        Pyro's ``apply_stack`` runs every messenger's ``_postprocess_message``
-        outer-to-inner, and ``TraceMessenger`` snapshots a message via
-        ``.copy()`` the instant its own hook fires. Put ``poutine.trace()``
-        outside a ``do()`` block and the trace permanently records that site's
-        *pre*-intervention value, silently: the model consumes the return value
-        of ``pyro.sample()``, which resolves only after every postprocess hook
-        including ``do()``'s, so its output stays correct while the trace is
-        wrong.
-
-        This ordering is what makes reading a directly-do()'d site's own value
-        back safe at all (see ``sample``'s ``trace=`` parameter and
-        ``tests/samplers/_support.py``'s ``site_value`` helper). ``self.
-        logits_site`` is read back unconditionally and is safe under any
-        nesting, since nothing ever ``do()``s it.
+    The class is a ``PyroModule`` so learnable state attached to it reaches an
+    optimizer through ``.parameters()``. ``self.pm`` stays out of the module tree,
+    so the frozen model's weights never do.
     """
 
     def __init__(
@@ -150,41 +147,47 @@ class LLMSampler(pyro.nn.PyroModule):
     ) -> None:
         """
         :param model: Raw (not-yet-wrapped) model.
-        :param query: What to sample: the paired factual/alternative prompts,
-            and which sites are candidates vs. witnesses. Its
-            ``candidates + witnesses`` are the sites harvested and intervened
-            on; ``i_s[k]`` pairs with ``i_n[k]``, and that pairing is the batch
-            axis of everything :meth:`sample` returns.
-        :param logits_site: Site that logits are read from. Appended to the
-            harvested sites if the query does not already name it.
+        :param query: The paired factual/alternative prompt strings, and which
+            sites are candidates vs. witnesses.
+        :param logits_site: Site the logits are read from, e.g. ``"lm_head:out:posEND"``.
         :param enc_s: Pre-tokenized factual inputs (dict with ``input_ids``,
-            ``attention_mask``), answer token already stripped. One row per
-            ``query.i_s`` entry, in the same order.
+            ``attention_mask``), answer token already stripped. The attention
+            mask is the tokenizer's standard companion to ``input_ids``, with
+            the same shape ``(n_pairs, seq_len)``: 1 for a real token, 0 for
+            padding. It must be all ones, since logits are read at the last
+            position.
         :param enc_n: Pre-tokenized alternative inputs, answer stripped, one
             row per ``query.i_n`` entry.
         :param target_ids: Token IDs whose logits are tracked, ``(n_pairs,
             n_targets)``, row ``k`` aligned with ``query.target_tokens[k]``.
-            Passed explicitly because round-tripping the display-label strings
-            through the tokenizer is lossy for byte-level BPE, where a leading
-            space belongs to the token.
-        :param tokenizer: Tokenizer, used only for decoding winner tokens.
-        :param split_heads: Head-split control, keyed by full site name. Per site:
-            absent = registry geometry, all heads; ``None`` = whole site only; a list
-            of indices = keep those heads; a :class:`~hydra.utils.heads.HeadSpec` =
-            explicit geometry for an unregistered architecture; ``(HeadSpec, [i, ...])``
-            = both. Forwarded to :func:`~hydra.utils.wrapper.as_pyro_model`.
+        :param tokenizer: Used to decode winner tokens.
+        :param split_heads: Which attention sites become one site per head, keyed
+            by site name. Splitting turns e.g. ``"transformer.h.3.attn.c_proj:in"``
+            into ``...:in:head0`` to ``...:in:head11``, so each head can be patched
+            on its own. Per site:
+
+            - no entry: split into every head, with the head count and width
+              taken from the architecture registry (:mod:`hydra.utils.heads`);
+            - ``None``: do not split;
+            - a list of head indices: split, keeping only those heads;
+            - a :class:`~hydra.utils.heads.HeadSpec`: for a model whose attention
+              class the registry has no entry for, say how to cut the site
+              yourself. ``HeadSpec(n_heads=12, head_dim=64)`` cuts the site's
+              last dimension, 768 wide, into 12 consecutive blocks of 64, one
+              per head;
+            - ``(HeadSpec, [i, ...])``: cut as the ``HeadSpec`` says, keeping
+              only heads ``i, ...``.
+
+            Passed on to :func:`~hydra.utils.wrapper.as_pyro_model`.
         :param base_site: Site whose value is equivalent to swapping the
-            entire input context (see
-            :func:`~hydra.utils.heads.resolve_base_site`). It serves as a
-            reference measurement, so it is chirhoized and harvested like any
-            other site while staying out of ``.sites`` and out of every
-            :meth:`sample` mask. ``None`` (the default) resolves it from
-            ``model``'s registered base site
-            (:data:`~hydra.utils.heads.BASE_SITE_REGISTRY`) and falls back to
-            no base site for an unregistered architecture, where sampling
-            still works.
+            entire input context (see :func:`~hydra.utils.heads.resolve_base_site`).
+            It is chirhoized and harvested like any other site, for callers who
+            want the all-swapped control, while staying out of ``.sites`` and
+            out of every :meth:`sample` mask. hydra itself does not read its
+            harvested value.
         :raises ValueError: if ``enc_s``/``enc_n`` row counts disagree with the
-            query's pairing, if their sequence lengths differ, or if
+            query's pairing, if their sequence lengths differ, if either is
+            padded, or if
             ``target_ids``'s shape does not align with ``query.i_s``'s
             pairing and ``query.target_tokens``'s per-row width.
         """
@@ -229,6 +232,10 @@ class LLMSampler(pyro.nn.PyroModule):
                 f"enc_s and enc_n must have the same sequence length, got {n_tokens} and "
                 f"{self._enc_n['input_ids'].shape[1]}"
             )
+        for label, enc in (("enc_s", enc_s), ("enc_n", enc_n)):
+            mask = enc.get("attention_mask")
+            if mask is not None and not bool(mask.all()):
+                raise ValueError(f"{label}: prompts must have equal token length; padding is not supported")
         end = n_tokens - 1
 
         # ChiRhoize model
@@ -327,7 +334,7 @@ class LLMSampler(pyro.nn.PyroModule):
         """Harvested activations under the alternative prompts ``enc_n``.
 
         Row ``k`` is the alternative paired with factual row ``k``. The query
-        fixes that pairing, so no sampling happens here.
+        fixes that pairing, so no sampling.
         """
         if self._alternative is None:
             raise RuntimeError("call harvest() first")
@@ -335,7 +342,7 @@ class LLMSampler(pyro.nn.PyroModule):
 
     @property
     def sites(self) -> list[str]:
-        """Every site the query names, deduplicated, ready to hand to
+        """Every site used in the query, deduplicated, ready to hand to
         :func:`independent_bernoulli_masks` or :func:`exhaustive_masks` for a
         hand-built :meth:`sample` call.
 
@@ -351,9 +358,15 @@ class LLMSampler(pyro.nn.PyroModule):
     @property
     def _traced_sites(self) -> list[str]:
         """``sites`` plus ``logits_site`` and ``base_site``: every site
-        chirhoized and harvested, which is wider than the maskable ones a
-        caller builds masks over. Nothing masks the logits site or the base
-        site, and both still have to be traced."""
+        chirhoized and harvested, which is wider than the maskable ones.
+
+        The base site is the input of the model's first block (e.g.
+        ``"transformer.h.0:in"`` for GPT-2), after the token and position
+        embeddings merge and before any block runs. Patching it to its
+        alternative value is the same as running the alternative prompt. It is
+        traced for callers who want that all-swapped control; hydra itself
+        does not read its harvested value.
+        """
         sites = self.sites
         extra = [s for s in (self.logits_site, self.base_site) if s and s not in sites]
         return [*sites, *extra]
@@ -415,8 +428,7 @@ class LLMSampler(pyro.nn.PyroModule):
         (``alternative[site]``), while a selected witness site reverts to its
         clean one (``clean[site]``), which tests whether the active
         candidates' effect on the target logits has to flow through that site.
-        An unselected site of either kind floats free, following whatever the
-        model produced upstream.
+        An unselected site of either kind floats free.
 
         ``query.candidates`` and ``query.witnesses`` may overlap, since a site
         downstream of one candidate is often a candidate in its own right.
@@ -425,22 +437,11 @@ class LLMSampler(pyro.nn.PyroModule):
         zeroes its witness mask on rows where it is the active candidate), so
         :meth:`sample` takes two separate mappings, each keyed by site name.
 
-        Candidate and witness actions run through two nested ``do()`` blocks,
-        candidates outer and witnesses inner. Each layer blends against
-        whatever the inner layer already produced, so a layer's own mask of 0
-        passes through transparently, which one merged ``BatchedAction`` per
-        shared site could not express. The nesting also fixes the gradient: a
-        mask of 1 at the candidate layer zeroes the witness layer's gradient
-        contribution outright, so a witness self-excluded on a row (its site is
-        that row's active candidate) takes zero gradient credit from it, and
-        no per-site blend formula does that.
 
         :param candidate_masks: ``{site: (n,)}``, one entry per site in
             ``query.candidates``.
         :param witness_masks: ``{site: (n,)}``, one entry per site in
-            ``query.witnesses``. Defaults to ``None``, equivalent to ``{}``:
-            a trivial run with no witnesses, valid whenever ``query.witnesses``
-            is empty.
+            ``query.witnesses``. Defaults to ``None``, equivalent to ``{}``.
 
             Float masks reach ``BatchedAction`` **uncast**, whether they came
             from ``CausalCandidateSampler.sample(n)``,
@@ -517,13 +518,22 @@ class LLMSampler(pyro.nn.PyroModule):
         clean, alternative, enc_s, enc_n, target_ids, n_pairs, pair_indices = self._select_pairs(
             batch_size, pair_indices
         )
-        base_enc, own, other, result_n_pairs = self._resolve_base(
+        base_enc, hold_values, patch_values, result_n_pairs = self._resolve_base(
             base, enc_s, enc_n, clean, alternative, candidate_masks, witness_masks, n_pairs
         )
         n = self._validate_masks(candidate_masks, witness_masks)
 
         def expanded_model() -> Any:
-            candidate_actions, witness_actions = self._build_actions(n, candidate_masks, witness_masks, own, other)
+            """Run the model once on ``base_enc`` with every world's patches applied, and return its trace.
+
+            Called under :class:`BatchedWorldCounterfactual`, which expands each
+            patched activation along a new world axis: world 0 is the unpatched
+            run, and worlds ``1..n`` are one per mask row. All ``n`` worlds go
+            through one batched forward pass.
+            """
+            candidate_actions, witness_actions = self._build_actions(
+                n, candidate_masks, witness_masks, hold_values, patch_values
+            )
             # Candidates nested outer, witnesses inner, so a witness action
             # composes against whatever the candidate layer already produced
             # this world. poutine.trace() wraps only this call, nested inside
@@ -558,46 +568,28 @@ class LLMSampler(pyro.nn.PyroModule):
             tuple(logits.shape),
         )
 
-        def _make_result(logits_slice: torch.Tensor, target_logits_slice: torch.Tensor) -> SampleResult:
-            # target_logits goes to float32: the estimands, the junta learner's
-            # mask arithmetic and the evaluation's metrics all work there, and a
-            # bf16 checkpoint (Qwen3's, where GPT-2's is fp32) would otherwise
-            # fail on the first mixed-dtype matmul or score a logit difference
-            # at eight mantissa bits. It is a few columns per prompt, so the
-            # copy is cheap.
-            #
-            # logits keeps the model's own dtype. It is the whole vocabulary
-            # (151,936 columns for Qwen3), and casting it would double a tensor
-            # that only ever feeds argmax, topk and a pairwise comparison, none
-            # of which bf16 changes the outcome of.
-            return SampleResult(
+        # logits has a leading world axis; target_ids repeats across it before each row gathers its targets
+        row_target_ids = torch.cat([target_ids, target_ids], dim=0) if base == "both" else target_ids
+        target_logits = logits.gather(2, row_target_ids.unsqueeze(0).expand(n, -1, -1))
+        # base="both": the first n_pairs rows are the factual-base worlds, the rest the alternative-base ones.
+        # A requested trace/bwc covers both halves in one object.
+        halves = [slice(0, n_pairs), slice(n_pairs, None)] if base == "both" else [slice(None)]
+        results = [
+            SampleResult(
                 query=self.query,
                 candidate_indicators=dict(candidate_masks),
                 witness_indicators=dict(witness_masks),
                 pair_indices=pair_indices,
-                logits=logits_slice,
-                target_logits=target_logits_slice.float(),
+                # the whole vocabulary, kept in the model's dtype: it only feeds argmax and topk
+                logits=logits[:, rows],
+                # float32 for the estimands and metrics; a few columns per prompt
+                target_logits=target_logits[:, rows].float(),
                 trace=tr.trace if trace else None,
                 bwc=bwc if trace else None,
             )
-
-        # logits carries an extra leading world axis, so target_ids expands
-        # across it before gathering each row's own target columns.
-        if base == "both":
-            target_ids_doubled = torch.cat([target_ids, target_ids], dim=0)
-            target_logits = logits.gather(2, target_ids_doubled.unsqueeze(0).expand(n, -1, -1))
-            # First n_pairs rows are the factual-base half, last n_pairs the
-            # alternative-base half (see the base="both" branch above). A
-            # requested trace/bwc covers both halves in one object, so a
-            # caller reading a site's value back accounts for the doubled row
-            # layout itself.
-            return (
-                _make_result(logits[:, :n_pairs], target_logits[:, :n_pairs]),
-                _make_result(logits[:, n_pairs:], target_logits[:, n_pairs:]),
-            )
-
-        target_logits = logits.gather(2, target_ids.unsqueeze(0).expand(n, -1, -1))
-        return _make_result(logits, target_logits)
+            for rows in halves
+        ]
+        return (results[0], results[1]) if base == "both" else results[0]
 
     def _select_pairs(
         self, batch_size: int | None, pair_indices: Sequence[int] | None
@@ -662,42 +654,53 @@ class LLMSampler(pyro.nn.PyroModule):
         witness_masks: Mapping[str, torch.Tensor],
         n_pairs: int,
     ) -> tuple[Mapping[str, torch.Tensor], Mapping[str, Any], Mapping[str, Any], int]:
-        """Pick the forward-pass encoding and which harvested value each mask
-        direction resolves to, per :meth:`sample`'s ``base`` semantics.
+        """For one ``base``, which prompts the model runs on and which harvested values the masks apply.
 
-        :returns: ``(base_enc, own, other, result_n_pairs)``. ``own`` is what
-            a witness mask of 1 reverts a site to; ``other`` is what a
-            candidate mask of 1 forces a site to.
+        ``"factual"`` runs the clean prompts and patches candidates to their
+        alternative values, the direction NIE reads. ``"alternative"`` runs the
+        alternative prompts and patches candidates back to their clean values,
+        the direction PIE reads. ``"both"`` stacks the two, factual rows first.
+
+        =================  ===================  ======================  ==================  ===============
+        ``base``           model runs on        candidates patched to   witnesses held at   result rows
+        =================  ===================  ======================  ==================  ===============
+        ``"factual"``      ``enc_s``            alternative values      clean values        ``n_pairs``
+        ``"alternative"``  ``enc_n``            clean values            alternative values  ``n_pairs``
+        ``"both"``         both, stacked        both, stacked           both, stacked       ``2 * n_pairs``
+        =================  ===================  ======================  ==================  ===============
+
+        :returns: ``(base_enc, hold_values, patch_values, result_n_pairs)``, the
+            table's columns in order: prompts, witness values, candidate values, rows.
         """
         if base == "both":
-            # Concatenate the factual-base selection (base_enc=enc_s,
-            # candidate->other=alternative, witness->own=clean) with the
-            # alternative-base selection (base_enc=enc_n, candidate->other=
-            # clean, witness->own=alternative) along the ordinary pair axis.
+            # the factual-base rows stacked on the alternative-base rows, along the pair axis
             # event_dim below is unaffected: concatenating along an existing
             # leading axis adds no dimension.
             both_enc: Mapping[str, torch.Tensor] = {k: torch.cat([enc_s[k], enc_n[k]], dim=0) for k in enc_s}
-            both_other: Mapping[str, Any] = {
+            both_patch: Mapping[str, Any] = {
                 site: torch.cat([alternative[site], clean[site]], dim=0) for site in candidate_masks
             }
-            both_own: Mapping[str, Any] = {
+            both_hold: Mapping[str, Any] = {
                 site: torch.cat([clean[site], alternative[site]], dim=0) for site in witness_masks
             }
-            return both_enc, both_own, both_other, 2 * n_pairs
+            return both_enc, both_hold, both_patch, 2 * n_pairs
 
         base_enc = enc_s if base == "factual" else enc_n
-        own, other = (clean, alternative) if base == "factual" else (alternative, clean)
-        return base_enc, own, other, n_pairs
+        hold_values, patch_values = (clean, alternative) if base == "factual" else (alternative, clean)
+        return base_enc, hold_values, patch_values, n_pairs
 
     def _validate_masks(
         self, candidate_masks: Mapping[str, torch.Tensor], witness_masks: Mapping[str, torch.Tensor]
     ) -> int:
-        """Check pool coverage and shape agreement, return the shared world count.
+        """Check the masks and return ``n``, the number of worlds.
 
-        :raises ValueError: if either mapping doesn't cover exactly its pool
-            (see :func:`~hydra.utils.validation.check_mask_coverage`), if the
-            masks disagree on their leading dimension, or if any mask isn't
-            shaped ``(n,)``.
+        A mask is a 1-D tensor per site, one entry per world: entry ``k`` says
+        whether world ``k`` patches that candidate, or holds that witness.
+
+        :raises ValueError: if ``candidate_masks`` does not have exactly one
+            mask per query candidate, or ``witness_masks`` exactly one per
+            query witness (no site missing, none extra); or if the masks are
+            not all of shape ``(n,)`` for the same ``n``.
         """
         check_mask_coverage("candidate_masks", candidate_masks, self.query.candidates)
         check_mask_coverage("witness_masks", witness_masks, self.query.witnesses)
@@ -717,32 +720,31 @@ class LLMSampler(pyro.nn.PyroModule):
         n: int,
         candidate_masks: Mapping[str, torch.Tensor],
         witness_masks: Mapping[str, torch.Tensor],
-        own: Mapping[str, Any],
-        other: Mapping[str, Any],
+        hold_values: Mapping[str, Any],
+        patch_values: Mapping[str, Any],
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Build the ``do()`` action dicts for the candidate and witness layers.
+        """The ``do()`` actions for the candidates and the witnesses.
 
-        Candidate sites: selected rows take the OTHER encoding's value
-        (alternative under base="factual", clean under base="alternative").
-        Witness sites: selected rows revert to THIS encoding's own value
-        (clean under base="factual", alternative under base="alternative").
-        See :meth:`sample`'s docstring for why the two layers nest candidates
-        outer, witnesses inner.
+        In each world its mask selects, a candidate is patched to
+        ``patch_values[site]`` and a witness is held at ``hold_values[site]``
+        (see :meth:`_resolve_base`). :meth:`sample` applies the candidate
+        actions outside the witness actions.
 
-        :param n: World count, shared by every mask (see :meth:`_validate_masks`).
-        :param own: Harvested values witness actions blend against, keyed by
-            (at least) ``witness_masks``'s sites.
-        :param other: Harvested values candidate actions blend against, keyed
-            by (at least) ``candidate_masks``'s sites.
-        :returns: ``(candidate_actions, witness_actions)``, ready for the two
-            nested ``do()`` blocks.
+        :param n: Number of worlds; every mask has this many rows.
+        :returns: ``(candidate_actions, witness_actions)``.
         """
         candidate_actions: dict[str, Any] = {
-            site: BatchedAction(act=other[site].expand(n, *other[site].shape), mask=mask, event_dim=other[site].ndim)
+            site: BatchedAction(
+                act=patch_values[site].expand(n, *patch_values[site].shape),
+                mask=mask,
+                event_dim=patch_values[site].ndim,
+            )
             for site, mask in candidate_masks.items()
         }
         witness_actions: dict[str, Any] = {
-            site: BatchedAction(act=own[site].expand(n, *own[site].shape), mask=mask, event_dim=own[site].ndim)
+            site: BatchedAction(
+                act=hold_values[site].expand(n, *hold_values[site].shape), mask=mask, event_dim=hold_values[site].ndim
+            )
             for site, mask in witness_masks.items()
         }
         return candidate_actions, witness_actions
