@@ -37,7 +37,10 @@ from tests.wrapper.models import TwoLayerModel
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--update-goldens", action="store_true", help="rewrite tests/golden/data instead of comparing")
+    try:
+        parser.addoption("--update-goldens", action="store_true", help="rewrite the goldens instead of comparing")
+    except ValueError:
+        pass  # registered by another conftest in the same run
 
 
 DEVICES = (

@@ -308,6 +308,7 @@ class HookedModel:
             key = (id(module), hook_type)
 
             if hook_type == "in":
+
                 def _hook_pre(_module, args, kwargs, site_name=site_name, key=key):
                     self._guard_reuse(site_name, "input_sites")
                     # The probe may have missed this module, e.g. if the model raised.
@@ -323,6 +324,7 @@ class HookedModel:
                 self._handles.append(module.register_forward_pre_hook(_hook_pre, with_kwargs=True))
 
             else:
+
                 def _hook_post(_module, _inputs, out, site_name=site_name, key=key):
                     self._guard_reuse(site_name, "output_sites")
                     if key not in cache:
@@ -600,6 +602,7 @@ class HookedModel:
                 key = (mod_id, hook_type)
 
                 if hook_type == "in":
+
                     def _probe_pre(
                         _module: nn.Module,
                         probe_args: tuple,
@@ -627,6 +630,7 @@ class HookedModel:
                     probe_handles.append(module.register_forward_pre_hook(_probe_pre, with_kwargs=True))
 
                 else:
+
                     def _probe_post(
                         _module: nn.Module,
                         _inputs: Any,

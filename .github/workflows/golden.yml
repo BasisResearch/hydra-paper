@@ -45,9 +45,6 @@ jobs:
           path: ~/.cache/huggingface/hub
           key: hf-hub-gpt2-v1
 
-      - name: Check experiment script configs
-        run: uv run pytest -o addopts="" experiments/smoke -m "not slow"
-
       - name: Run GPT-2 goldens
         env:
           MKL_NUM_THREADS: 1
@@ -59,6 +56,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: golden-actual
-          path: |
-            tests/golden/actual/
-            experiments/smoke/actual/
+          path: tests/golden/actual/
