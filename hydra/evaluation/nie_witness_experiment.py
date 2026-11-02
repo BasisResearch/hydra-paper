@@ -309,7 +309,6 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         return draw_figures(ctx, result)
 
 
-
 def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, description: str | None = None) -> int:
     """Run one configuration from a command line and print what each ordering cost.
 

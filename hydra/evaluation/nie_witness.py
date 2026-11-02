@@ -16,14 +16,12 @@ tasks, which is what separates a circuit from a list of generally useful heads.
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import random
 import re
 import sys
 import tempfile
-import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -35,7 +33,7 @@ from loguru import logger
 from matplotlib.colors import to_hex, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.typing import FillStyleType, RcKeyType
-from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoConfig
 
 import hydra.models.gpt2  # noqa: F401  registers GPT-2's rank-agnostic patch
 from hydra.datasets import (
