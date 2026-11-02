@@ -15,16 +15,68 @@ on:
     branches: [main, staging, "staging-*"]
     paths-ignore: *non_code_paths
   workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *" # full suite nightly
 
-# A branch pushed again before its previous run finished (e.g. an automated
-# pod landing several experiment results in a row) cancels the stale run
-# rather than paying for both: only the latest push's result matters.
+# A new push to the same branch cancels the run still going for the old one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Every push and PR: the fast suite, split across four runners that run at once.
+  fast:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: learning
+            paths: tests/learning
+          - name: samplers-pci
+            paths: tests/samplers tests/test_pci.py tests/test_memory_management.py
+          - name: interventions-graph
+            paths: tests/interventions tests/graph tests/wrapper
+          # everything else, so a new test folder is never left out
+          - name: rest
+            paths: >-
+              tests --ignore=tests/learning --ignore=tests/samplers --ignore=tests/test_pci.py
+              --ignore=tests/test_memory_management.py --ignore=tests/interventions --ignore=tests/graph
+              --ignore=tests/wrapper --ignore=tests/golden
+    name: fast (${{ matrix.shard.name }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.2.0
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Cache HuggingFace hub models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-hub-gpt2-v1
+
+      - name: Run tests
+        env:
+          MKL_NUM_THREADS: 1
+        run: >-
+          uv run pytest ${{ matrix.shard.paths }}
+          -m "not llama and not gemma2 and not qwen2 and not qwen3 and not slow"
+
+  # Manual runs and nightly: the whole suite with coverage, slow pipeline tests included.
+  full:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,18 +100,7 @@ jobs:
           path: ~/.cache/huggingface/hub
           key: hf-hub-gpt2-v1
 
-      # PR pushes get the fast lane (make test_fast, ~a few minutes): the full
-      # suite's five NieWitnessExperiment smoke tests each run a real
-      # sweep+grid+EAP+junta pipeline and account for most of make test's
-      # wall time. The full suite still gates every push to main/staging
-      # (i.e. every merge), so nothing skips it permanently -- a PR just
-      # doesn't re-pay for it on every intermediate push.
       - name: Run tests
         env:
           MKL_NUM_THREADS: 1
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            make test_fast
-          else
-            make test
-          fi
+        run: make test

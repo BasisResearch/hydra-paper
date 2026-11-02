@@ -47,6 +47,7 @@ from hydra.datasets import (
     make_sva_dataset,
 )
 from hydra.datasets.mib_dataset import MIB_REPOS, make_mib_dataset
+from hydra.estimands.mediation import logit_difference  # noqa: F401  (re-exported for callers of this module)
 from hydra.learning.junta import JuntaTrace
 from hydra.metrics.faithfulness import K_PROPORTIONS, circuit_model_distance, circuit_performance_ratio
 from hydra.utils.heads import (
@@ -1041,11 +1042,6 @@ class NieWitnessResult:
 # ---------------------------------------------------------------------------
 # Scoring helpers
 # ---------------------------------------------------------------------------
-
-
-def logit_difference(target_logits: torch.Tensor) -> torch.Tensor:
-    """Correct token's logit minus the incorrect one's, at the readout position."""
-    return target_logits[..., 0] - target_logits[..., 1]
 
 
 def within_size_contrast(member: torch.Tensor, value: torch.Tensor) -> torch.Tensor:

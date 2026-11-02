@@ -4,6 +4,7 @@ from hydra.estimands.mediation import (
     CausalImpact,
     EffectSample,
     absolute_difference_impact,
+    logit_difference,
     natural_indirect_effect,
     nie_pie_bottleneck,
     nie_plus_pie,
@@ -17,6 +18,7 @@ nie = natural_indirect_effect
 pie = pure_indirect_effect
 
 __all__ = [
+    "logit_difference",
     "natural_indirect_effect",
     "pure_indirect_effect",
     "nie_plus_pie",
