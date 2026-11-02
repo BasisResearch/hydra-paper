@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 from loguru import logger
@@ -57,6 +57,9 @@ from hydra.utils.heads import (
     resolve_readout_site,
     short_site_label,
 )
+
+if TYPE_CHECKING:
+    from hydra.evaluation.nie_witness_experiment import NieWitnessExperiment, run_cli
 
 __all__ = [
     "TASKS",

@@ -299,8 +299,6 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         lives as free functions over a :class:`~hydra.evaluation.nie_witness_figures.FigureContext`
         rather than as bound methods here.
         """
-        from hydra.evaluation.nie_witness_figures import FigureContext, draw_figures
-
         ctx = FigureContext(
             config=self.config,
             sites=self.sites,
