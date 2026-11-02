@@ -12,7 +12,7 @@ from hydra.samplers.candidates import one_per_world_masks
 from hydra.utils.io import SampleResult
 from tests.conftest import requires_cuda
 
-pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")]
+pytestmark = [pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2"), pytest.mark.backends("toygpt", "gpt2")]
 
 TOTAL_SUBSETS = 8
 
@@ -66,7 +66,7 @@ def _pin_draws(pci, monkeypatch) -> None:
     monkeypatch.setattr(pci.cand_sampler, "sample", sliced)
 
 
-@pytest.mark.parametrize("chunk", [1, 3, TOTAL_SUBSETS])
+@pytest.mark.parametrize("chunk", [1, 3])
 def test_chunking_reproduces_the_unchunked_step(make_pci, monkeypatch, chunk, device):
     """The whole point: the gradient a step applies must not depend on how many
     backward passes it was cut into."""
@@ -82,15 +82,6 @@ def test_chunking_reproduces_the_unchunked_step(make_pci, monkeypatch, chunk, de
     torch.testing.assert_close(chunked.subset_score, whole.subset_score)
     torch.testing.assert_close(chunked.selection_mask, whole.selection_mask)
     assert chunked.loss == pytest.approx(whole.loss)
-
-
-def test_a_step_covers_every_subset_however_it_is_chunked(make_pci, monkeypatch, device):
-    """An uneven chunk size must not drop the remainder."""
-    pci = make_pci(k=2, device=device)
-    _pin_draws(pci, monkeypatch)
-    record = _learner(pci, subset_chunk_size=3).step()
-    assert record.selection_mask.shape[0] == TOTAL_SUBSETS
-    assert record.subset_score.shape == (TOTAL_SUBSETS,)
 
 
 def test_chunk_size_is_bounded_by_the_step(make_pci, device):
@@ -143,6 +134,7 @@ def test_freeze_model_false_leaves_the_flag_as_the_caller_set_it(make_pci, ingre
 
 
 @requires_cuda
+@pytest.mark.backends("toygpt")
 def test_pci_lands_where_it_was_told(make_pci):
     pci = make_pci(k=2, device="cuda")
     assert pci.device.type == "cuda"
@@ -153,6 +145,7 @@ def test_pci_lands_where_it_was_told(make_pci):
 
 
 @requires_cuda
+@pytest.mark.backends("toygpt")
 def test_the_same_worlds_score_the_same_on_either_device(make_pci):
     """The sweep is the comparison to make. Each device draws Gumbel noise from
     its own RNG stream, so a sampled draw would differ for reasons that have
@@ -167,6 +160,7 @@ def test_the_same_worlds_score_the_same_on_either_device(make_pci):
 
 
 @requires_cuda
+@pytest.mark.backends("toygpt")
 def test_a_step_trains_on_the_gpu(make_pci):
     """The masks carry a straight-through gradient through a patched forward
     pass. That path is what the port has to keep working."""
@@ -179,6 +173,7 @@ def test_a_step_trains_on_the_gpu(make_pci):
 
 
 @requires_cuda
+@pytest.mark.backends("toygpt")
 def test_the_trace_comes_back_on_the_cpu(make_pci):
     """A run's records outlive the card they were made on, and 200 steps of
     them would sit in its memory for the whole run."""

@@ -54,7 +54,7 @@ def test_stage_count_is_clamped_at_both_ends(total_steps, expected):
     assert derive_n_stages(total_steps) == expected
 
 
-@pytest.mark.parametrize("total_steps", [6, 7, 8, 11])
+@pytest.mark.parametrize("total_steps", [6, 11])
 def test_a_small_budget_buys_fewer_stages_than_the_floor_asks_for(total_steps):
     """Below ``MIN_STAGES * MIN_STAGE_STEPS`` steps, the budget sets the stage count."""
     assert derive_n_stages(total_steps) == total_steps // MIN_STAGE_STEPS

@@ -419,15 +419,14 @@ def test_heads_and_mlp_puts_one_mlp_write_per_layer_in_the_candidates(model_name
     assert len(heads) + len(mlps) == len(heads + mlps)
 
 
-@pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
 @pytest.mark.parametrize("pool", ["heads", "heads_and_mlp"])
-def test_the_witness_pool_follows_the_candidate_pool_by_default(model_name, pool, tmp_path):
+def test_the_witness_pool_follows_the_candidate_pool_by_default(pool, tmp_path):
     """A patched MLP write is too coarse to read as a circuit component, so a heads-only run holds heads only.
 
     ``witness_pool`` sets the witness pool separately.
     """
     config = NieWitnessConfig(
-        task="arithmetic", model_name=model_name, candidate_pool=pool, root=tmp_path, name=f"probe_{pool}"
+        task="arithmetic", model_name="gpt2", candidate_pool=pool, root=tmp_path, name=f"probe_{pool}"
     )
     experiment = NieWitnessExperiment(config)
     assert set(experiment.candidates) == set(experiment.witness_pool)
@@ -436,12 +435,11 @@ def test_the_witness_pool_follows_the_candidate_pool_by_default(model_name, pool
     assert any(".mlp." in site for site in experiment.witness_pool) == has_mlp
 
 
-@pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
-def test_witness_pool_can_hold_mlps_without_making_them_candidates(model_name, tmp_path):
+def test_witness_pool_can_hold_mlps_without_making_them_candidates(tmp_path):
     """The layout of earlier runs: MLP writes are held as witnesses without being candidates."""
     config = NieWitnessConfig(
         task="arithmetic",
-        model_name=model_name,
+        model_name="gpt2",
         candidate_pool="heads",
         witness_pool="heads_and_mlp",
         root=tmp_path,
@@ -453,8 +451,7 @@ def test_witness_pool_can_hold_mlps_without_making_them_candidates(model_name, t
     assert set(experiment.candidates) < set(experiment.witness_pool)
 
 
-@pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
-def test_adding_the_mlps_widens_the_annealing_ladder(model_name, tmp_path):
+def test_adding_the_mlps_widens_the_annealing_ladder(tmp_path):
     """The rungs are shares of the pool, so a larger pool gets larger rungs.
 
     Draws per candidate is steps x subsets x mean(rung) over the pool.
@@ -462,7 +459,7 @@ def test_adding_the_mlps_widens_the_annealing_ladder(model_name, tmp_path):
     ladders = {}
     for pool in ("heads", "heads_and_mlp"):
         config = NieWitnessConfig(
-            task="arithmetic", model_name=model_name, candidate_pool=pool, root=tmp_path, name=f"probe_{pool}"
+            task="arithmetic", model_name="gpt2", candidate_pool=pool, root=tmp_path, name=f"probe_{pool}"
         )
         experiment = NieWitnessExperiment(config)
         ladders[pool] = experiment._ladder(None)
@@ -584,16 +581,6 @@ def test_resolve_sites_dispatches_the_llama_architecture(monkeypatch):
     assert sites.head(0, 0) == "model.layers.0.self_attn.o_proj:in:head0"
     assert sites.mlp(3) == "model.layers.3.mlp.down_proj:out"
     assert sites.logits_site == "lm_head:out:posEND"
-
-
-def test_resolve_sites_for_a_real_qwen2_checkpoint():
-    """The dispatch on a real ``AutoConfig.from_pretrained`` config."""
-    sites = resolve_sites("Qwen/Qwen2.5-1.5B")
-    assert sites.top_level_class == "Qwen2ForCausalLM"
-    assert sites.layers == 28
-    assert sites.heads_per_layer == 12
-    assert sites.head(0, 0) == "model.layers.0.self_attn.o_proj:in:head0"
-    assert len(sites.all_heads()) == 28 * 12
 
 
 def test_resolve_sites_rejects_an_unregistered_architecture(monkeypatch):

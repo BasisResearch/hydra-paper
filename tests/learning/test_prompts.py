@@ -25,16 +25,21 @@ def _learner(make_pci, *, prompts_per_step: int = 2, seed: int | None = 0) -> Ju
     )
 
 
-def test_steps_score_distinct_pairs(make_pci) -> None:
+@pytest.mark.parametrize("prompts_per_step", [2, 4, 5])
+def test_steps_score_distinct_pairs(make_pci, prompts_per_step) -> None:
     """Guards against a step on a pass boundary drawing one pair twice.
 
     :class:`~hydra.utils.io.SampleResult` rejects a world whose row repeats an
-    index, so such a step kills the run.
+    index, so such a step kills the run. Regression: only pools divisible by
+    ``prompts_per_step`` were safe; arithmetic's 55 train pairs at a step of 10
+    straddled every sixth step.
     """
-    learner = _learner(make_pci)
-    for _ in range(4 * learner.pci.llm_sampler.n_pairs):  # several passes, so straddles are certain
+    learner = _learner(make_pci, prompts_per_step=prompts_per_step)
+    n_pairs = learner.pci.llm_sampler.n_pairs
+    assert prompts_per_step == 2 or n_pairs % prompts_per_step != 0, "4 and 5 need a pool that straddles"
+    for _ in range(6 * n_pairs):  # several passes, so straddles are certain
         pairs = learner._next_pairs()
-        assert len(set(pairs)) == len(pairs)
+        assert len(set(pairs)) == len(pairs), f"step repeated a pair: {pairs}"
 
 
 def test_a_pass_scores_every_pair_exactly_once(make_pci) -> None:
@@ -51,11 +56,6 @@ def test_a_step_may_straddle_two_passes(make_pci) -> None:
     assert n_pairs % learner.prompts_per_step != 0, "fixture's pool must not divide evenly here"
     drawn = [i for _ in range(n_pairs) for i in learner._next_pairs()]  # exactly prompts_per_step whole passes
     assert torch.bincount(torch.tensor(drawn), minlength=n_pairs).eq(learner.prompts_per_step).all()
-
-
-def test_consecutive_steps_move_through_the_pool(make_pci) -> None:
-    learner = _learner(make_pci)
-    assert learner._next_pairs() != learner._next_pairs()
 
 
 def test_the_seed_fixes_the_prompt_order(make_pci) -> None:
@@ -100,20 +100,6 @@ def test_step_scores_the_scheduled_pairs(make_pci, monkeypatch) -> None:
 def test_prompts_per_step_cannot_exceed_the_pool(make_pci) -> None:
     with pytest.raises(ValueError, match="prompts_per_step"):
         _learner(make_pci, prompts_per_step=999)
-
-
-@pytest.mark.parametrize("prompts_per_step", [4, 5])
-def test_a_straddled_step_never_repeats_a_pair(make_pci, prompts_per_step) -> None:
-    """Regression: only pools divisible by ``prompts_per_step`` were safe.
-
-    Arithmetic's 55 train pairs at a step of 10 straddled every sixth step.
-    """
-    learner = _learner(make_pci, prompts_per_step=prompts_per_step)
-    n_pairs = learner.pci.llm_sampler.n_pairs
-    assert n_pairs % prompts_per_step != 0, "this test needs a pool that straddles"
-    for _ in range(6 * n_pairs):
-        pairs = learner._next_pairs()
-        assert len(set(pairs)) == len(pairs), f"step repeated a pair: {pairs}"
 
 
 def test_stepping_over_a_repeat_defers_it_rather_than_dropping_it(make_pci) -> None:

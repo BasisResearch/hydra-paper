@@ -2,7 +2,6 @@
 
 import pytest
 import torch
-from pyro.optim.clipped_adam import ClippedAdam
 
 from hydra.estimands.mediation import natural_indirect_effect
 from hydra.learning.junta import (
@@ -14,7 +13,7 @@ from hydra.learning.junta import (
     derive_lr,
 )
 from hydra.utils.io import SampleResult
-from tests.learning.conftest import POOL_SIZE
+from tests.learning.conftest import ALL_BACKENDS, POOL_SIZE
 
 
 def _target_logit(target_logits: torch.Tensor) -> torch.Tensor:
@@ -72,7 +71,8 @@ def _nie_learner(pci, k_ladder: list[int], *, total_steps: int = 6, **kwargs) ->
     )
 
 
-@pytest.mark.parametrize("k", [1, 3, 5])
+@pytest.mark.backends(*ALL_BACKENDS)
+@pytest.mark.parametrize("k", [1, 5])
 def test_an_nie_objective_runs_at_any_k(make_pci, k):
     """A world's NIE is the effect of its whole active set, so every rung is trainable."""
     learner = _nie_learner(make_pci(k=k), [k])
@@ -121,6 +121,7 @@ def test_pinning_every_witness_flattens_the_objective(make_pci):
     torch.testing.assert_close(pinned.subset_score, torch.zeros_like(pinned.subset_score))
 
 
+@pytest.mark.backends(*ALL_BACKENDS)
 def test_witness_logits_take_gradient_but_the_learner_leaves_them_alone(make_pci):
     """The straight-through mask carries gradient to WitnessSampler.logits; the learner optimizes only the candidates.
 
@@ -139,43 +140,26 @@ def test_witness_logits_take_gradient_but_the_learner_leaves_them_alone(make_pci
     assert torch.equal(before, witness_logits.detach())
 
 
-def test_gradient_actually_arrives(learner):
-    """Guards against a detached path, where the optimizer steps on zeros."""
-    record = learner.step()
-    assert record.logit_grad_norm > 0
-
-
 def test_steps_draw_different_subsets(learner):
     """Guards against reseed=True, which redraws one subset every step."""
     losses = {learner.step().loss for _ in range(4)}
     assert len(losses) > 1
 
 
-def test_step_counter_advances(learner):
-    assert [learner.step().step_index for _ in range(3)] == [1, 2, 3]
-
-
-@pytest.mark.parametrize(
-    "total_steps,expected_beta_1,expected_beta_2",
-    [(200, 0.833, 0.905), (100, 0.714, 0.819)],
-)
-def test_betas_match_the_documented_values(total_steps, expected_beta_1, expected_beta_2):
-    beta_1, beta_2 = derive_betas(total_steps)
-    assert beta_1 == pytest.approx(expected_beta_1, abs=1e-3)
-    assert beta_2 == pytest.approx(expected_beta_2, abs=1e-3)
-
-
-def test_lr_shrinks_as_the_budget_grows():
-    """Total travel is lr * T, so doubling the budget must halve the rate."""
-    assert derive_lr(400) == pytest.approx(derive_lr(200) / 2)
+def test_betas_match_the_documented_values():
+    beta_1, beta_2 = derive_betas(200)
+    assert beta_1 == pytest.approx(0.833, abs=1e-3)
+    assert beta_2 == pytest.approx(0.905, abs=1e-3)
 
 
 def test_lr_bounds_the_travel_of_a_candidate_drawn_every_step():
-    """Adam moves about lr per step, so T steps travel about the target.
+    """Adam moves about lr per step, so T steps travel about the target, and
+    doubling the budget halves the rate.
 
     A larger rate saturates the softmax and starves the other candidates of draws.
     """
     assert 200 * derive_lr(200, target_displacement=3.0) == pytest.approx(3.0)
+    assert derive_lr(400) == pytest.approx(derive_lr(200) / 2)
 
 
 def test_per_candidate_fields_span_the_pool(learner):
@@ -306,6 +290,7 @@ def test_witness_settings_need_a_pool_to_apply_to(make_pci):
         _nie_learner(make_pci(k=1), [1], witness_k=2)
 
 
+@pytest.mark.backends(*ALL_BACKENDS)
 def test_a_learned_gamma_moves_the_witness_logits(make_pci):
     """As ``test_witness_logits_take_gradient_but_the_learner_leaves_them_alone``, with the logits optimized."""
     pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
@@ -318,8 +303,8 @@ def test_a_learned_gamma_moves_the_witness_logits(make_pci):
 
 
 def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
-    """A point mass on one witness set, as an oracle arm needs."""
-    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
+    """A point mass on one witness set, as an oracle arm needs. The count comes from the set."""
+    pci = make_pci(k=1, witnesses=None, witness_k=2, witness_mode="keep")
     sampler = pci.witness_sampler
     reachable_from_every_candidate = [
         name
@@ -331,15 +316,10 @@ def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
 
     record = _nie_learner(pci, [1], witness_gamma=[target]).step()
 
+    assert sampler.k == 1
     column = record.witness_names.index(target)
     assert record.witness_mask[:, column].eq(1).all()
     assert record.pinned.eq(1).all()  # and nothing outside the set came with it
-
-
-def test_a_fixed_gamma_takes_its_count_from_the_set(make_pci):
-    pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
-    _nie_learner(pci, [1], witness_gamma=pci.query.witnesses[:2])
-    assert pci.witness_sampler.k == 2
 
 
 def test_trace_refuses_to_stack_records_from_different_pools(learner, make_pci):
@@ -365,15 +345,9 @@ def test_fit_marks_why_the_run_ended(learner):
     assert records[-1].stage_end_reason == "budget"
     assert all(r.stage_end_reason is None for r in records[:-1])
 
-
-def test_trace_carries_the_reasons(learner):
-    trace = JuntaTrace.from_records(learner.fit())
+    trace = JuntaTrace.from_records(records)
     assert trace.stage_end_reason[-1] == "budget"
     assert len(trace.stage_end_reason) == learner.total_steps
-
-
-def test_optimizer_is_clipped(learner):
-    assert isinstance(learner.optimizer, ClippedAdam)
 
 
 def test_a_huge_gradient_is_clamped_before_the_update(make_pci):

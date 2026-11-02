@@ -1,13 +1,15 @@
 """Fixtures for hydra.learning tests.
 
-``make_pci`` is parametrized over four backends:
+``make_pci`` builds on ``toygpt`` by default. A test marked
+``@pytest.mark.backends(...)`` runs once per backend it names, from these four
+(``ALL_BACKENDS``):
 
 - ``toygpt``: weight-free :class:`~hydra.models.toy.ToyLM`.
 - ``gpt2``: pretrained GPT-2 on a small IOI pool, marked ``gpt2`` and pinned
   to that xdist group to share the session-scoped checkpoint.
 - ``qwen3``: a small random ``Qwen3ForCausalLM`` on the toy prompts, with
-  grouped-query attention and ``o_proj:in`` head sites.
-- ``llama``: like ``qwen3``, without ``q_norm``/``k_norm``.
+  grouped-query attention and ``o_proj:in`` head sites. Marked ``qwen3``.
+- ``llama``: like ``qwen3``, without ``q_norm``/``k_norm``. Marked ``llama``.
 
 Each gives an 8-candidate pool (2 layers by 4 heads), enough for a ladder
 with more than one rung.
@@ -154,21 +156,25 @@ def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     )
 
 
-@pytest.fixture(
-    scope="module",
-    params=[
-        pytest.param("toygpt", id="toygpt"),
-        pytest.param("qwen3", id="qwen3"),
-        pytest.param("llama", id="llama"),
-        pytest.param(
-            "gpt2",
-            marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")],
-            id="gpt2",
-        ),
-    ],
-)
-def model_kind(request: pytest.FixtureRequest) -> str:
-    return request.param
+ALL_BACKENDS = ("toygpt", "qwen3", "llama", "gpt2")
+_BACKEND_PARAMS = {
+    "toygpt": pytest.param("toygpt", id="toygpt"),
+    "qwen3": pytest.param("qwen3", marks=pytest.mark.qwen3, id="qwen3"),
+    "llama": pytest.param("llama", marks=pytest.mark.llama, id="llama"),
+    "gpt2": pytest.param("gpt2", marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")], id="gpt2"),
+}
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    marker = metafunc.definition.get_closest_marker("backends")
+    if marker is not None and "model_kind" in metafunc.fixturenames:
+        metafunc.parametrize("model_kind", [_BACKEND_PARAMS[name] for name in marker.args], scope="module")
+
+
+@pytest.fixture(scope="module")
+def model_kind() -> str:
+    """``toygpt`` unless a ``backends`` marker parametrizes it."""
+    return "toygpt"
 
 
 @pytest.fixture

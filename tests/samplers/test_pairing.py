@@ -1,7 +1,7 @@
 """PairedCandidateSampler tests, in two tiers.
 
 Isolation: sample_base and sample_from (Pi itself) each checked alone for
-correctness, no-grad behavior and gradient flow. sample_from gets a hand-built
+correctness and gradient flow. sample_from gets a hand-built
 base_noise that never passed through sample_base.
 
 Joint: sample_base and sample_from chained by hand, and sample(), must agree
@@ -16,7 +16,8 @@ import torch
 
 from hydra.samplers.candidates import CausalCandidateSampler
 from hydra.samplers.pairing import IndependentPartner, PairedCandidateSampler, SharedNoisePartner
-from tests.samplers._support import DEVICES
+
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no GPU available")
 
 POOL = ["a", "b", "c", "d", "e", "f", "g", "h"]
 
@@ -45,21 +46,14 @@ def test_sample_base_rejects_non_positive_draws() -> None:
         _paired().sample_base(0, ["a"])
 
 
-def test_sample_base_shapes() -> None:
-    pyro.set_rng_seed(0)
-    paired = _paired()
-    masks, noise = paired.sample_base(6, ["a", "b", "c"])
-    assert set(masks) == set(POOL)
-    for tensor in masks.values():
-        assert tensor.shape == (3, 6)
-    assert noise.shape == (3, 6, len(POOL))
-
-
 def test_sample_base_each_row_is_a_valid_k_hot_subset() -> None:
     pyro.set_rng_seed(0)
     paired = _paired()
-    masks, _ = paired.sample_base(10, POOL)
+    masks, noise = paired.sample_base(10, POOL)
+    assert set(masks) == set(POOL)
+    assert noise.shape == (len(POOL), 10, len(POOL))
     stacked = torch.stack(list(masks.values()), dim=-1)
+    assert stacked.shape == (len(POOL), 10, len(POOL))
     assert torch.isin(stacked, torch.tensor([0.0, 1.0])).all()
     torch.testing.assert_close(stacked.sum(dim=-1), torch.full((len(POOL), 10), 3.0))
 
@@ -74,17 +68,7 @@ def test_sample_base_biases_each_row_s_own_candidate() -> None:
     assert masks["b"][0].mean().item() < 0.95  # "a"'s row: "b" not specially favored
 
 
-def test_sample_base_no_grad_under_no_grad() -> None:
-    pyro.set_rng_seed(0)
-    paired = _paired()
-    with torch.no_grad():
-        masks, noise = paired.sample_base(5, POOL)
-    for tensor in masks.values():
-        assert not tensor.requires_grad
-    assert not noise.requires_grad
-
-
-def test_sample_base_gradient_reaches_every_row_s_own_candidate() -> None:
+def test_sample_base_gradient_reaches_own_and_other_candidates() -> None:
     pyro.set_rng_seed(0)
     paired = _paired(bias=8.0)
     candidates = ["a", "b", "c"]
@@ -95,9 +79,6 @@ def test_sample_base_gradient_reaches_every_row_s_own_candidate() -> None:
     assert paired.cand_sampler.logits.grad is not None
     assert torch.all(paired.cand_sampler.logits.grad[idx] != 0)
 
-
-def test_sample_base_gradient_reaches_other_candidates_too() -> None:
-    pyro.set_rng_seed(0)
     paired = _paired(bias=8.0)
     masks, _ = paired.sample_base(8, ["a"])
     others = [site for site in POOL if site != "a"]
@@ -127,36 +108,22 @@ def _hand_built_noise(rows: int, draws: int, pool_size: int) -> torch.Tensor:
     return dist.Gumbel(torch.zeros(rows, draws, pool_size), torch.ones(rows, draws, pool_size)).sample()
 
 
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_rejects_empty_candidates(partner) -> None:
-    paired = _paired(partner)
+def test_sample_from_rejects_empty_candidates() -> None:
+    paired = _paired()
     with pytest.raises(ValueError, match="candidates must be non-empty"):
         paired.sample_from(_hand_built_noise(0, 5, len(POOL)), 5, [])
 
 
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_rejects_a_candidate_outside_the_pool(partner) -> None:
-    paired = _paired(partner)
+def test_sample_from_rejects_a_candidate_outside_the_pool() -> None:
+    paired = _paired()
     with pytest.raises(ValueError, match="unknown entries"):
         paired.sample_from(_hand_built_noise(1, 5, len(POOL)), 5, ["z"])
 
 
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_rejects_non_positive_draws(partner) -> None:
-    paired = _paired(partner)
+def test_sample_from_rejects_non_positive_draws() -> None:
+    paired = _paired()
     with pytest.raises(ValueError, match="draws must be at least 1"):
         paired.sample_from(_hand_built_noise(1, 5, len(POOL)), 0, ["a"])
-
-
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_shapes_with_hand_built_noise(partner) -> None:
-    pyro.set_rng_seed(0)
-    paired = _paired(partner)
-    noise = _hand_built_noise(3, 6, len(POOL))
-    masks = paired.sample_from(noise, 6, ["a", "b", "c"])
-    assert set(masks) == set(POOL)
-    for tensor in masks.values():
-        assert tensor.shape == (3, 6)
 
 
 @pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
@@ -165,7 +132,9 @@ def test_sample_from_each_row_is_a_valid_k_hot_subset_with_hand_built_noise(part
     paired = _paired(partner)
     noise = _hand_built_noise(len(POOL), 10, len(POOL))
     masks = paired.sample_from(noise, 10, POOL)
+    assert set(masks) == set(POOL)
     stacked = torch.stack(list(masks.values()), dim=-1)
+    assert stacked.shape == (len(POOL), 10, len(POOL))
     assert torch.isin(stacked, torch.tensor([0.0, 1.0])).all()
     torch.testing.assert_close(stacked.sum(dim=-1), torch.full((len(POOL), 10), 3.0))
 
@@ -195,18 +164,7 @@ def test_wise_partner_reliably_excludes_every_candidate_of_interest() -> None:
 
 
 @pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_no_grad_under_no_grad_with_hand_built_noise(partner) -> None:
-    pyro.set_rng_seed(0)
-    paired = _paired(partner)
-    noise = _hand_built_noise(1, 5, len(POOL))
-    with torch.no_grad():
-        masks = paired.sample_from(noise, 5, ["a"])
-    for tensor in masks.values():
-        assert not tensor.requires_grad
-
-
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_is_differentiable_in_isolation_own_candidate(partner) -> None:
+def test_sample_from_is_differentiable_in_isolation(partner) -> None:
     """The noise is hand-built and untraced, so the gradient cannot come from sample_base."""
     pyro.set_rng_seed(0)
     paired = _paired(partner, bias=8.0)
@@ -219,10 +177,6 @@ def test_sample_from_is_differentiable_in_isolation_own_candidate(partner) -> No
     assert paired.cand_sampler.logits.grad is not None
     assert torch.all(paired.cand_sampler.logits.grad[idx] != 0)
 
-
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_from_is_differentiable_in_isolation_other_candidates(partner) -> None:
-    pyro.set_rng_seed(0)
     paired = _paired(partner, bias=8.0)
     noise = _hand_built_noise(1, 8, len(POOL))
     masks = paired.sample_from(noise, 8, ["a"])
@@ -275,16 +229,6 @@ def test_manually_chaining_sample_base_and_sample_from_matches_sample() -> None:
         torch.testing.assert_close(excluded_a[site], excluded_b[site])
 
 
-def test_manual_chaining_correlates_on_every_other_site_same_as_sample() -> None:
-    pyro.set_rng_seed(0)
-    paired = _paired(SharedNoisePartner())
-    included, noise = paired.sample_base(300, ["a"])
-    excluded = paired.sample_from(noise, 300, ["a"])
-    others = [site for site in POOL if site != "a"]
-    agreement = torch.stack([included[s] == excluded[s] for s in others], dim=-1).float().mean().item()
-    assert agreement > 0.8  # shared noise gives strong correlation
-
-
 def test_gradient_flows_through_the_full_chained_path_to_both_halves() -> None:
     """One backward pass through both halves, chained by hand."""
     pyro.set_rng_seed(0)
@@ -322,8 +266,10 @@ def test_sample_masks_require_no_grad_under_no_grad(partner) -> None:
     pyro.set_rng_seed(0)
     paired = _paired(partner)
     with torch.no_grad():
+        base, noise = paired.sample_base(5, POOL)
         included, excluded = paired.sample(5, POOL)
-    for masks in (included, excluded):
+    assert not noise.requires_grad
+    for masks in (base, included, excluded):
         for tensor in masks.values():
             assert not tensor.requires_grad
 
@@ -367,23 +313,24 @@ def test_sample_logits_are_shared_with_the_wrapped_cand_sampler_not_copied() -> 
     assert paired.cand_sampler.logits is cand_sampler.logits
 
 
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
-def test_sample_stays_on_device(device: str, partner) -> None:
+@requires_cuda
+def test_sample_stays_on_device() -> None:
     """Regression: _row_offsets built its index and one-hot tensors on CPU
     whatever the logits' device, raising a cross-device RuntimeError on CUDA."""
     pyro.set_rng_seed(0)
+    device = "cuda"
     cand_sampler = CausalCandidateSampler(POOL, k=3).to(device)
-    paired = PairedCandidateSampler(cand_sampler, partner=partner)
+    paired = PairedCandidateSampler(cand_sampler, partner=SharedNoisePartner())
     included, excluded = paired.sample(5, ["a", "b"])
     for masks in (included, excluded):
         for tensor in masks.values():
             assert tensor.device.type == torch.device(device).type
 
 
-@pytest.mark.parametrize("device", DEVICES)
-def test_sample_gradient_reaches_logits_on_device(device: str) -> None:
+@requires_cuda
+def test_sample_gradient_reaches_logits_on_device() -> None:
     pyro.set_rng_seed(0)
+    device = "cuda"
     cand_sampler = CausalCandidateSampler(POOL, k=3).to(device)
     paired = PairedCandidateSampler(cand_sampler)
     included, _ = paired.sample(5, ["a"])

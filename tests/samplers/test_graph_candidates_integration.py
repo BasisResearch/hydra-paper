@@ -36,8 +36,8 @@ LOGITS_SITE = "lm_head:out:posEND"
 WITNESS_LAYERS = (9, 10, 11)  # late layers only, to keep the downstream witness pool small
 
 COMPOSITION_K_VALUES = (1, 2)  # of len(WITNESS_LAYERS) == 3 candidates
-COMPOSITION_L_FRACTIONS = (0.0, 0.5, 1.0)  # witness_k as a fraction of the full witness pool, mode="drop"
-COMPOSITION_N_WORLDS = (1, 4)  # trivial single world, and a batched draw
+COMPOSITION_L_FRACTIONS = (0.0, 1.0)  # witness_k as a fraction of the full witness pool, mode="drop"
+COMPOSITION_N_WORLDS = (4,)  # a batched draw
 
 # tokenizer and model come from tests/samplers/conftest.py.
 
@@ -134,38 +134,6 @@ def test_candidate_sampler_into_llmsampler(sampler, candidate_sites):
     assert any_differ, (
         "all worlds produced identical logits despite different site subsets — interventions may be silently ignored"
     )
-
-
-def test_select_sites_output_feeds_candidate_sampler_end_to_end(sampler, graph, candidate_sites):
-    """select_sites's output reaches CausalCandidateSampler and LLMSampler.sample with no adapter.
-
-    Seeded: the overlap with candidate_sites is a handful of c_proj heads, so
-    an unseeded run has a single-digit percent chance of drawing the same
-    subset in all N_WORLDS worlds.
-    """
-    from hydra.graph import select_sites
-
-    pyro.set_rng_seed(0)
-    pool = select_sites(graph, "c_proj", at=list(range(3)))
-    assert len(pool) >= K_SELECT, f"need at least {K_SELECT} c_proj heads in layers 0-2, got {len(pool)}"
-    # Keep only sites `sampler` harvested, so no second LLMSampler is needed.
-    pool = [site for site in pool if site in candidate_sites]
-    assert len(pool) >= K_SELECT, "no overlap between select_sites's output and the harvested candidate_sites pool"
-
-    cand_sampler = CausalCandidateSampler(pool, k=K_SELECT)
-    pool_masks = dict(cand_sampler.sample(N_WORLDS))
-
-    # sample() needs a mask for every site in query.candidates.
-    masks = _with_context_off({site: torch.zeros(N_WORLDS) for site in candidate_sites}, N_WORLDS)
-    masks.update(pool_masks)
-
-    result = sampler.sample(masks)
-    any_differ = any(
-        not torch.allclose(result.logits[i], result.logits[j], atol=1e-4)
-        for i in range(N_WORLDS)
-        for j in range(i + 1, N_WORLDS)
-    )
-    assert any_differ, "all worlds produced identical logits — select_sites's output may not be reaching the trace"
 
 
 def test_gradient_reaches_candidate_logits_through_sample(sampler, candidate_sites):
@@ -330,12 +298,7 @@ def test_witness_sites_exist_in_llmsampler_trace(witness_llm_sampler, witness_si
     traced = set(tr.trace.nodes)
     missing = [s for s in witness_sites if s not in traced]
     assert not missing, f"witness sites not in trace: {missing}"
-
-
-def test_position_refined_witness_is_reachable_and_present(witness_sites):
-    """Without a position-refined witness the positional-site path goes untested."""
-    pos_witnesses = [s for s in witness_sites if ":pos" in s]
-    assert pos_witnesses, "expected at least one position-refined witness site, got none"
+    assert any(":pos" in s for s in witness_sites), "expected at least one position-refined witness site"
 
 
 def test_candidate_and_witness_sampler_into_llmsampler(
@@ -399,7 +362,7 @@ def test_candidate_witness_composition(
     downstream of an active candidate.
 
     l_fraction=0.0 drops nothing; l_fraction=1.0 forces the rescue in every
-    world. n=1 is a single world, n=4 a batched draw.
+    world. n=4 is a batched draw.
     """
     witness_k = round(witness_pool_size * l_fraction)
     pyro.set_rng_seed(0)

@@ -186,15 +186,12 @@ def test_real_gpt2_double_heads_model_connects_second_output() -> None:
     assert "transformer.wte" in nx.ancestors(graph, "multiple_choice_head.summary")
 
 
-def test_parallel_branches_no_false_edge(x: torch.Tensor) -> None:
+def test_parallel_branches(x: torch.Tensor) -> None:
+    # No false edge between the branches; both precede the join.
     graph = build_causal_graph(GatedBranchModel(), x)
     assert set(graph.nodes) == {"gate_proj", "up_proj", "down_proj"}
     assert not graph.has_edge("gate_proj", "up_proj")
     assert not graph.has_edge("up_proj", "gate_proj")
-
-
-def test_parallel_branches_both_precede_join(x: torch.Tensor) -> None:
-    graph = build_causal_graph(GatedBranchModel(), x)
     assert graph.has_edge("gate_proj", "down_proj")
     assert graph.has_edge("up_proj", "down_proj")
 

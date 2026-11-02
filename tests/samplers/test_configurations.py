@@ -25,29 +25,17 @@ def test_rejects_k_out_of_range(k: int) -> None:
         ConfigurationSampler(pool=POOL, k=k)
 
 
-@pytest.mark.parametrize("k", [1, 4])
-def test_construction_succeeds_at_k_boundaries(k: int) -> None:
-    ConfigurationSampler(pool=POOL, k=k)
-
-
 def test_rejects_non_positive_n() -> None:
     sampler = ConfigurationSampler(pool=POOL, k=2)
     with pytest.raises(ValueError, match="n must be at least 1"):
         sampler.sample(0)
 
 
-@pytest.mark.parametrize("condition", ["include", "exclude"])
-def test_rejects_a_conditioned_draw_with_no_candidate(condition: str) -> None:
+@pytest.mark.parametrize(("condition", "candidate"), [("include", None), ("exclude", "z")])
+def test_rejects_a_missing_or_outside_candidate(condition: str, candidate: str | None) -> None:
     sampler = ConfigurationSampler(pool=POOL, k=2)
     with pytest.raises(ValueError, match="candidate must be a member of pool"):
-        sampler.sample(3, condition=condition)  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize("condition", ["include", "exclude"])
-def test_rejects_a_candidate_outside_the_pool(condition: str) -> None:
-    sampler = ConfigurationSampler(pool=POOL, k=2)
-    with pytest.raises(ValueError, match="candidate must be a member of pool"):
-        sampler.sample(3, condition=condition, candidate="z")  # type: ignore[arg-type]
+        sampler.sample(3, condition=condition, candidate=candidate)  # type: ignore[arg-type]
 
 
 def test_rejects_exclude_when_k_claims_the_whole_pool_without_the_candidate() -> None:
@@ -91,8 +79,8 @@ def test_draws_return_plain_frozensets_with_no_tensor_leakage() -> None:
         assert all(isinstance(site, str) for site in draw.active)
 
 
-def test_draws_are_reproducible_under_no_grad_and_inside_a_grad_enabled_block() -> None:
-    """The sampler builds no computation graph, so torch.enable_grad() leaves its draws unchanged."""
+def test_same_generator_state_gives_reproducible_draws() -> None:
+    """Same seed, same draws, under no_grad and enable_grad alike: the sampler builds no graph."""
     generator = torch.Generator().manual_seed(0)
     with torch.no_grad():
         no_grad_draws = ConfigurationSampler(pool=POOL, k=2).sample(10, generator=generator)
@@ -100,13 +88,6 @@ def test_draws_are_reproducible_under_no_grad_and_inside_a_grad_enabled_block() 
     with torch.enable_grad():
         grad_draws = ConfigurationSampler(pool=POOL, k=2).sample(10, generator=generator)
     assert [draw.active for draw in no_grad_draws] == [draw.active for draw in grad_draws]
-
-
-def test_same_generator_state_gives_reproducible_draws() -> None:
-    sampler = ConfigurationSampler(pool=POOL, k=2)
-    first = sampler.sample(10, generator=torch.Generator().manual_seed(0))
-    second = sampler.sample(10, generator=torch.Generator().manual_seed(0))
-    assert [d.active for d in first] == [d.active for d in second]
 
 
 def test_different_generator_seeds_give_different_draws() -> None:

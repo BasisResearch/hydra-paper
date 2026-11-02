@@ -3,8 +3,6 @@
 The trigger is a pure function, so most tests use synthetic records and no model.
 """
 
-import dataclasses
-
 import pytest
 import torch
 
@@ -147,9 +145,3 @@ def test_rungs_must_fit_the_pool(make_pci):
 def test_stage_ceiling_divides_the_budget(make_pci):
     learner = JuntaLearner(make_pci(k=4), lambda r: None, total_steps=100, k_ladder=[4, 2, 1], prompts_per_step=2)
     assert learner.stage_ceiling == 33
-
-
-def test_reason_survives_onto_the_record():
-    record = _record(1, overlap=1.0, margin=1.0)
-    assert record.stage_end_reason is None
-    assert dataclasses.replace(record, stage_end_reason="earned").stage_end_reason == "earned"

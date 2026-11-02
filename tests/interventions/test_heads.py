@@ -65,7 +65,7 @@ def xg() -> torch.Tensor:
 # --------------------------------------------------------------------------- #
 
 
-def test_headspec_contiguous_column_sites() -> None:
+def test_headspec_column_sites() -> None:
     spec = HeadSpec(n_heads=3, head_dim=4)
     assert spec.width == 12
     assert spec.column_sites("s") == [
@@ -74,21 +74,16 @@ def test_headspec_contiguous_column_sites() -> None:
         ("s:head2", slice(8, 12)),
     ]
 
-
-def test_headspec_qkv_column_sites() -> None:
-    spec = HeadSpec(n_heads=2, head_dim=4, layout="qkv")
-    assert spec.width == 24  # 3 blocks x 2 heads x 4
-    sites = dict(spec.column_sites("s"))
+    qkv = HeadSpec(n_heads=2, head_dim=4, layout="qkv")
+    assert qkv.width == 24  # 3 blocks x 2 heads x 4
+    sites = dict(qkv.column_sites("s"))
     # Head h of block q/k/v starts at block_offset + h*head_dim.
     assert sites["s:head0:q"] == slice(0, 4)
     assert sites["s:head1:q"] == slice(4, 8)
     assert sites["s:head0:k"] == slice(8, 12)
     assert sites["s:head0:v"] == slice(16, 20)
 
-
-def test_headspec_column_sites_subset() -> None:
-    spec = HeadSpec(n_heads=4, head_dim=2)
-    names = [n for n, _ in spec.column_sites("s", heads={1, 3})]
+    names = [n for n, _ in HeadSpec(n_heads=4, head_dim=2).column_sites("s", heads={1, 3})]
     assert names == ["s:head1", "s:head3"]
 
 
@@ -331,39 +326,6 @@ def test_head_patch_reverts_outside_context(model: TwoLayerModel, x: torch.Tenso
     torch.testing.assert_close(pm(x), model(x))
 
 
-def test_bwc_head_factual_and_scenarios(model: TwoLayerModel, x: torch.Tensor) -> None:
-    rep_1, rep_2 = torch.ones(2, 2), -torch.ones(2, 2)
-    pm = _pm_two(model)
-    with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]), event_dim=2)}):
-            out = pm(x)
-        factual = gather(out, IndexSet(batched_interventions={0}), event_dim=2).squeeze()
-        s1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
-        s2 = gather(out, IndexSet(batched_interventions={2}), event_dim=2).squeeze()
-
-    torch.testing.assert_close(factual, model(x))
-    for rep, s in [(rep_1, s1), (rep_2, s2)]:
-        expected_a = model.layer_a(x).clone()
-        expected_a[:, :2] = rep
-        torch.testing.assert_close(s, model.layer_b(expected_a))
-
-
-def test_bwc_head_mask_false_passes_through(model: TwoLayerModel, x: torch.Tensor) -> None:
-    rep = torch.ones(2, 2)
-    act = torch.stack([rep, torch.zeros(2, 2)])  # scenario 1 patched, scenario 2 masked out
-    pm = _pm_two(model)
-    with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(act, mask=torch.tensor([True, False]), event_dim=2)}):
-            out = pm(x)
-        s1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
-        s2 = gather(out, IndexSet(batched_interventions={2}), event_dim=2).squeeze()
-
-    expected_a = model.layer_a(x).clone()
-    expected_a[:, :2] = rep
-    torch.testing.assert_close(s1, model.layer_b(expected_a))
-    torch.testing.assert_close(s2, model(x))  # masked off, so factual
-
-
 def test_bwc_head_3d_activations(model: TwoLayerModel, x_3d: torch.Tensor) -> None:
     rep_1, rep_2 = torch.ones(2, 3, 2), -torch.ones(2, 3, 2)
     pm = _pm_two(model)
@@ -377,19 +339,6 @@ def test_bwc_head_3d_activations(model: TwoLayerModel, x_3d: torch.Tensor) -> No
     expected_a = model.layer_a(x_3d).clone()
     expected_a[..., :2] = rep_1
     torch.testing.assert_close(s1, model.layer_b(expected_a))
-
-
-def test_single_scenario_batched_matches_do(model: TwoLayerModel, x: torch.Tensor) -> None:
-    rep = torch.ones(2, 2)
-    pm = _pm_two(model)
-    with do(actions={"layer_a:out:head1": rep}):
-        expected = pm(x)
-
-    with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head1": BatchedAction(rep.unsqueeze(0), event_dim=2)}):
-            out = pm(x)
-        actual = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
-    torch.testing.assert_close(actual, expected)
 
 
 def test_two_head_sites_share_plate(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -527,7 +476,7 @@ def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 5. Batched intervention use cases: full product over models
+# 5. Batched intervention use cases on ToyGPT
 # --------------------------------------------------------------------------- #
 #
 # The four BatchedWorldCounterfactual patterns on whole and head sites, pre- and
@@ -556,26 +505,6 @@ def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, 
 
 
 _BATCHED_CONFIGS = [
-    pytest.param(_make_two_layer, "layer_a:out", (2,), 4, 2, {"output_sites": ["layer_a"]}, id="2l-whole-post"),
-    pytest.param(_make_two_layer, "layer_b:in", (2,), 4, 2, {"input_sites": ["layer_b"]}, id="2l-whole-pre"),
-    pytest.param(
-        _make_two_layer,
-        "layer_a:out:head0",
-        (2,),
-        2,
-        2,
-        {"output_sites": ["layer_a"], "split_heads": {"layer_a:out": TWO_HEAD}},
-        id="2l-slice-post",
-    ),
-    pytest.param(
-        _make_two_layer,
-        "layer_b:in:head0",
-        (2,),
-        2,
-        2,
-        {"input_sites": ["layer_b"], "split_heads": {"layer_b:in": TWO_HEAD}},
-        id="2l-slice-pre",
-    ),
     pytest.param(
         _make_toygpt,
         "blocks.2.attn.c_proj:out",

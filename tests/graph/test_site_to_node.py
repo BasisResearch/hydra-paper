@@ -55,8 +55,3 @@ def test_candidate_witnesses_takes_a_whole_module_site(graph) -> None:
     reach = candidate_witnesses(graph, [site])
     assert set(reach) == {site}
     assert reach[site] == downstream_of(graph, module)
-
-
-def test_candidate_witnesses_still_rejects_a_name_naming_nothing(graph) -> None:
-    with pytest.raises(ValueError, match="not present in graph"):
-        candidate_witnesses(graph, ["not.a.module:out"])

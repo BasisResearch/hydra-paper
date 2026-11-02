@@ -34,7 +34,9 @@ trap 'rmdir "$lock"' EXIT
 # replace the testbed's code with the snapshot, tracked and untracked files alike;
 # experiment scripts are overwritten in place (their LFS results stay pointers there)
 rm -rf "$BED/hydra" "$BED/tests" "$BED/experiments/smoke"
-(cd "$SRC" && git ls-files --cached --others --exclude-standard -- "${PATHS[@]}" | tar -cf - -T -) | tar -xf - -C "$BED"
+# files deleted in the working tree are still listed as tracked; copy only those that exist
+(cd "$SRC" && git ls-files --cached --others --exclude-standard -- "${PATHS[@]}" | while IFS= read -r f; do [ -e "$f" ] && printf '%s
+' "$f"; done | tar -cf - -T -) | tar -xf - -C "$BED"
 (cd "$BED" && uv sync --group dev --quiet)
 
 echo "snapshot $id: running ${ARGS[*]}"

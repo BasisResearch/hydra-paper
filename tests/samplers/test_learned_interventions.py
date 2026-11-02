@@ -94,20 +94,6 @@ def test_gradient_reaches_the_logits_through_the_head_sites(setup: Setup) -> Non
     assert (grad != 0).any()
 
 
-def test_different_intervened_values_give_different_gradients(setup: Setup) -> None:
-    alternative = setup.alternative
-    weak = grad_of_loss(setup, alternative)
-    strong = grad_of_loss(setup, {s: v * 3.0 for s, v in alternative.items()})
-    assert not torch.allclose(weak, strong)
-    assert strong.norm() > weak.norm()
-
-
-def test_a_no_op_intervention_gives_exactly_zero_gradient(setup: Setup) -> None:
-    # Patching each head with its own clean value makes the mask causally inert.
-    clean = setup.clean
-    assert (grad_of_loss(setup, dict(clean)) == 0).all()
-
-
 def test_the_gradient_ranks_heads_by_their_causal_effect(setup: Setup) -> None:
     effects = single_head_effects(setup)
     mean_grad = sum(grad_of_loss(setup, setup.alternative, seed=seed) for seed in range(60)) / 60

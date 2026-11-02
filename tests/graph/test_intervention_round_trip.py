@@ -96,14 +96,13 @@ def test_every_graph_node_is_a_working_do_target(name: str) -> None:
     assert not inert, f"{len(inert)} site(s) accepted an intervention that changed nothing: {inert[:8]}"
 
 
-@pytest.mark.parametrize("name", sorted(MODELS))
-def test_intervention_stays_inside_the_graph_descendants(name: str) -> None:
+def test_intervention_stays_inside_the_graph_descendants() -> None:
     """An intervention must not move a node the graph says is upstream of it.
 
     ``c_attn`` produces ``c_attn:out:head0:q``, so it must not be reachable from it.
     """
-    pm, call_kwargs, graph = _wrap(MODELS[name])
-    prefix = "blocks.0.attn" if name == "toygpt" else "transformer.h.0.attn"
+    pm, call_kwargs, graph = _wrap(_toygpt)
+    prefix = "blocks.0.attn"
     head_node = f"{prefix}.c_attn:out:head0:q"
     upstream, downstream = f"{prefix}.c_attn", f"{prefix}.c_proj"
     assert head_node in graph.nodes

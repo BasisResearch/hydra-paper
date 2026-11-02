@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use hydra, please cite the paper."
+title: "hydra"
+repository-code: "https://github.com/BasisResearch/hydra"
+license: Apache-2.0
+authors:
+  - family-names: Vaidyanathan
+    given-names: Sankaran
+  - family-names: Urbaniak
+    given-names: Rafal
+  - family-names: Bunnapradist
+    given-names: Emily
+  - family-names: Naim
+    given-names: Michelangelo
+  - family-names: Waxman
+    given-names: Daniel
+preferred-citation:
+  type: article
+  title: "Slaying the Hydra: Interaction-Aware Circuit Discovery in Language Models"
+  authors:
+    - family-names: Vaidyanathan
+      given-names: Sankaran
+    - family-names: Urbaniak
+      given-names: Rafal
+    - family-names: Bunnapradist
+      given-names: Emily
+    - family-names: Naim
+      given-names: Michelangelo
+    - family-names: Waxman
+      given-names: Daniel
+  year: 2026
+  identifiers:
+    - type: other
+      value: "arXiv:2610.04017"
+  url: "https://arxiv.org/abs/2610.04017"

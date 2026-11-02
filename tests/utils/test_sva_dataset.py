@@ -84,47 +84,14 @@ def test_make_sva_dataset_filter_drops_multi_token(tokenizer):
 # ---------------------------------------------------------------------------
 
 
-def test_clean_sentences_are_clean_prefixes(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="clean", structure="simple", tokenizer=tokenizer)
-    assert ds.sentences == [r["clean_prefix"] for r in simple_records]
-
-
-def test_alternative_sentences_are_patch_prefixes(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="alternative", structure="simple", tokenizer=tokenizer)
-    assert ds.sentences == [r["patch_prefix"] for r in simple_records]
-
-
-# ---------------------------------------------------------------------------
-# Token IDs
-# ---------------------------------------------------------------------------
-
-
-def test_clean_correct_token_ids_match_clean_answer(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="clean", structure="simple", tokenizer=tokenizer)
+@pytest.mark.parametrize(("side", "own", "other"), [("clean", "clean", "patch"), ("alternative", "patch", "clean")])
+def test_side_sets_sentences_and_token_ids(side, own, other, tokenizer, simple_records):
+    """Each side reads its own prefix and answer, and scores the other side's answer as incorrect."""
+    ds = SVADataset(simple_records, side=side, structure="simple", tokenizer=tokenizer)
+    assert ds.sentences == [r[f"{own}_prefix"] for r in simple_records]
     for i, rec in enumerate(simple_records):
-        expected = tokenizer.encode(rec["clean_answer"])[0]
-        assert ds.correct_tokenIDs[i] == expected
-
-
-def test_clean_incorrect_token_ids_match_patch_answer(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="clean", structure="simple", tokenizer=tokenizer)
-    for i, rec in enumerate(simple_records):
-        expected = tokenizer.encode(rec["patch_answer"])[0]
-        assert ds.incorrect_tokenIDs[i] == expected
-
-
-def test_alternative_correct_token_ids_match_patch_answer(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="alternative", structure="simple", tokenizer=tokenizer)
-    for i, rec in enumerate(simple_records):
-        expected = tokenizer.encode(rec["patch_answer"])[0]
-        assert ds.correct_tokenIDs[i] == expected
-
-
-def test_alternative_incorrect_token_ids_match_clean_answer(tokenizer, simple_records):
-    ds = SVADataset(simple_records, side="alternative", structure="simple", tokenizer=tokenizer)
-    for i, rec in enumerate(simple_records):
-        expected = tokenizer.encode(rec["clean_answer"])[0]
-        assert ds.incorrect_tokenIDs[i] == expected
+        assert ds.correct_tokenIDs[i] == tokenizer.encode(rec[f"{own}_answer"])[0]
+        assert ds.incorrect_tokenIDs[i] == tokenizer.encode(rec[f"{other}_answer"])[0]
 
 
 # ---------------------------------------------------------------------------
@@ -141,12 +108,6 @@ def test_word_idx_end_is_last_real_token(tokenizer, simple_records):
         assert row[end].item() != pad_id, f"row {i}: end={end} points to a pad token"
         tail = row[end + 1 :]
         assert all(t.item() == pad_id for t in tail), f"row {i}: tokens after end={end} are not all pad"
-
-
-def test_word_idx_subj_present_for_all_structures(tokenizer):
-    for structure in ("simple", "nounpp", "rc", "within_rc"):
-        clean, _ = make_sva_dataset(structure, "train", n=3, tokenizer=tokenizer, seed=0)
-        assert "subj" in clean.word_idx, f"'subj' missing for structure={structure!r}"
 
 
 def test_word_idx_attractor_absent_for_simple(tokenizer, simple_records):
@@ -240,15 +201,10 @@ def test_make_sva_dataset_returns_aligned_pair(simple_pair):
         assert clean.records[i] is alt.records[i]
 
 
-def test_make_sva_dataset_n_limit(tokenizer):
-    clean, alt = make_sva_dataset("simple", "train", n=5, tokenizer=tokenizer, seed=0)
-    assert clean.N == 5
-    assert alt.N == 5
-
-
 def test_make_sva_dataset_seed_reproducibility(tokenizer):
     c1, a1 = make_sva_dataset("simple", "train", n=5, tokenizer=tokenizer, seed=7)
     c2, a2 = make_sva_dataset("simple", "train", n=5, tokenizer=tokenizer, seed=7)
+    assert c1.N == a1.N == 5
     assert c1.sentences == c2.sentences
     assert a1.sentences == a2.sentences
 

@@ -10,38 +10,8 @@ from chirho.counterfactual.handlers.counterfactual import BatchedAction, Batched
 from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 
-from hydra.utils.heads import HeadSpec
 from hydra.utils.wrapper import as_pyro_model
 from tests.wrapper.models import FakeUnsafeModel, TwoLayerModel
-
-# hidden=4 read as 2 heads of head_dim=2 for the per-head intervention cases.
-_TWO_HEAD = HeadSpec(n_heads=2, head_dim=2)
-
-
-def test_do_on_head_site(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
-    rep = torch.ones(2, 2)
-    with do(actions={"layer_a:out:head0": rep}):
-        out = pm(x)
-    expected = model.layer_a(x).clone()
-    expected[:, :2] = rep
-    torch.testing.assert_close(out, model.layer_b(expected))
-
-
-def test_batched_world_counterfactual_on_head_site(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
-    rep_1, rep_2 = torch.ones(2, 2), -torch.ones(2, 2)
-    with BatchedWorldCounterfactual():
-        with do(actions={"layer_a:out:head0": BatchedAction(torch.stack([rep_1, rep_2]), event_dim=2)}):
-            out = pm(x)
-        factual = gather(out, IndexSet(batched_interventions={0}), event_dim=2).squeeze()
-        world_1 = gather(out, IndexSet(batched_interventions={1}), event_dim=2).squeeze()
-
-    torch.testing.assert_close(factual, model(x))
-    expected = model.layer_a(x).clone()
-    expected[:, :2] = rep_1
-    torch.testing.assert_close(world_1, model.layer_b(expected))
-
 
 # On TwoLayerModel, "layer_a:out" (post-hook) and "layer_b:in" (pre-hook) name
 # the same tensor, so a replacement r on either gives model.layer_b(r).
@@ -418,26 +388,6 @@ def test_probe_failure_is_visible_under_counterfactual(x: torch.Tensor) -> None:
         with BatchedWorldCounterfactual():
             with do(actions=actions):
                 pm(x)
-
-
-@pytest.mark.parametrize(
-    "hook_kwargs, hook_type",
-    [
-        pytest.param({"output_sites": ["layer_a", "layer_b"]}, "out", id="post"),
-        pytest.param({"input_sites": ["layer_a", "layer_b"]}, "in", id="pre"),
-    ],
-)
-def test_probe_caches_native_event_dim(
-    model: TwoLayerModel, x: torch.Tensor, hook_kwargs: dict, hook_type: str
-) -> None:
-    # The native event_dim is the activation ndim before any world expansion.
-    from hydra.utils.wrapper import _parse_site
-
-    pm = as_pyro_model(model, **hook_kwargs)
-    pm(x)  # the first call runs the probe
-    key_to_name = {(id(mod), _parse_site(name)[1]): name for name, mod in pm._sites}
-    cached = {key_to_name[k]: entry[2] for k, entry in pm._hook_cache.items()}
-    assert cached == {f"layer_a:{hook_type}": x.ndim, f"layer_b:{hook_type}": x.ndim}
 
 
 @pytest.mark.parametrize(

@@ -10,8 +10,6 @@ reads from the cache. Deselect with ``-m "not gemma2"``; excluded from ``make te
 import pytest
 import torch
 
-from hydra.models.gemma2 import RankAgnosticGemma2Attention
-
 pytestmark = [pytest.mark.gemma2, pytest.mark.xdist_group(name="gemma2")]
 
 # Varying lengths, so a position-dependent bug in the world-safe position_ids
@@ -21,19 +19,6 @@ _LOGIT_MATCH_PROMPTS = [
     "Water boils at a temperature of",
     "Alice gave the ball to Bob, and then Bob gave the ball to",
 ]
-
-
-def test_rank_agnostic_patch_swaps_every_attention_module(rank_agnostic_gemma2):
-    attns = [m for m in rank_agnostic_gemma2.modules() if isinstance(m, RankAgnosticGemma2Attention)]
-    assert len(attns) == rank_agnostic_gemma2.config.num_hidden_layers
-
-
-def test_rank_agnostic_patch_preserves_weights(stock_gemma2, rank_agnostic_gemma2):
-    stock_sd = stock_gemma2.state_dict()
-    ra_sd = rank_agnostic_gemma2.state_dict()
-    assert stock_sd.keys() == ra_sd.keys()
-    for key in stock_sd:
-        torch.testing.assert_close(ra_sd[key], stock_sd[key], atol=0, rtol=0)
 
 
 def _float32_pair():

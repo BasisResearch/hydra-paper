@@ -9,8 +9,7 @@ import torch
 
 from hydra.estimands.mediation import natural_indirect_effect
 from hydra.learning.junta import JuntaLearner
-from hydra.models.llama import RankAgnosticLlamaAttention, make_rank_agnostic
-from hydra.utils.heads import ARCH_REGISTRY
+from hydra.models.llama import make_rank_agnostic
 
 pytestmark = [pytest.mark.llama, pytest.mark.xdist_group(name="llama")]
 
@@ -56,29 +55,9 @@ def test_rank_agnostic_patch_logits_match_stock(stock_llama, llama_tokenizer):
     model.cpu()
 
 
-def test_rank_agnostic_patch_swaps_every_attention_module(llama_pci):
-    """PCI applies make_rank_agnostic on construction."""
-    model = llama_pci.llm_sampler.pm._model
-    attns = [m for m in model.modules() if isinstance(m, RankAgnosticLlamaAttention)]
-    assert len(attns) == model.config.num_hidden_layers
-
-
-def test_rank_agnostic_patch_preserves_weights(llama_pci, stock_llama):
-    ra_sd = llama_pci.llm_sampler.pm._model.state_dict()
-    stock_sd = stock_llama.state_dict()
-    # PCI may have moved the model to GPU; compare on CPU
-    for key in stock_sd:
-        torch.testing.assert_close(ra_sd[key].cpu(), stock_sd[key].cpu(), atol=0, rtol=0)
-
-
 # ---------------------------------------------------------------------------
 # PCI: construction, harvest, sample
 # ---------------------------------------------------------------------------
-
-
-def test_pci_constructs_and_patches(llama_pci):
-    attention = [m for m in llama_pci.llm_sampler.pm._model.modules() if type(m).__name__ in ARCH_REGISTRY]
-    assert all(type(m).__name__.startswith("RankAgnostic") for m in attention)
 
 
 def test_pci_sample_returns_expected_shapes(llama_pci, llama_ioi_datasets):

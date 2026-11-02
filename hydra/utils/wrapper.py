@@ -1,8 +1,8 @@
 """Pyro/ChiRho wrapper for PyTorch modules.
 
-Registers forward hooks on named submodules so that each emits a
-``pyro.sample`` site on every forward pass.  ChiRho and Pyro effect handlers
-active at call time can then intercept those sites.
+The wrapper registers forward hooks on named submodules. Each hook emits a
+``pyro.sample`` site on every forward pass, so ChiRho and Pyro effect handlers
+active at call time can intercept it.
 
 Quick start::
 
@@ -17,14 +17,11 @@ Quick start::
 
 Site name convention
 --------------------
-Pass module paths to ``output_sites`` (post-hook, module output) or
-``input_sites`` (pre-hook, module input).  The wrapper appends ``:out`` or
-``:in`` to form the Pyro site name::
-
-    output_sites=["layer_a"]   →  site "layer_a:out"
-    input_sites=["layer_b"]    →  site "layer_b:in"
-
-Use those full strings in ``do(actions={...})`` and ``poutine.trace()``.
+A path in ``output_sites`` hooks the module output and gets the site name
+``<path>:out``. A path in ``input_sites`` hooks the module input and gets
+``<path>:in``. For example, ``input_sites=["transformer.h.3.attn.c_proj"]``
+emits the site ``"transformer.h.3.attn.c_proj:in"``. Use these full names in
+``do(actions={...})`` and ``poutine.trace()``.
 """
 
 from __future__ import annotations
@@ -51,26 +48,25 @@ __all__ = [
 
 
 def _clone(tensor: torch.Tensor) -> torch.Tensor:
-    """Clone ``tensor``; extracted so tests can count allocations via mock.patch."""
+    """Clone ``tensor``. Tests patch this function to count allocations."""
     return tensor.clone()
 
 
-# Sentinel distinguishing "no split_heads entry for this path" (use the registry)
-# from an explicit ``None`` entry (disable head-splitting for the site).
+# Marks a site with no split_heads entry, which means "use the registry".
+# An explicit None entry turns head splitting off for the site.
 _MISSING = object()
 
 
 @dataclasses.dataclass(frozen=True)
 class _SliceSite:
-    """One sub-site of a hooked activation: a named trailing-axis slice.
+    """A named slice of a hooked activation along a trailing axis.
 
-    A head site slices the feature axis (``index = (Ellipsis, col_slice)``); a
-    position site slices the token axis one slot wide, keeping the feature axis
-    (``index = (Ellipsis, slice(p, p + 1), slice(None))``).  ``children`` are
-    finer sub-sites that refine *this* slice (position sites nested under a head
-    site), giving the whole → head → position refinement hierarchy.  Both axes are
-    addressed from the right, so the same index works under ``BatchedWorldCounter``
-    ``factual``'s left-prepended world dims.
+    A head site slices the feature axis with ``index = (Ellipsis, col_slice)``.
+    A position site slices one token from the token axis and keeps all features,
+    with ``index = (Ellipsis, slice(p, p + 1), slice(None))``. ``children`` holds
+    finer sites inside this slice, such as the position sites under a head site.
+    The index counts axes from the right, so it still works after
+    ``BatchedWorldCounterfactual`` prepends world dims on the left.
     """
 
     name: str
@@ -79,39 +75,37 @@ class _SliceSite:
 
 
 class UnsupportedOutputTypeError(TypeError):
-    """Raised when a hooked module has an activation type the wrapper cannot handle.
+    """A hooked module has an activation type the wrapper cannot handle.
 
-    For modules in ``output_sites``: supported output types are ``torch.Tensor``
-    and ``tuple[torch.Tensor, ...]``.
-    For modules in ``input_sites``: the primary input must be a ``torch.Tensor``
-    passed either positionally or by keyword.
-    Resolution: exclude the offending module from ``input_sites``/``output_sites``.
+    A module in ``output_sites`` must return a ``torch.Tensor`` or a
+    ``tuple[torch.Tensor, ...]``. A module in ``input_sites`` must receive a
+    ``torch.Tensor`` as its primary input, positionally or by keyword. To fix it,
+    remove the module from ``input_sites`` or ``output_sites``.
     """
 
 
 class UnsupportedModuleReuseError(RuntimeError):
-    """Raised when a hooked module fires more than once in one forward pass.
+    """A hooked module ran more than once in one forward pass.
 
-    A module reused within a pass (a weight-tied *module* object, or recurrent
-    reuse of the same block) emits its ``pyro.sample`` site name twice, which
-    collides.  ``poutine.trace`` rejects this only with an opaque error and
-    interventional handlers miss it entirely, so the wrapper raises here instead.
-    Resolution: exclude the module from ``output_sites`` or ``input_sites``.
+    A weight-tied module object or a block called in a loop emits the same
+    ``pyro.sample`` site name twice. ``poutine.trace`` fails on this with an
+    unclear error, and ``do()`` does not detect it at all. To fix it, remove the
+    module from ``output_sites`` or ``input_sites``.
     """
 
 
 def _parse_site(name: str) -> tuple[str, str]:
-    """Return ``(module_path, hook_type)`` from a site name.
+    """Split a site name into ``(module_path, hook_type)``.
 
-    A bare name defaults to ``"out"``::
+    A name without a suffix means ``"out"``::
 
         "layer_a"      -> ("layer_a", "out")
         "layer_a:out"  -> ("layer_a", "out")
         "layer_a:in"   -> ("layer_a", "in")
 
-    :param name: Site name string, e.g. ``"layer_a:in"``.
-    :returns: A ``(module_path, hook_type)`` pair where ``hook_type`` is
-        ``"in"`` or ``"out"``.
+    :param name: Site name, e.g. ``"transformer.h.3.attn.c_proj:in"``.
+    :returns: ``(module_path, hook_type)``, with ``hook_type`` equal to ``"in"``
+        or ``"out"``.
     :raises ValueError: If the suffix after ``:`` is not ``"in"`` or ``"out"``.
     """
     if ":" in name:
@@ -129,12 +123,13 @@ def _parse_site(name: str) -> tuple[str, str]:
 def _infer_output_io(path: str, output: object) -> tuple[Callable, Callable]:
     """Return ``(extract_fn, reconstruct_fn)`` for a module's output.
 
-    ``extract_fn(out)`` pulls the primary activation tensor.
-    ``reconstruct_fn(out, new_tensor)`` returns a new output with the primary
-    tensor replaced, preserving any secondary tensors (e.g. KV-cache entries).
+    ``extract_fn(out)`` returns the primary activation tensor.
+    ``reconstruct_fn(out, new_tensor)`` returns a copy of the output with
+    ``new_tensor`` as the primary tensor. It keeps the other tuple entries, such
+    as KV-cache tensors.
 
-    :param path: Site name, used only for error messages.
-    :param output: A single forward-pass output of the module.
+    :param path: Site name for error messages.
+    :param output: One forward-pass output of the module.
     :returns: A pair of functions, ``(extract_fn, reconstruct_fn)``.
     :raises UnsupportedOutputTypeError: If ``output`` is neither a tensor nor a
         tuple whose first element is a tensor.
@@ -157,19 +152,18 @@ def _infer_output_io(path: str, output: object) -> tuple[Callable, Callable]:
 def _infer_input_io(path: str, args: tuple, kwargs: dict) -> tuple[Callable, Callable]:
     """Return ``(extract_fn, reconstruct_fn)`` for a module's ``(args, kwargs)`` input.
 
-    The primary tensor is ``args[0]`` when the module is called positionally, or
-    the first tensor-valued keyword argument when the input is passed by keyword
-    (as HuggingFace transformer blocks do, e.g.
-    ``block(hidden_states=..., attention_mask=...)``).  Remaining positional and
-    keyword arguments pass through unchanged.
+    The primary tensor is ``args[0]`` if it is a tensor. Otherwise it is the first
+    tensor-valued keyword argument, as in HuggingFace blocks called with
+    ``block(hidden_states=..., attention_mask=...)``. The other arguments pass
+    through unchanged.
 
     ``extract_fn(args, kwargs)`` returns the primary tensor.
-    ``reconstruct_fn(args, kwargs, v)`` returns ``(new_args, new_kwargs)`` with the
-    primary tensor replaced by ``v``.
+    ``reconstruct_fn(args, kwargs, v)`` returns ``(new_args, new_kwargs)`` with
+    ``v`` as the primary tensor.
 
-    :param path: Site name, used only for error messages.
-    :param args: The positional arguments received by the pre-hook.
-    :param kwargs: The keyword arguments received by the pre-hook.
+    :param path: Site name for error messages.
+    :param args: Positional arguments the pre-hook received.
+    :param kwargs: Keyword arguments the pre-hook received.
     :returns: A pair of functions, ``(extract_fn, reconstruct_fn)``.
     :raises UnsupportedOutputTypeError: If neither ``args`` nor ``kwargs`` carries a tensor.
     """
@@ -191,30 +185,34 @@ def _infer_input_io(path: str, args: tuple, kwargs: dict) -> tuple[Callable, Cal
 
 
 class HookedModel:
-    """An ``nn.Module`` instrumented to emit Pyro sample sites.
+    """An ``nn.Module`` wrapped so its hooked activations become Pyro sample sites.
 
-    Each site samples from ``dist.Delta(activation, event_dim=n)``, zero
-    log-prob but visible to ChiRho effect handlers.  Prefer :func:`as_pyro_model`
-    over constructing this directly.
+    Each site samples from ``dist.Delta(activation, event_dim=n)``. The sample
+    has zero log-prob, and ChiRho effect handlers can intercept it. Build one
+    with :func:`as_pyro_model`.
 
-    * Hook lifetime: ``remove=True`` (default) installs hooks per call and
-      removes them in a ``finally``; ``remove=False`` installs once and leaves the
-      model mutated, so any forward pass fires the sites until :meth:`remove_hooks`.
-    * Probe pass: the first call runs a FakeTensor probe to order sites by
-      execution order and cache each ``event_dim``, so ``site_names`` is
-      execution-ordered and ``BatchedWorldCounterfactual`` spawns no extra world
-      axes.
-    * Autograd: a ``do()`` value is substituted into the graph. A
-      graph-connected replacement differentiates through the intervention, a
-      detached one cuts the gradient to upstream parameters.
-    * Slice sites: ``<site>:head{h}`` and ``<site>:pos{p}`` are emitted per
-      ``split_heads`` / ``split_positions``; see :func:`as_pyro_model`.
+    With ``remove=True`` (the default) each call installs the hooks and removes
+    them in a ``finally``. With ``remove=False`` the hooks stay on the model, and
+    every forward pass fires the sites until :meth:`remove_hooks`.
 
-    :param model: Module to instrument.
-    :param sites: ``(site_name, module)`` pairs in any order (the probe pass sorts
-        them); ``:in`` names install pre-hooks, ``:out`` names post-hooks.
-    :param remove: If ``True``, remove hooks after each call; else keep them until
-        :meth:`remove_hooks`.
+    The first call runs a FakeTensor probe. The probe sorts the sites into
+    execution order and caches each site's ``event_dim``. The cached
+    ``event_dim`` stops ``BatchedWorldCounterfactual`` from adding extra world
+    axes.
+
+    A ``do()`` value enters the autograd graph. A replacement connected to the
+    graph passes gradients through the intervention. A detached replacement
+    blocks gradients to upstream parameters.
+
+    ``split_heads`` and ``split_positions`` add ``<site>:head{h}`` and
+    ``<site>:pos{p}`` sites, as :func:`as_pyro_model` describes.
+
+    :param model: Module to wrap.
+    :param sites: ``(site_name, module)`` pairs in any order, since the probe
+        sorts them. A ``:in`` name installs a pre-hook and a ``:out`` name a
+        post-hook.
+    :param remove: If ``True``, remove the hooks after each call. If ``False``,
+        keep them until :meth:`remove_hooks`.
     :param split_heads: Per-site head-split control; see :func:`as_pyro_model`.
     :param split_positions: Per-site position control; see :func:`as_pyro_model`.
     """
@@ -230,54 +228,43 @@ class HookedModel:
         self._model = model
         self._sites = sites
         self._remove = remove
-        # Maps (id(module), hook_type) → (extract_fn, reconstruct_fn, event_dim).
-        # hook_type is 'in' (pre-hook) or 'out' (post-hook), derived from the site name.
-        # Populated by the FakeTensor probe on first call; reused across subsequent calls.
-        # event_dim is cached before any counterfactual handler can world-expand the tensor,
-        # ensuring BWC reuses the existing world axis instead of spawning a new one.
+        # Keyed by (id(module), hook_type), with hook_type "in" or "out". Holds
+        # (extract_fn, reconstruct_fn, event_dim). The probe fills it on the first
+        # call. The probe records event_dim before any counterfactual handler adds
+        # world dims, so BatchedWorldCounterfactual reuses the existing world axis.
         self._hook_cache: dict[tuple[int, str], tuple[Callable, Callable, int]] = {}
         self._handles: list[Any] = []
-        # Site names emitted so far in the current pass; a repeat means a reused
-        # module (see _install_hooks).  Reset each __call__.
+        # Site names fired in the current pass. A repeat means a reused module.
         self._fired_names: set[str] = set()
-        # Head-splitting: per-site override keyed by full site name (e.g.
-        # "…c_proj:in"), and the resolved per-head column sites keyed like
-        # _hook_cache.  Absent → registry geometry (all heads); None → whole-
-        # matrix site only; list[int] → that head subset; HeadSpec → explicit
-        # geometry (all heads); (HeadSpec, list[int]) → explicit geometry + subset.
+        # Keyed by full site name, e.g. "transformer.h.3.attn.c_proj:in".
+        # No entry means all heads from the registry. None means the whole site
+        # only. A list[int] keeps those heads. A HeadSpec gives the head count and
+        # width explicitly, and (HeadSpec, list[int]) also picks heads.
         self._split_heads = dict(split_heads or {})
-        # Per-site token-position override, keyed by full site name (e.g.
-        # "…c_proj:in").  Absent → no position sites; list[int] → those token
-        # indices (negatives allowed) named ":pos{i}"; {label: index} → named
-        # ":pos{label}".  Positions subdivide the finest head granularity present
-        # (each head if the site is head-split, else the whole matrix).
+        # Keyed by full site name. No entry means no position sites. A list[int]
+        # names each site ":pos{i}", and negative indices count from the end. A
+        # {label: index} dict names each site ":pos{label}". Position sites split
+        # each head site, or the whole site if it has no head sites.
         self._split_positions = dict(split_positions or {})
-        # Last-dim width per site, captured by the probe to validate head geometry.
+        # Last-dim width per site from the probe. Used to check the head count and width.
         self._width_cache: dict[tuple[int, str], int] = {}
-        # Token-axis (dim -2) length per site, captured by the probe to validate
-        # and normalise position indices.
+        # Token-axis (dim -2) length per site from the probe. Used to check and
+        # normalise position indices.
         self._seqlen_cache: dict[tuple[int, str], int] = {}
-        # (id(module), hook_type) → the site's slice tree: head sites, each
-        # carrying its nested position sites (see _SliceSite).  Absent → the
-        # whole-matrix site only.
+        # Keyed like _hook_cache. Holds the site's head sites, each with its
+        # position sites (see _SliceSite). No entry means the whole site only.
         self._slice_tree: dict[tuple[int, str], tuple[_SliceSite, ...]] = {}
 
     @property
     def site_names(self) -> list[str]:
-        """Site names in forward-pass execution order (set after first call).
-
-        :returns: The site name strings as given in ``sites``, sorted by the
-            order in which their hooks fire during a forward pass.
-        """
+        """Site names, in the order their hooks fire once the first call has run."""
         return [name for name, _ in self._sites]
 
     def _guard_reuse(self, site_name: str, source: str) -> None:
-        """Raise if ``site_name`` already fired this pass (a reused module).
+        """Raise if ``site_name`` already fired in this pass.
 
-        A site firing twice would emit a duplicate sample-site name.  Pyro only
-        rejects that under a trace; under ``do()``/counterfactuals it silently
-        intervenes on every firing, so it is caught here for a clear, uniform
-        failure.
+        Pyro rejects a duplicate site name only under a trace. Under ``do()`` or a
+        counterfactual handler it intervenes on every firing without an error.
 
         :param site_name: The site about to fire.
         :param source: ``"input_sites"`` or ``"output_sites"``, named in the error.
@@ -293,19 +280,18 @@ class HookedModel:
         self._fired_names.add(site_name)
 
     def _emit(self, site_name, key, activation, event_dim, rebuild):
-        """Sample the whole site and its head sites, rebuilding only on change.
+        """Sample the whole site and its slice sites, and rebuild the payload if any changed.
 
-        ``dist.Delta.rsample()`` aliases ``activation`` when no handler
-        intervenes, so an unchanged pointer means the module output/input is
-        left untouched (``None``); otherwise ``rebuild`` splices the new tensor
-        back into the payload.
+        With no intervention ``dist.Delta.rsample()`` returns ``activation``
+        itself. The hook compares data pointers and returns ``None`` to leave the
+        module input or output as it was.
 
-        :param site_name: The whole-matrix site name.
-        :param key: ``(id(module), hook_type)`` cache/head-site key.
-        :param activation: The extracted primary tensor.
+        :param site_name: The whole-site name.
+        :param key: ``(id(module), hook_type)``.
+        :param activation: The primary tensor.
         :param event_dim: Cached activation rank.
-        :param rebuild: Maps a replacement tensor to the module's return value.
-        :returns: ``rebuild(result)`` if anything changed, else ``None``.
+        :param rebuild: Turns a replacement tensor into the hook's return value.
+        :returns: ``rebuild(result)`` if any site changed, else ``None``.
         """
         full = pyro.sample(site_name, dist.Delta(activation, event_dim=event_dim))
         result = self._sample_tree(full, self._slice_tree.get(key, ()), event_dim)
@@ -314,7 +300,7 @@ class HookedModel:
         return None
 
     def _install_hooks(self) -> None:
-        """Register a forward hook on each site module, recording the handles."""
+        """Register a forward hook on each site module and keep the handles."""
         cache = self._hook_cache
 
         for site_name, module in self._sites:
@@ -322,10 +308,9 @@ class HookedModel:
             key = (id(module), hook_type)
 
             if hook_type == "in":
-
                 def _hook_pre(_module, args, kwargs, site_name=site_name, key=key):
                     self._guard_reuse(site_name, "input_sites")
-                    # Probe may not have reached this module (e.g. model raised).
+                    # The probe may have missed this module, e.g. if the model raised.
                     if key not in cache:
                         extract_fn, reconstruct_fn = _infer_input_io(site_name, args, kwargs)
                         cache[key] = (extract_fn, reconstruct_fn, extract_fn(args, kwargs).ndim)
@@ -338,7 +323,6 @@ class HookedModel:
                 self._handles.append(module.register_forward_pre_hook(_hook_pre, with_kwargs=True))
 
             else:
-
                 def _hook_post(_module, _inputs, out, site_name=site_name, key=key):
                     self._guard_reuse(site_name, "output_sites")
                     if key not in cache:
@@ -351,26 +335,23 @@ class HookedModel:
                 self._handles.append(module.register_forward_hook(_hook_post))
 
     def _sample_tree(self, tensor: torch.Tensor, nodes: tuple[_SliceSite, ...], event_dim: int) -> torch.Tensor:
-        """Sample each slice sub-site over ``tensor`` and scatter patches back in.
+        """Sample each slice site of ``tensor`` and write the changed slices into one clone.
 
-        Runs after ``tensor`` was itself sampled, so a sub-site refines the
-        (possibly already intervened) parent activation.  Each node's slice is
-        sampled from ``tensor`` and recursively refined by its ``children``
-        (position sites under a head), then all patched slices are written into a
-        single clone.  Sibling slices never overlap: heads partition the feature
-        axis, and positions pick distinct token slots. So sampling each from
-        ``tensor`` is equivalent to sampling from a progressively-patched result,
-        and the one-clone scatter cannot clobber an earlier patch.
+        ``tensor`` is the parent activation after its own sample, so an
+        intervention on the parent applies before any slice site. Each node
+        samples its slice of ``tensor``, then recurses into its ``children``.
+        ``_emit`` passes the head sites over the whole activation, and each head
+        site recurses into its position sites.
 
-        The whole → head → position hierarchy falls out of the recursion:
-        ``_emit`` calls this with the head-level nodes over the whole matrix; each
-        head node recurses with its position nodes over that head's slice.
+        The single clone is safe only because sibling slices never overlap. Heads
+        split the feature axis, and positions pick distinct tokens.
 
-        :param tensor: The parent activation (a view unless it was intervened).
-        :param nodes: The sub-sites to sample over ``tensor``.
-        :param event_dim: Cached activation rank (unchanged by slicing: a head
-            keeps the token axis, a position keeps a size-1 token axis).
-        :returns: ``tensor`` unchanged, or a new tensor with sub-site patches applied.
+        :param tensor: The parent activation. It is a view unless an intervention
+            replaced it.
+        :param nodes: The slice sites to sample from ``tensor``.
+        :param event_dim: Cached activation rank. Slicing keeps the rank, because
+            a position site keeps a size-1 token axis.
+        :returns: ``tensor`` itself, or a new tensor with the changed slices written in.
         """
         if not nodes:
             return tensor
@@ -383,7 +364,7 @@ class HookedModel:
                 patches.append((node.index, refined))
         if not patches:
             return tensor
-        # Expand to the world shape induced by the first patch, then clone once.
+        # Expand to the world shape of the first patch, then clone once.
         world_dims = patches[0][1].shape[: patches[0][1].ndim - event_dim]
         result = _clone(tensor.expand(world_dims + tuple(tensor.shape))) if tensor.ndim == event_dim else _clone(tensor)
         for index, patched in patches:
@@ -391,17 +372,15 @@ class HookedModel:
         return result
 
     def _resolve_slice_sites(self) -> None:
-        """Resolve each hooked site's slice tree (heads, then positions) once, after probe.
+        """Build each hooked site's head and position sites once, after the probe.
 
-        For every site: resolve head geometry from ``split_heads`` + the registry,
-        resolve token positions from ``split_positions``, and assemble the
-        whole → head → position tree consumed by :meth:`_sample_tree`.  A site with
-        neither head splitting nor positions gets no tree entry (whole-matrix site
-        only), so behaviour is unchanged when neither is requested.
+        Head sites come from ``split_heads`` and the registry. Position sites come
+        from ``split_positions``. A site with neither gets no entry and emits only
+        the whole site.
 
-        :raises ValueError: If a ``split_heads``/``split_positions`` key matches no
-            hooked site; if head geometry's width mismatches the activation; or if a
-            position index is out of range or collides with another.
+        :raises ValueError: If a ``split_heads`` or ``split_positions`` key matches
+            no hooked site. Also if the head count and width do not match the
+            activation, or if a position index is out of range or repeats another.
         """
         by_path = {p: m for p, m in self._model.named_modules() if p}
         seen_head_keys: set[str] = set()
@@ -422,8 +401,7 @@ class HookedModel:
             if tree:
                 self._slice_tree[key] = tree
 
-        # A key that matched no hooked site is almost always a typo; surface it
-        # rather than silently splitting nothing.
+        # A key that matches no hooked site is usually a typo.
         for label, seen, given in (
             ("split_heads", seen_head_keys, self._split_heads),
             ("split_positions", seen_pos_keys, self._split_positions),
@@ -446,20 +424,20 @@ class HookedModel:
         key: tuple[int, str],
         seen_head_keys: set[str],
     ) -> list[tuple[str, slice]] | None:
-        """Resolve a site's head sites, or ``None`` when it is whole-matrix only.
+        """Return a site's head sites, or ``None`` if the site has none.
 
-        Consults ``split_heads`` then the architecture registry; validates the
-        resolved geometry against the probe-captured width and checks the head
-        slices do not overlap.
+        The head count and width come from ``split_heads``, else from the
+        architecture registry. This method checks them against the width the probe
+        recorded, and checks that no two head slices overlap.
 
-        :returns: ``(head_site_name, column_slice)`` pairs, or ``None`` if the
-            site is not head-split (disabled, or not head-separable).
+        :returns: ``(head_site_name, column_slice)`` pairs, or ``None`` if head
+            splitting is off or the site has no head structure.
         """
         override = self._split_heads.get(base, _MISSING)
         if override is not _MISSING:
             seen_head_keys.add(base)
         if override is None:
-            return None  # explicitly disabled → whole-matrix site only
+            return None  # head splitting turned off for this site
 
         def _default_spec() -> HeadSpec | None:
             if "." in module_path:
@@ -500,9 +478,8 @@ class HookedModel:
                 f"the site has {spec.n_heads} heads (valid indices: 0..{spec.n_heads - 1}); no "
                 "head sites were produced."
             )
-        # _sample_tree reads every head from the parent tensor and writes all
-        # patches into a single clone, so overlapping slices would silently
-        # clobber an earlier patch with a later one.
+        # _sample_tree writes all head patches into one clone, so a later patch
+        # would overwrite an earlier one where slices overlap.
         ordered = sorted(sites, key=lambda s: s[1].start)
         for (_, a), (_, b) in zip(ordered, ordered[1:]):
             if a.stop > b.start:
@@ -513,16 +490,17 @@ class HookedModel:
         return sites
 
     def _resolve_positions(self, base: str, pos_spec: object, key: tuple[int, str]) -> list[tuple[object, int]]:
-        """Normalise a ``split_positions`` entry to ``(name_tag, token_index)`` pairs.
+        """Turn a ``split_positions`` entry into ``(name_tag, token_index)`` pairs.
 
-        Accepts a list of token indices (each named ``:pos{i}``) or a
-        ``{label: index}`` dict (named ``:pos{label}``).  Negative indices are
-        resolved against the probe-captured token-axis length; the name keeps the
-        index/label as written.
+        The entry is a list of token indices, named ``:pos{i}``, or a
+        ``{label: index}`` dict, named ``:pos{label}``. The token length from the
+        probe turns a negative index into a positive one. The site name keeps the
+        index or label as the caller wrote it, so ``[-1]`` gives ``:pos-1``.
 
-        :raises ValueError: On a bad type, a label containing ``':'``, an index out
-            of range, two entries resolving to the same token, or an unknown token
-            length (activation rank < 2 or probe miss).
+        :raises ValueError: If the entry has the wrong type, a label contains
+            ``':'``, an index is out of range, or two entries give the same token.
+            Also if the token length is unknown, because the activation has rank
+            below 2 or the probe missed the site.
         """
         if pos_spec is None:
             return []
@@ -568,11 +546,11 @@ class HookedModel:
     def _build_slice_tree(
         base: str, head_leaves: list[tuple[str, slice]] | None, positions: list[tuple[object, int]]
     ) -> tuple[_SliceSite, ...]:
-        """Assemble a site's slice tree from resolved head leaves and positions.
+        """Build a site's slice sites from its head sites and positions.
 
-        Positions subdivide the finest head granularity present: each head when
-        the site is head-split, else the whole matrix.  A position site keeps a
-        size-1 token axis and the full feature axis of its parent.
+        Position sites go under each head site, or under the whole site if it has
+        no head sites. A position site keeps a size-1 token axis and all of its
+        parent's features.
         """
 
         def _pos_children(prefix: str) -> tuple[_SliceSite, ...]:
@@ -589,30 +567,28 @@ class HookedModel:
     def remove_hooks(self) -> None:
         """Remove all forward hooks this wrapper installed.
 
-        Safe when none are installed; needed to clean up after ``remove=False``.
+        Call it to clean up after ``remove=False``. It does nothing if no hooks are
+        installed.
         """
         for h in self._handles:
             h.remove()
         self._handles = []
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        """Run the wrapped model with sample sites installed for this call.
+        """Run the wrapped model with its sample sites active.
 
-        :param args: Positional arguments forwarded to the wrapped model.
-        :param kwargs: Keyword arguments forwarded to the wrapped model.
-        :returns: Whatever the wrapped model returns.
+        :param args: Positional arguments for the wrapped model.
+        :param kwargs: Keyword arguments for the wrapped model.
+        :returns: The wrapped model's output.
         """
         cache = self._hook_cache
-        # Fresh forward pass: no site has fired yet.  A site that fires twice
-        # before the next reset is a reused module (see _install_hooks).
         self._fired_names = set()
 
-        # On first call, run a FakeTensor probe to populate the cache and
-        # determine true forward-pass execution order.  Probe hooks do not call
-        # pyro.sample, so counterfactual handlers have nothing to intercept:
-        # activation shapes remain at their original ndim regardless of context.
-        # (With no sites there is nothing to probe; skip the fake forward, which
-        # would otherwise re-run every call since cache never fills.)
+        # The first call runs a FakeTensor probe to fill the cache and record the
+        # order the sites fire in. Probe hooks do not call pyro.sample, so no
+        # counterfactual handler can add world dims to the shapes they record.
+        # With no sites the cache never fills, so the check on self._sites stops
+        # the probe from running on every call.
         if self._sites and not cache:
             probe_handles = []
             firing_order: dict[tuple[int, str], int] = {}
@@ -624,7 +600,6 @@ class HookedModel:
                 key = (mod_id, hook_type)
 
                 if hook_type == "in":
-
                     def _probe_pre(
                         _module: nn.Module,
                         probe_args: tuple,
@@ -636,8 +611,8 @@ class HookedModel:
                             try:
                                 extract_fn, reconstruct_fn = _infer_input_io(site_name, probe_args, probe_kwargs)
                             except UnsupportedOutputTypeError:
-                                # No hookable tensor here; leave uncached so the
-                                # completeness check warns and the real hook raises.
+                                # Leave the site out of the cache. The check after
+                                # the probe then warns, and the real hook raises.
                                 pass
                             else:
                                 activation = extract_fn(probe_args, probe_kwargs)
@@ -652,7 +627,6 @@ class HookedModel:
                     probe_handles.append(module.register_forward_pre_hook(_probe_pre, with_kwargs=True))
 
                 else:
-
                     def _probe_post(
                         _module: nn.Module,
                         _inputs: Any,
@@ -675,32 +649,28 @@ class HookedModel:
 
             probe_error: Exception | None = None
             try:
-                # FakeTensorMode runs the forward pass without real computation
-                # or memory allocation.  allow_non_fake_inputs=True lets us pass
-                # the caller's real tensors directly.
+                # FakeTensorMode runs the forward pass without computing values or
+                # allocating memory. allow_non_fake_inputs=True accepts the caller's
+                # real tensors.
                 with FakeTensorMode(allow_non_fake_inputs=True):
                     self._model(*args, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                # Fake-unsafe ops (.item(), .tolist(), data-dependent control flow,
-                # some custom kernels) raise a wide, unenumerable set of exception
-                # types under FakeTensorMode.  We cannot narrow this usefully; the
-                # completeness check below is what turns a swallowed failure into a
-                # visible warning.
+                # Ops such as .item(), .tolist(), data-dependent control flow and
+                # some custom kernels raise many exception types under
+                # FakeTensorMode. The check for missing sites below reports the
+                # failure as a warning.
                 probe_error = exc
             finally:
                 for h in probe_handles:
                     h.remove()
 
-            # Reorder _sites into true forward-pass execution order so that
-            # site_names reflects the order activations are actually produced.
+            # Sort _sites into the order the hooks fired.
             self._sites.sort(key=lambda s: firing_order.get((id(s[1]), _parse_site(s[0])[1]), float("inf")))
 
-            # If the probe did not capture every site, event_dim will be inferred
-            # lazily in the real hook from the live activation.  That is fine for the
-            # first site, but for a downstream site under an active counterfactual the
-            # real activation is already world-expanded, so the lazily inferred
-            # event_dim is too large and silently corrupts the world axis. That is
-            # the exact failure the probe exists to prevent, so it surfaces as a warning.
+            # For a site the probe missed, the real hook reads event_dim from the
+            # live activation. Under a counterfactual handler a downstream
+            # activation already has world dims, so that event_dim is too large and
+            # breaks the world axis. The wrapper warns about these sites.
             missing = [name for name, module in self._sites if (id(module), _parse_site(name)[1]) not in cache]
             if missing:
                 detail = (
@@ -714,12 +684,10 @@ class HookedModel:
                     stacklevel=2,
                 )
 
-            # Resolve the per-site slice tree (heads, then positions) now that
-            # widths, token lengths and firing order are known; runs once, on the
-            # same first call as the probe.
+            # Head and position sites need the widths and token lengths from the probe.
             self._resolve_slice_sites()
 
-        # Install only when not already present: first call, or after removal.
+        # Install hooks on the first call, or after they were removed.
         if not self._handles:
             self._install_hooks()
 
@@ -728,9 +696,8 @@ class HookedModel:
         finally:
             if self._remove:
                 self.remove_hooks()
-            # Scope the reuse guard to exactly this forward pass.  With
-            # remove=False the hooks stay live, so a later direct submodule
-            # call (bypassing this wrapper) must not see this pass's fired names.
+            # With remove=False the hooks stay on the model. A later direct
+            # submodule call must not see the names fired in this pass.
             self._fired_names = set()
 
 
@@ -740,20 +707,19 @@ def _resolve_sites(
     input_sites: list[str],
     output_sites: list[str],
 ) -> list[tuple[str, nn.Module]]:
-    """Map module path lists to ``(site_name, module)`` pairs.
+    """Map module paths to ``(site_name, module)`` pairs.
 
-    ``input_sites`` entries get a ``:in`` suffix; ``output_sites`` entries get
-    a ``:out`` suffix.  Input entries are listed before output entries; the
-    FakeTensor probe in :class:`HookedModel` will reorder them into true
-    forward-pass execution order on first call.
+    Paths in ``input_sites`` get a ``:in`` suffix and paths in ``output_sites``
+    a ``:out`` suffix. The input sites come first. The probe in
+    :class:`HookedModel` sorts them into execution order on the first call.
 
-    :param model: The module whose submodules are resolved.
-    :param input_sites: Module paths to hook as pre-hooks (module inputs).
-    :param output_sites: Module paths to hook as post-hooks (module outputs).
+    :param model: The module that owns the submodules.
+    :param input_sites: Module paths whose inputs to hook.
+    :param output_sites: Module paths whose outputs to hook.
     :returns: ``(site_name, module)`` pairs.
-    :raises KeyError: If any module path does not match a submodule.
-    :raises ValueError: If ``input_sites`` or ``output_sites`` contains a
-        duplicate path (it would emit a colliding sample-site name).
+    :raises KeyError: If a module path matches no submodule.
+    :raises ValueError: If ``input_sites`` or ``output_sites`` repeats a path.
+        A repeated path would emit the same site name twice.
     """
     for lst, label in [(input_sites, "input_sites"), (output_sites, "output_sites")]:
         duplicates = {name for name in lst if lst.count(name) > 1}
@@ -781,45 +747,52 @@ def as_pyro_model(
     split_heads: Mapping[str, list[int] | HeadSpec | tuple[HeadSpec, list[int]] | None] | None = None,
     split_positions: Mapping[str, list[int] | dict[str, int] | None] | None = None,
 ) -> HookedModel:
-    """Wrap ``model`` so each named site emits a ``pyro.sample`` call.
+    """Wrap ``model`` so each hooked module emits a ``pyro.sample`` site.
 
-    Paths in ``output_sites`` are hooked post-forward and named ``<path>:out``;
-    paths in ``input_sites`` are hooked pre-forward and named ``<path>:in``.  Pass
-    those full names to ``do(actions=...)`` and read them from ``poutine.trace()``.
+    A path in ``output_sites`` hooks the module output and names the site
+    ``<path>:out``. A path in ``input_sites`` hooks the module input and names it
+    ``<path>:in``. Pass these full names to ``do(actions=...)`` and read them from
+    ``poutine.trace()``.
 
-    A hooked activation is sliced along up to two trailing axes, composing
-    whole → head → position; each level refines the previous, and patching a finer
-    level never requires patching a coarser one.  Keys matching no hooked site,
-    out-of-range indices, and two indices resolving to the same token are validated
-    on the first forward pass.  See ``docs/source/sliced_interventions.ipynb`` for
-    the full walkthrough.
+    Each hooked activation can also emit sites for single heads and single
+    tokens. Each level is a slice of the one above it, and an intervention on a
+    head or token site needs none on the whole site. For the site
+    ``transformer.h.3.attn.c_proj:in`` the names are:
 
-    * ``<site>``: always emitted; aliases the activation at no cost when unpatched.
-    * ``<site>:head{h}`` (``:head{h}:{q,k,v}`` for fused qkv): when head-split, on
-      by default for head-separable sites, controlled by ``split_heads``.
-    * ``<site>:pos{p}`` / ``<site>:head{h}:pos{p}``: only when ``split_positions``
-      names the site; slices the token axis (dim ``-2``) one slot wide.
+    * ``transformer.h.3.attn.c_proj:in``, the whole activation. It is always
+      emitted and costs nothing when no handler changes it.
+    * ``transformer.h.3.attn.c_proj:in:head5``, one head's columns. A fused qkv
+      site emits ``:head{h}:q``, ``:head{h}:k`` and ``:head{h}:v``. Head sites
+      appear by default for sites in the head registry, and ``split_heads``
+      controls them.
+    * ``transformer.h.3.attn.c_proj:in:pos{p}`` and
+      ``transformer.h.3.attn.c_proj:in:head5:pos{p}``, one token along dim
+      ``-2``. They appear only for sites named in ``split_positions``.
+
+    The first forward pass rejects keys that match no hooked site, out-of-range
+    indices, and two indices that give the same token.
+    ``docs/source/sliced_interventions.ipynb`` walks through an example.
 
     Example::
 
         pm = as_pyro_model(model, input_sites=["blocks.0.attn.c_proj"])
         with do(actions={"blocks.0.attn.c_proj:in:head2": torch.zeros(2, 5, 8)}):
-            patched = pm(x)  # head 2 ablated, other heads and downstream intact
+            patched = pm(x)  # zeroes head 2 and leaves the other heads as they were
 
     :param model: Module to wrap.
-    :param input_sites: Module paths to expose as pre-hook (input) sites.
-    :param output_sites: Module paths to expose as post-hook (output) sites.
-    :param remove: If ``True`` (default) remove hooks after each call; if
-        ``False`` keep them until :meth:`HookedModel.remove_hooks`.
-    :param split_heads: Head-split control, keyed by full site name.  Per site:
-        absent = registry geometry, all heads; ``None`` = whole site only; a list
-        of indices = keep those heads; a :class:`~hydra.utils.heads.HeadSpec` =
-        explicit geometry for an unregistered architecture; ``(HeadSpec, [i, ...])``
-        = both.
-    :param split_positions: Token-position control, keyed by full site name.  Per
-        site: a list of indices (named ``:pos{i}``) or a ``{label: index}`` dict
-        (named ``:pos{label}``); negative indices count from the end.  Subdivides
-        each head site, or the whole site when not head-split.
+    :param input_sites: Module paths whose inputs become ``:in`` sites.
+    :param output_sites: Module paths whose outputs become ``:out`` sites.
+    :param remove: If ``True`` (default), remove the hooks after each call. If
+        ``False``, keep them until :meth:`HookedModel.remove_hooks`.
+    :param split_heads: Head sites per full site name. With no entry a
+        registered site gets all its heads. ``None`` emits the whole site only. A
+        list of indices keeps those heads. A :class:`~hydra.utils.heads.HeadSpec`
+        gives the head count and width for an unregistered architecture, and
+        ``(HeadSpec, [i, ...])`` also picks heads.
+    :param split_positions: Position sites per full site name. A list of indices
+        names each site ``:pos{i}``, and a ``{label: index}`` dict names it
+        ``:pos{label}``. Negative indices count from the end. Position sites split
+        each head site, or the whole site if it has no head sites.
     :returns: A :class:`HookedModel` wrapping ``model``.
     :raises KeyError: If a module path matches no submodule.
     :raises ValueError: If ``input_sites`` or ``output_sites`` has a duplicate path.

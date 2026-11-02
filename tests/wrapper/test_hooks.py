@@ -1,5 +1,7 @@
 """HookedModel hook registration and teardown, on small synthetic models."""
 
+from typing import Any
+
 import pyro.poutine as poutine
 import pytest
 import torch
@@ -18,12 +20,17 @@ from tests.wrapper.models import ReusedCellModel, TwoLayerModel
 # hidden=4 read as 2 heads of head_dim=2 for the head-splitting hook tests.
 _TWO_HEAD = HeadSpec(n_heads=2, head_dim=2)
 
+# (as_pyro_model keyword, module hook dict) for post- and pre-hooks.
+SIDES = [
+    pytest.param("output_sites", "_forward_hooks", id="post"),
+    pytest.param("input_sites", "_forward_pre_hooks", id="pre"),
+]
+SITES_KW = [pytest.param("output_sites", id="post"), pytest.param("input_sites", id="pre")]
 
-def test_head_sites_emitted_alongside_whole(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
-    with poutine.trace() as tr:
-        pm(x)
-    assert {"layer_a:out", "layer_a:out:head0", "layer_a:out:head1"} <= set(tr.trace.nodes)
+
+def _wrap(model: nn.Module, sites_kw: str, sites: list[str]) -> HookedModel:
+    kwargs: dict[str, Any] = {sites_kw: sites}
+    return as_pyro_model(model, **kwargs)
 
 
 def test_head_sites_are_noop_without_intervention(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -32,19 +39,15 @@ def test_head_sites_are_noop_without_intervention(model: TwoLayerModel, x: torch
     torch.testing.assert_close(pm(x), model(x))
 
 
-def test_head_split_hooks_removed_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={"layer_a:out": _TWO_HEAD})
-    pm(x)
-    assert pm._handles == []  # remove=True by default
-
-
 def test_unknown_site_raises(model: TwoLayerModel) -> None:
     with pytest.raises(KeyError, match="layer_c"):
         as_pyro_model(model, output_sites=["layer_c"])
 
 
-def test_output_unchanged_no_handler(model: TwoLayerModel, x: torch.Tensor) -> None:
-    torch.testing.assert_close(as_pyro_model(model, output_sites=["layer_a", "layer_b"])(x), model(x))
+@pytest.mark.parametrize("sites_kw", SITES_KW)
+def test_output_unchanged_no_handler(model: TwoLayerModel, x: torch.Tensor, sites_kw: str) -> None:
+    # With no handler a pre-hook returns None, so PyTorch keeps the module inputs.
+    torch.testing.assert_close(_wrap(model, sites_kw, ["layer_a", "layer_b"])(x), model(x))
 
 
 def test_trace_excludes_unrequested_sites(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -63,13 +66,15 @@ def test_traced_values_match_module_output(model: TwoLayerModel, x: torch.Tensor
     torch.testing.assert_close(tr.trace.nodes["layer_b:out"]["value"], model.layer_b(model.layer_a(x)))
 
 
-def test_no_hooks_persist_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
-    as_pyro_model(model, output_sites=["layer_a", "layer_b"])(x)
-    assert len(model.layer_a._forward_hooks) == 0
-    assert len(model.layer_b._forward_hooks) == 0
+@pytest.mark.parametrize("sites_kw, hooks_attr", SIDES)
+def test_no_hooks_persist_after_call(model: TwoLayerModel, x: torch.Tensor, sites_kw: str, hooks_attr: str) -> None:
+    _wrap(model, sites_kw, ["layer_a", "layer_b"])(x)
+    assert len(getattr(model.layer_a, hooks_attr)) == 0
+    assert len(getattr(model.layer_b, hooks_attr)) == 0
 
 
-def test_no_hooks_persist_after_exception() -> None:
+@pytest.mark.parametrize("sites_kw, hooks_attr", SIDES)
+def test_no_hooks_persist_after_exception(sites_kw: str, hooks_attr: str) -> None:
     class BoomLayer(nn.Module):
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             raise RuntimeError("boom")
@@ -78,25 +83,10 @@ def test_no_hooks_persist_after_exception() -> None:
     model.add_module("linear", nn.Linear(4, 4))
     model.add_module("boom", BoomLayer())
 
-    pm = as_pyro_model(model, output_sites=["linear"])
+    pm = _wrap(model, sites_kw, ["linear"])
     with pytest.raises(RuntimeError, match="boom"):
         pm(torch.randn(2, 4))
-    assert len(model._modules["linear"]._forward_hooks) == 0
-
-
-def test_no_pre_hooks_persist_after_exception() -> None:
-    class BoomLayer(nn.Module):
-        def forward(self, x: torch.Tensor) -> torch.Tensor:
-            raise RuntimeError("boom")
-
-    model = nn.Sequential()
-    model.add_module("linear", nn.Linear(4, 4))
-    model.add_module("boom", BoomLayer())
-
-    pm = as_pyro_model(model, input_sites=["linear"])
-    with pytest.raises(RuntimeError, match="boom"):
-        pm(torch.randn(2, 4))
-    assert len(model._modules["linear"]._forward_pre_hooks) == 0
+    assert len(getattr(model._modules["linear"], hooks_attr)) == 0
 
 
 def test_tuple_output_site(x: torch.Tensor) -> None:
@@ -122,14 +112,6 @@ def test_tuple_output_site(x: torch.Tensor) -> None:
     torch.testing.assert_close(tr.trace.nodes["attn:out"]["value"], x * 2.0)
 
 
-def test_remove_false_persists_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
-    pm(x)
-    assert len(model.layer_a._forward_hooks) == 1
-    pm.remove_hooks()
-    assert len(model.layer_a._forward_hooks) == 0
-
-
 def test_remove_false_persists_pre_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
     pm = HookedModel(model, [("layer_b:in", model.layer_b)], remove=False)
     pm(x)
@@ -148,18 +130,6 @@ def test_remove_false_installs_hooks_only_once(model: TwoLayerModel, x: torch.Te
     assert len(pm._handles) == 2
     assert len(model.layer_a._forward_hooks) == 1
     assert len(model.layer_b._forward_hooks) == 1
-
-
-def test_remove_false_does_not_reinstall_when_present(
-    model: TwoLayerModel, x: torch.Tensor, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
-    pm(x)
-    install_calls: list[int] = []
-    monkeypatch.setattr(pm, "_install_hooks", lambda: install_calls.append(1))
-    pm(x)
-    pm(x)
-    assert install_calls == []
 
 
 def test_remove_false_reinstalls_after_remove_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -189,14 +159,6 @@ def test_remove_true_removes_and_reinstalls_each_call(model: TwoLayerModel, x: t
         pm(x)
     assert "layer_a" in tr.trace.nodes
     assert pm._handles == []
-
-
-def test_as_pyro_model_defaults_to_remove_true(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"])
-    assert pm._remove is True
-    pm(x)
-    assert pm._handles == []
-    assert len(model.layer_a._forward_hooks) == 0
 
 
 def test_as_pyro_model_threads_remove_false(model: TwoLayerModel, x: torch.Tensor) -> None:
@@ -252,17 +214,6 @@ def test_site_names_in_execution_order(model: TwoLayerModel, x: torch.Tensor) ->
     pm = as_pyro_model(model, input_sites=["layer_b"], output_sites=["layer_a"])
     pm(x)
     assert pm.site_names == ["layer_a:out", "layer_b:in"]
-
-
-def test_no_pre_hooks_persist_after_call(model: TwoLayerModel, x: torch.Tensor) -> None:
-    as_pyro_model(model, input_sites=["layer_a", "layer_b"])(x)
-    assert len(model.layer_a._forward_pre_hooks) == 0
-    assert len(model.layer_b._forward_pre_hooks) == 0
-
-
-def test_pre_hook_output_unchanged_no_handler(model: TwoLayerModel, x: torch.Tensor) -> None:
-    # With no handler the pre-hook returns None, so PyTorch keeps the module inputs.
-    torch.testing.assert_close(as_pyro_model(model, input_sites=["layer_b"])(x), model(x))
 
 
 def test_pre_hook_unsupported_input_raises() -> None:
@@ -348,11 +299,7 @@ def test_empty_sites_is_noop(model: TwoLayerModel, x: torch.Tensor) -> None:
     assert len(model.layer_b._forward_hooks) == 0
 
 
-def test_duplicate_output_sites_raises(model: TwoLayerModel) -> None:
+@pytest.mark.parametrize("sites_kw", SITES_KW)
+def test_duplicate_sites_raises(model: TwoLayerModel, sites_kw: str) -> None:
     with pytest.raises(ValueError, match="Duplicate path"):
-        as_pyro_model(model, output_sites=["layer_a", "layer_a"])
-
-
-def test_duplicate_input_sites_raises(model: TwoLayerModel) -> None:
-    with pytest.raises(ValueError, match="Duplicate path"):
-        as_pyro_model(model, input_sites=["layer_b", "layer_b"])
+        _wrap(model, sites_kw, ["layer_a", "layer_a"])

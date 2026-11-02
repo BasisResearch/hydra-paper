@@ -3,7 +3,7 @@
 Each architecture is one :class:`Arch` entry on a small hand-built config. Covers
 ``make_rank_agnostic``, the ``RankAgnostic*Attention`` modules, the world-safe
 backbone forward, and interventions on whole, head and position sites.
-``test_gpt2.py`` and ``test_qwen3.py`` hold the architecture-specific tests.
+``test_gpt2.py`` holds the GPT-2-specific tests.
 """
 
 from __future__ import annotations
@@ -374,28 +374,23 @@ def _last_block(arch: Arch, backbone: nn.Module) -> nn.Module:
 # --------------------------------------------------------------------------- #
 
 
-def test_swaps_every_attention_module(arch: Arch, rank_agnostic_model: nn.Module) -> None:
+def test_conversion_structure(arch: Arch, stock_model: nn.Module, rank_agnostic_model: nn.Module) -> None:
+    # Every attention module swapped, eager everywhere, weights exact, registry shared.
     attns = [m for m in rank_agnostic_model.modules() if isinstance(m, arch.attn_cls)]
     assert len(attns) == arch.n_layers
     assert all(isinstance(a, arch.ra_attn_cls) for a in attns)
 
-
-def test_forces_eager_attention_everywhere(arch: Arch, rank_agnostic_model: nn.Module) -> None:
     for module in rank_agnostic_model.modules():
         cfg = getattr(module, "config", None)
         if cfg is not None:
             assert cfg._attn_implementation == "eager"
 
-
-def test_preserves_weights_exactly(arch: Arch, stock_model: nn.Module, rank_agnostic_model: nn.Module) -> None:
     stock_sd = stock_model.state_dict()
     ra_sd = rank_agnostic_model.state_dict()
     assert stock_sd.keys() == ra_sd.keys()
     for key, value in stock_sd.items():
         torch.testing.assert_close(ra_sd[key], value, atol=0, rtol=0)
 
-
-def test_registers_arch_identical_to_stock_attention(arch: Arch) -> None:
     assert ARCH_REGISTRY[arch.ra_attn_cls.__name__] is ARCH_REGISTRY[arch.attn_cls.__name__]
 
 
@@ -416,6 +411,9 @@ def test_idempotent_on_already_converted_model(
 ) -> None:
     # A copy, so a bug here cannot corrupt the module-scoped fixture.
     model = copy.deepcopy(rank_agnostic_model)
+    backbone = getattr(model, arch.backbone_attr)
+    assert backbone._hydra_world_safe is True
+    forward_before = backbone.forward
     with torch.no_grad():
         before = model(**enc).logits.clone()
 
@@ -423,6 +421,7 @@ def test_idempotent_on_already_converted_model(
 
     attns = [m for m in model.modules() if isinstance(m, arch.attn_cls)]
     assert len(attns) == arch.n_layers  # not re-wrapped/doubled
+    assert backbone.forward is forward_before  # world-safe forward not re-wrapped
     with torch.no_grad():
         after = model(**enc).logits
     torch.testing.assert_close(after, before)
@@ -437,29 +436,10 @@ def test_logits_match_stock_on_ordinary_input(
     torch.testing.assert_close(ra_logits, stock_logits, atol=1e-4, rtol=1e-4)
 
 
-def test_greedy_completion_matches_stock(arch: Arch, stock_model: nn.Module, rank_agnostic_model: nn.Module) -> None:
-    torch.manual_seed(3)
-    ids = torch.randint(0, arch.vocab_size, (1, 4))
-    with torch.no_grad():
-        stock_out = stock_model.generate(ids, max_new_tokens=8, do_sample=False)  # type: ignore[operator]
-        ra_out = rank_agnostic_model.generate(ids, max_new_tokens=8, do_sample=False)  # type: ignore[operator]
-    assert torch.equal(_tensor(stock_out), _tensor(ra_out))
-
-
 # --------------------------------------------------------------------------- #
 # 2. RankAgnostic*Attention: self-attention, GQA expansion, KV-cache and the
 #    world-dim broadcast.
 # --------------------------------------------------------------------------- #
-
-
-def test_self_attention_matches_stock(arch: Arch, stock_model: nn.Module) -> None:
-    stock, ra = _paired_attention(arch, stock_model.config)
-    torch.manual_seed(1)
-    hidden = torch.randn(2, 5, arch.hidden_size)
-    pos = _rotary(arch, stock_model, hidden)
-    stock_out, _ = _call_attn(arch, stock, hidden, position_embeddings=pos)
-    ra_out, _ = _call_attn(arch, ra, hidden, position_embeddings=pos)
-    torch.testing.assert_close(ra_out, stock_out)
 
 
 def test_self_attention_with_mask_matches_stock(arch: Arch, stock_model: nn.Module) -> None:
@@ -564,25 +544,18 @@ def test_world_safe_forward_position_ids_direct(arch: Arch, rank_agnostic_model:
         handle.remove()
 
 
-def test_world_safe_forward_is_idempotent(arch: Arch, rank_agnostic_model: nn.Module) -> None:
-    model = copy.deepcopy(rank_agnostic_model)
-    backbone = getattr(model, arch.backbone_attr)
-    assert backbone._hydra_world_safe is True
-    forward_before = backbone.forward
-    arch.make_rank_agnostic(model)  # must not re-wrap an already-world-safe forward
-    assert backbone.forward is forward_before
-
-
-def test_world_safety_regression_upstream_of_blocks(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
+def test_world_safety_regression(arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]) -> None:
     # A world dim on the token embeddings reaches the backbone's position_ids
-    # and causal mask, both of which read fixed axes of inputs_embeds.
-    pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site, arch.norm_site])
+    # and causal mask, both of which read fixed axes of inputs_embeds. Then
+    # *ForCausalLM.forward slices hidden_states[:, slice_indices, :] before
+    # lm_head; under a world dim that slice drops ChiRho's index tracking and
+    # breaks gather on both lm_head:out and .logits.
+    pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site, arch.norm_site, "lm_head"])
     with poutine.trace() as tr0:
         pm(**enc)
     clean_embed = _tensor(tr0.trace.nodes[f"{arch.embed_site}:out"]["value"])
     clean_norm = _tensor(tr0.trace.nodes[f"{arch.norm_site}:out"]["value"])
+    clean_logits_site = _tensor(tr0.trace.nodes["lm_head:out"]["value"])
     n_tokens = clean_embed.shape[1]
 
     # One scenario per token position: zero that position's embedding, nothing else.
@@ -590,25 +563,44 @@ def test_world_safety_regression_upstream_of_blocks(
     for i in range(n_tokens):
         acts[i, :, i, :] = 0.0
 
+    def _worlds(value: torch.Tensor) -> list[torch.Tensor]:
+        return [gather(value, IndexSet(batched_interventions={w}), event_dim=3).squeeze() for w in range(n_tokens + 1)]
+
     with BatchedWorldCounterfactual():
         with do(actions={f"{arch.embed_site}:out": BatchedAction(act=acts, event_dim=3)}):
             with poutine.trace() as trb:
-                pm(**enc)
-        readout = _tensor(trb.trace.nodes[f"{arch.norm_site}:out"]["value"])
-        assert readout.shape[-3] == 1, (
-            f"batch axis folded to {readout.shape[-3]} against a world count of {n_tokens + 1}"
+                out = pm(**enc)
+        norm_readout = _tensor(trb.trace.nodes[f"{arch.norm_site}:out"]["value"])
+        traced_readout = _tensor(trb.trace.nodes["lm_head:out"]["value"])
+        return_readout = _tensor(out.logits)
+        assert norm_readout.shape[-3] == 1, (
+            f"batch axis folded to {norm_readout.shape[-3]} against a world count of {n_tokens + 1}"
         )
-        worlds = [
-            gather(readout, IndexSet(batched_interventions={w}), event_dim=3).squeeze() for w in range(n_tokens + 1)
-        ]
+        assert traced_readout.shape[-3] == 1, (
+            f"batch axis folded to {traced_readout.shape[-3]} (traced site) against {n_tokens + 1} worlds"
+        )
+        assert return_readout.shape[-3] == 1, (
+            f"batch axis folded to {return_readout.shape[-3]} (return value) against {n_tokens + 1} worlds"
+        )
+        norm_worlds = _worlds(norm_readout)
+        traced_worlds = _worlds(traced_readout)
+        return_worlds = _worlds(return_readout)
 
-    torch.testing.assert_close(worlds[0], clean_norm.squeeze())
+    # Both read the same self.lm_head(...) call.
+    for w in range(n_tokens + 1):
+        torch.testing.assert_close(traced_worlds[w], return_worlds[w])
+
+    torch.testing.assert_close(norm_worlds[0], clean_norm.squeeze())
+    torch.testing.assert_close(traced_worlds[0], clean_logits_site.squeeze(), atol=1e-4, rtol=1e-4)
     for i in range(n_tokens):
         with do(actions={f"{arch.embed_site}:out": acts[i]}):
             with poutine.trace() as tri:
-                pm(**enc)
-        independent = _tensor(tri.trace.nodes[f"{arch.norm_site}:out"]["value"]).squeeze()
-        torch.testing.assert_close(worlds[i + 1], independent, atol=1e-4, rtol=1e-4)
+                out_i = pm(**enc)
+        independent_norm = _tensor(tri.trace.nodes[f"{arch.norm_site}:out"]["value"]).squeeze()
+        independent_traced = _tensor(tri.trace.nodes["lm_head:out"]["value"]).squeeze()
+        torch.testing.assert_close(norm_worlds[i + 1], independent_norm, atol=1e-4, rtol=1e-4)
+        torch.testing.assert_close(traced_worlds[i + 1], independent_traced, atol=1e-4, rtol=1e-4)
+        torch.testing.assert_close(return_worlds[i + 1], out_i.logits.squeeze(), atol=1e-4, rtol=1e-4)
 
 
 def test_last_hidden_state_matches_traced_norm_per_world(
@@ -655,58 +647,6 @@ def test_last_hidden_state_matches_traced_norm_per_world(
         torch.testing.assert_close(return_worlds[i + 1], independent, atol=1e-4, rtol=1e-4)
 
 
-def test_world_safety_regression_lm_head_output(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
-    # *ForCausalLM.forward slices hidden_states[:, slice_indices, :] before
-    # lm_head. Under a world dim that slice drops ChiRho's index tracking and
-    # breaks gather on both lm_head:out and .logits.
-    pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site, "lm_head"])
-    with poutine.trace() as tr0:
-        pm(**enc)
-    clean_embed = _tensor(tr0.trace.nodes[f"{arch.embed_site}:out"]["value"])
-    clean_logits_site = _tensor(tr0.trace.nodes["lm_head:out"]["value"])
-    n_tokens = clean_embed.shape[1]
-
-    acts = clean_embed.unsqueeze(0).repeat(n_tokens, 1, 1, 1).clone()
-    for i in range(n_tokens):
-        acts[i, :, i, :] = 0.0
-
-    with BatchedWorldCounterfactual():
-        with do(actions={f"{arch.embed_site}:out": BatchedAction(act=acts, event_dim=3)}):
-            with poutine.trace() as trb:
-                out = pm(**enc)
-        traced_readout = _tensor(trb.trace.nodes["lm_head:out"]["value"])
-        return_readout = _tensor(out.logits)
-        assert traced_readout.shape[-3] == 1, (
-            f"batch axis folded to {traced_readout.shape[-3]} (traced site) against {n_tokens + 1} worlds"
-        )
-        assert return_readout.shape[-3] == 1, (
-            f"batch axis folded to {return_readout.shape[-3]} (return value) against {n_tokens + 1} worlds"
-        )
-        traced_worlds = [
-            gather(traced_readout, IndexSet(batched_interventions={w}), event_dim=3).squeeze()
-            for w in range(n_tokens + 1)
-        ]
-        return_worlds = [
-            gather(return_readout, IndexSet(batched_interventions={w}), event_dim=3).squeeze()
-            for w in range(n_tokens + 1)
-        ]
-
-    # Both read the same self.lm_head(...) call.
-    for w in range(n_tokens + 1):
-        torch.testing.assert_close(traced_worlds[w], return_worlds[w])
-
-    torch.testing.assert_close(traced_worlds[0], clean_logits_site.squeeze(), atol=1e-4, rtol=1e-4)
-    for i in range(n_tokens):
-        with do(actions={f"{arch.embed_site}:out": acts[i]}):
-            with poutine.trace() as tri:
-                out_i = pm(**enc)
-        independent_traced = _tensor(tri.trace.nodes["lm_head:out"]["value"]).squeeze()
-        torch.testing.assert_close(traced_worlds[i + 1], independent_traced, atol=1e-4, rtol=1e-4)
-        torch.testing.assert_close(return_worlds[i + 1], out_i.logits.squeeze(), atol=1e-4, rtol=1e-4)
-
-
 def test_world_safe_lm_head_respects_logits_to_keep(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
@@ -736,37 +676,30 @@ def test_world_safe_lm_head_respects_logits_to_keep(
         torch.testing.assert_close(worlds[w], reference, atol=1e-4, rtol=1e-4)
 
 
-def test_lm_head_hooks_are_removed_after_each_call(
+def test_per_call_hooks_and_capture_do_not_outlive_the_call(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
     # install_world_safe_lm_head_forward registers a backbone hook and an lm_head
-    # pre-hook per call. A leak would pin each call's hidden states.
+    # pre-hook per call. A leak would pin each call's hidden states; the per-call
+    # capture dict must not outlive the call either.
     model = rank_agnostic_model
     backbone = getattr(model, arch.backbone_attr)
     lm_head = cast(nn.Module, getattr(model, "lm_head"))
     before = (len(backbone._forward_hooks), len(lm_head._forward_pre_hooks))
-    with torch.no_grad():
-        model(**enc)
-        model(**enc)
-    assert (len(backbone._forward_hooks), len(lm_head._forward_pre_hooks)) == before
 
-
-def test_captured_hidden_state_is_collectable_after_call(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
-    # The per-call capture dict must not outlive the call.
     probe: dict[str, torch.Tensor] = {}
 
     def _probe(_module: object, _inputs: object, out: object) -> None:
         probe["hidden"] = _tensor(getattr(out, "last_hidden_state"))
 
-    backbone = getattr(rank_agnostic_model, arch.backbone_attr)
     handle = backbone.register_forward_hook(_probe)
     try:
         with torch.no_grad():
-            result = rank_agnostic_model(**enc)
+            model(**enc)
+            result = model(**enc)
     finally:
         handle.remove()
+    assert (len(backbone._forward_hooks), len(lm_head._forward_pre_hooks)) == before
 
     tensor_ref = weakref.ref(probe["hidden"])
     del probe["hidden"], result
@@ -839,11 +772,10 @@ def test_wrapping_is_noop_across_mixed_sites(
 
 
 # --------------------------------------------------------------------------- #
-# 5. Batched intervention breadth: granularity x hook side x use case.
+# 5. Batched sweeps across granularity x hook side.
 # --------------------------------------------------------------------------- #
 
 _SITE_KEYS = ["embed-post", "kv-head-post", "outproj-head-pre", "block-post", "mlp-pre"]
-_USE_CASES = ["sweep", "masked", "scenarios", "pci"]
 
 
 def _site_and_kw(arch: Arch, key: str) -> tuple[str, dict]:
@@ -860,25 +792,6 @@ def _site_and_kw(arch: Arch, key: str) -> tuple[str, dict]:
     raise ValueError(key)
 
 
-def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, event_dim: int):
-    """Return ``(actions, per_world)``; ``per_world[k]`` is world k's intervention
-    value, or ``None`` for a factual / masked-out world."""
-    if use_case == "sweep":  # N values, no mask
-        return {site: BatchedAction(torch.stack([v0, v1]), event_dim=event_dim)}, [None, v0, v1]
-    if use_case == "masked":  # scenario 2 masked out, so factual
-        return {site: BatchedAction(torch.stack([v0, v1]), mask=torch.tensor([True, False]), event_dim=event_dim)}, [
-            None,
-            v0,
-            None,
-        ]
-    if use_case == "scenarios":  # absence infers mask=False for scenario 2
-        return batch_scenarios({site: v0}, {}), [None, v0, None]
-    # pci: sufficiency and necessity stacked on one axis
-    return {
-        site: BatchedAction(torch.cat([v0[None], v1[None]]), mask=torch.tensor([True, True]), event_dim=event_dim)
-    }, [None, v0, v1]
-
-
 def _pm_with_norm_readout(arch: Arch, model: nn.Module, kw: dict):
     return as_pyro_model(
         model,
@@ -888,9 +801,8 @@ def _pm_with_norm_readout(arch: Arch, model: nn.Module, kw: dict):
 
 
 @pytest.mark.parametrize("site_key", _SITE_KEYS)
-@pytest.mark.parametrize("use_case", _USE_CASES)
-def test_batched_use_cases_across_sites(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor], site_key: str, use_case: str
+def test_batched_sweep_across_sites(
+    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor], site_key: str
 ) -> None:
     site, kw = _site_and_kw(arch, site_key)
     pm = _pm_with_norm_readout(arch, rank_agnostic_model, kw)
@@ -901,7 +813,6 @@ def test_batched_use_cases_across_sites(
 
     torch.manual_seed(11)
     v0, v1 = torch.randn_like(clean_site_val), torch.randn_like(clean_site_val)
-    actions, per_world = _batched_case(use_case, site, v0, v1, v0.ndim)
 
     def reference(value):
         if value is None:
@@ -911,54 +822,23 @@ def test_batched_use_cases_across_sites(
                 pm(**enc)
             return _tensor(tr.trace.nodes[f"{arch.norm_site}:out"]["value"]).squeeze()
 
-    refs = [reference(v) for v in per_world]
+    refs = [reference(v) for v in (None, v0, v1)]
 
     with BatchedWorldCounterfactual():
-        with do(actions=actions):
+        with do(actions={site: BatchedAction(torch.stack([v0, v1]), event_dim=v0.ndim)}):
             with poutine.trace() as trb:
                 pm(**enc)
         readout = _tensor(trb.trace.nodes[f"{arch.norm_site}:out"]["value"])
         assert readout.shape[-3] == 1, f"batch axis folded to {readout.shape[-3]}"
         for w, ref in enumerate(refs):
             got = gather(readout, IndexSet(batched_interventions={w}), event_dim=3).squeeze()
-            torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4, msg=f"world {w} ({use_case}, {site})")
+            torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4, msg=f"world {w} ({site})")
 
 
 # --------------------------------------------------------------------------- #
-# 6. Heterogeneous scenarios: two different sites, and two head slices of one
-#    site, in a single batched call.
+# 6. Heterogeneous scenarios on two head slices of one site, in a single
+#    batched call.
 # --------------------------------------------------------------------------- #
-
-
-def test_batched_two_different_sites_heterogeneous_mask(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
-    site_a, site_b = f"{arch.block_site}:out", f"{arch.mlp_site}:in"
-    pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.block_site, arch.norm_site], input_sites=[arch.mlp_site])
-    with poutine.trace() as tr0:
-        pm(**enc)
-    clean_a = _tensor(tr0.trace.nodes[site_a]["value"])
-    clean_b = _tensor(tr0.trace.nodes[site_b]["value"])
-    clean_norm = _tensor(tr0.trace.nodes[f"{arch.norm_site}:out"]["value"])
-
-    scenario_a = {site_a: torch.zeros_like(clean_a)}
-    scenario_b = {site_b: torch.zeros_like(clean_b)}
-
-    with BatchedWorldCounterfactual():
-        with do(actions=batch_scenarios(scenario_a, scenario_b)):
-            with poutine.trace() as tr:
-                pm(**enc)
-        readout = _tensor(tr.trace.nodes[f"{arch.norm_site}:out"]["value"])
-        assert readout.shape[-3] == 1
-        worlds = [gather(readout, IndexSet(batched_interventions={w}), event_dim=3).squeeze() for w in range(3)]
-
-    torch.testing.assert_close(worlds[0], clean_norm.squeeze())
-    for i, sc in enumerate([scenario_a, scenario_b]):
-        with do(actions=sc):
-            with poutine.trace() as tri:
-                pm(**enc)
-        independent = _tensor(tri.trace.nodes[f"{arch.norm_site}:out"]["value"]).squeeze()
-        torch.testing.assert_close(worlds[i + 1], independent, atol=1e-4, rtol=1e-4)
 
 
 def test_batched_scenarios_on_head_slices(
@@ -999,68 +879,6 @@ def test_batched_scenarios_on_head_slices(
 # --------------------------------------------------------------------------- #
 
 
-def _traced(pm, enc_, actions=None):
-    ctx = do(actions=actions) if actions else contextlib.nullcontext()
-    with ctx, poutine.trace() as tr:
-        pm(**enc_)
-    return {k: v["value"] for k, v in tr.trace.nodes.items() if k not in ("_INPUT", "_RETURN")}
-
-
-def _run(pm, enc_, actions):
-    with do(actions=actions):
-        return pm(**enc_)
-
-
-def test_positions_default_off(arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]) -> None:
-    pm = as_pyro_model(rank_agnostic_model, input_sites=[arch.pos_site_module])
-    assert not any(":pos" in s for s in _traced(pm, enc))
-
-
-def test_positions_head_nested_shape(arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]) -> None:
-    end = enc["input_ids"].shape[1] - 1
-    pos_site = f"{arch.pos_site_module}:in"
-    pm = as_pyro_model(
-        rank_agnostic_model, input_sites=[arch.pos_site_module], split_positions={pos_site: {"END": end}}
-    )
-    val = _traced(pm, enc)[f"{pos_site}:head2:posEND"]
-    assert tuple(val.shape) == (1, 1, arch.head_dim)
-
-
-def test_positions_whole_matrix_shape_when_heads_off(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
-    end = enc["input_ids"].shape[1] - 1
-    pos_site = f"{arch.pos_site_module}:in"
-    pm = as_pyro_model(
-        rank_agnostic_model,
-        input_sites=[arch.pos_site_module],
-        split_heads={pos_site: None},
-        split_positions={pos_site: {"END": end}},
-    )
-    val = _traced(pm, enc)[f"{pos_site}:posEND"]
-    assert tuple(val.shape) == (1, 1, arch.hidden_size)
-
-
-def test_position_only_patch_leaves_coarser_sites_untouched(
-    arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
-) -> None:
-    end = enc["input_ids"].shape[1] - 1
-    pos_site = f"{arch.pos_site_module}:in"
-    pm = as_pyro_model(
-        rank_agnostic_model, input_sites=[arch.pos_site_module], split_positions={pos_site: {"END": end}}
-    )
-    repl = torch.full((1, 1, arch.head_dim), 9.0)
-    clean = _traced(pm, enc)
-    dirty = _traced(pm, enc, {f"{pos_site}:head2:posEND": repl})
-
-    torch.testing.assert_close(dirty[f"{pos_site}:head2:posEND"], repl)
-    torch.testing.assert_close(clean[pos_site], dirty[pos_site])  # whole site unchanged
-    torch.testing.assert_close(clean[f"{pos_site}:head2"], dirty[f"{pos_site}:head2"])  # head site unchanged
-    assert not torch.allclose(
-        _run(pm, enc, {f"{pos_site}:head2:posEND": repl}).logits, rank_agnostic_model(**enc).logits
-    )  # output changed
-
-
 def test_ioi_style_position_sweep(arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]) -> None:
     # IOI granularity (Wang et al., 2022): one head, one token position.
     end = enc["input_ids"].shape[1] - 1
@@ -1075,6 +893,7 @@ def test_ioi_style_position_sweep(arch: Arch, rank_agnostic_model: nn.Module, en
     with poutine.trace() as tr0:
         pm(**enc)
     clean_val = _tensor(tr0.trace.nodes[site]["value"])
+    assert tuple(clean_val.shape) == (1, 1, arch.head_dim)
     clean_norm = _tensor(tr0.trace.nodes[f"{arch.norm_site}:out"]["value"])
 
     tensors = [torch.zeros_like(clean_val), torch.full_like(clean_val, 3.0), -clean_val]

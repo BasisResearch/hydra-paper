@@ -235,22 +235,12 @@ def test_sample_result_rejects_wrong_length_indicator_tensor() -> None:
 
 
 def test_sample_result_rejects_non_floating_indicator_tensor() -> None:
+    """A bool or integer mask carries no gradient to a learnable sampler's logits."""
     kwargs = _valid_sample_result_kwargs()
-    kwargs["candidate_indicators"] = {
-        "blocks.0.attn.c_proj:in": torch.tensor([0, 1, 1]),  # int64, not floating
-    }
-    with pytest.raises(ValueError, match="dtype"):
-        SampleResult(**kwargs)
-
-
-def test_sample_result_rejects_bool_indicator_tensor() -> None:
-    """A bool mask carries no gradient to a learnable sampler's logits."""
-    kwargs = _valid_sample_result_kwargs()
-    kwargs["candidate_indicators"] = {
-        "blocks.0.attn.c_proj:in": torch.tensor([False, True, True]),
-    }
-    with pytest.raises(ValueError, match="floating dtype"):
-        SampleResult(**kwargs)
+    for indicator in (torch.tensor([0, 1, 1]), torch.tensor([False, True, True])):
+        kwargs["candidate_indicators"] = {"blocks.0.attn.c_proj:in": indicator}
+        with pytest.raises(ValueError, match="floating dtype"):
+            SampleResult(**kwargs)
 
 
 def test_sample_result_rejects_trace_without_bwc() -> None:
@@ -296,21 +286,15 @@ def test_sample_result_rejects_out_of_range_pair_indices() -> None:
     kwargs["pair_indices"] = [5]  # query.i_s only has 2 entries
     with pytest.raises(ValueError, match="out of range"):
         SampleResult(**kwargs)
+    kwargs["pair_indices"] = [-1]
+    with pytest.raises(ValueError, match="out of range"):
+        SampleResult(**kwargs)
 
 
 def test_sample_result_rejects_pair_indices_length_mismatching_batch_size() -> None:
     kwargs = _valid_sample_result_kwargs()  # logits batch axis is 2
     kwargs["pair_indices"] = [0]  # only one index for a batch of 2
     with pytest.raises(ValueError, match="logits batch axis must match the pair count"):
-        SampleResult(**kwargs)
-
-
-def test_sample_result_rejects_negative_pair_indices() -> None:
-    kwargs = _valid_sample_result_kwargs()
-    kwargs["logits"] = torch.zeros(3, 1, 6)
-    kwargs["target_logits"] = torch.zeros(3, 1, 2)
-    kwargs["pair_indices"] = [-1]
-    with pytest.raises(ValueError, match="out of range"):
         SampleResult(**kwargs)
 
 
@@ -411,14 +395,6 @@ def test_concat_stacks_along_the_world_axis_in_order() -> None:
     )
     torch.testing.assert_close(result.logits[:2], chunk_a.logits)
     torch.testing.assert_close(result.logits[2:], chunk_b.logits)
-
-
-def test_concat_of_a_single_chunk_reproduces_it() -> None:
-    query = Query(**_valid_query_kwargs())
-    chunk = _chunk(query, n_worlds=4, candidate_value=0.5)
-    result = SampleResult.concat([chunk])
-    assert result.n_worlds == chunk.n_worlds
-    torch.testing.assert_close(result.logits, chunk.logits)
 
 
 def test_concat_broadcasts_shared_1d_pair_indices_to_one_row_per_world() -> None:

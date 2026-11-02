@@ -86,66 +86,33 @@ FACTORIES = [
 
 
 @pytest.mark.parametrize("name,factory", FACTORIES)
-def test_isinstance_patch_dataset(name, factory, tokenizer):
-    clean, alt = factory(tokenizer)
-    assert isinstance(clean, PatchDataset), f"{name} clean side not a PatchDataset"
-    assert isinstance(alt, PatchDataset), f"{name} alt side not a PatchDataset"
+def test_patch_dataset_contract(name, factory, tokenizer):
+    """Both sides are ``PatchDataset``s of 4 rows with typed attributes, ``len`` and ``[0]``."""
+    for side, ds in zip(("clean", "alt"), factory(tokenizer)):
+        assert isinstance(ds, PatchDataset), f"{name} {side} side not a PatchDataset"
+        assert isinstance(ds.N, int)
+        assert ds.N == 4
+        assert len(ds) == ds.N
 
+        assert isinstance(ds.sentences, list)
+        assert len(ds.sentences) == ds.N
+        assert all(isinstance(s, str) for s in ds.sentences)
 
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_n_attribute(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert isinstance(clean.N, int)
-    assert clean.N == 4
+        assert isinstance(ds.toks, torch.Tensor)
+        assert ds.toks.dtype == torch.long
+        assert ds.toks.shape[0] == ds.N
 
+        for ids in (ds.correct_tokenIDs, ds.incorrect_tokenIDs):
+            assert isinstance(ids, list)
+            assert len(ids) == ds.N
+            assert all(isinstance(t, int) for t in ids)
 
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_sentences_attribute(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert isinstance(clean.sentences, list)
-    assert len(clean.sentences) == clean.N
-    assert all(isinstance(s, str) for s in clean.sentences)
-
-
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_toks_attribute(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert isinstance(clean.toks, torch.Tensor)
-    assert clean.toks.dtype == torch.long
-    assert clean.toks.shape[0] == clean.N
-
-
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_correct_token_ids(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert isinstance(clean.correct_tokenIDs, list)
-    assert len(clean.correct_tokenIDs) == clean.N
-    assert all(isinstance(t, int) for t in clean.correct_tokenIDs)
-
-
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_incorrect_token_ids(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert isinstance(clean.incorrect_tokenIDs, list)
-    assert len(clean.incorrect_tokenIDs) == clean.N
-    assert all(isinstance(t, int) for t in clean.incorrect_tokenIDs)
-
-
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_len(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    assert len(clean) == clean.N
-
-
-@pytest.mark.parametrize("name,factory", FACTORIES)
-def test_getitem_returns_patch_dataset(name, factory, tokenizer):
-    clean, _ = factory(tokenizer)
-    one = clean[0]
-    assert isinstance(one, PatchDataset)
-    assert one.N == 1
-    assert len(one.sentences) == 1
-    assert len(one.correct_tokenIDs) == 1
-    assert len(one.incorrect_tokenIDs) == 1
+        one = ds[0]
+        assert isinstance(one, PatchDataset)
+        assert one.N == 1
+        assert len(one.sentences) == 1
+        assert len(one.correct_tokenIDs) == 1
+        assert len(one.incorrect_tokenIDs) == 1
 
 
 # ---------------------------------------------------------------------------

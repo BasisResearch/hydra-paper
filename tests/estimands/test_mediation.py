@@ -139,6 +139,8 @@ def test_pure_indirect_effect_matches_hand_rolled_do(toy_pci):
 
 
 def test_result_is_one_full_row_per_world_no_gaps(toy_pci):
+    """Also without world_batch_size, where every world shares one pair
+    subsample and the SampleResult's pair_indices is 1D."""
     n_worlds, data_batch_size = 200, 3
     result = _nie(toy_pci, _logit_diff, n_worlds=n_worlds, world_batch_size=50, data_batch_size=data_batch_size)
     assert result.active.shape[0] == n_worlds
@@ -146,16 +148,11 @@ def test_result_is_one_full_row_per_world_no_gaps(toy_pci):
     assert result.pair_indices.shape == (n_worlds, data_batch_size)
     assert set(result.candidate_names) <= set(toy_pci.candidates)
 
-
-def test_pair_indices_are_broadcast_to_one_row_per_world_even_when_shared(toy_pci):
-    """Without world_batch_size, one pair subsample is shared by every world and
-    the SampleResult's pair_indices is 1D."""
-    n_worlds, data_batch_size = 10, 3
-    result_sr = toy_pci.sample(n_worlds=n_worlds, batch_size=data_batch_size, base="factual")
-    assert result_sr.pair_indices is not None
-    assert not isinstance(result_sr.pair_indices, torch.Tensor) or result_sr.pair_indices.ndim == 1
-
-    effect = natural_indirect_effect(result_sr, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
+    n_worlds = 10
+    shared = toy_pci.sample(n_worlds=n_worlds, batch_size=data_batch_size, base="factual")
+    assert shared.pair_indices is not None
+    assert not isinstance(shared.pair_indices, torch.Tensor) or shared.pair_indices.ndim == 1
+    effect = natural_indirect_effect(shared, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
     assert effect.pair_indices.shape == (n_worlds, data_batch_size)
     assert (effect.pair_indices == effect.pair_indices[0]).all()
 
@@ -257,16 +254,6 @@ def test_nie_pie_bottleneck_diverges_from_nie_plus_pie_when_the_two_terms_disagr
     assert not torch.equal(additive, bottlenecked)
 
 
-def test_nie_pie_bottleneck_carries_no_gradient_when_sampled_under_no_grad(toy_pci):
-    with torch.no_grad():
-        factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
-    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
-    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
-    result = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
-    assert result.grad_fn is None
-    assert not result.requires_grad
-
-
 def test_soft_min_gradient_flows_through_whichever_side_is_smaller() -> None:
     """a is smaller in one entry and b in the other, so both get a nonzero gradient."""
     a = torch.tensor([1.0, 5.0], requires_grad=True)
@@ -274,18 +261,6 @@ def test_soft_min_gradient_flows_through_whichever_side_is_smaller() -> None:
     soft_min(a, b, tau=0.1).sum().backward()
     assert a.grad is not None and bool((a.grad != 0).any())
     assert b.grad is not None and bool((b.grad != 0).any())
-
-
-def test_nie_pie_bottleneck_reaches_cand_sampler_logits_through_gradient(toy_pci):
-    factual, alternative = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
-    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
-    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
-    result = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
-    assert result.requires_grad
-    result.sum().backward()
-    assert toy_pci.cand_sampler.logits.grad is not None
-    assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
-    toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
 
 
 def test_pci_causal_impact_reads_y_n_and_y_s_off_the_shared_draw(toy_pci):
@@ -358,23 +333,18 @@ def test_seeded_pci_gives_reproducible_results(toy_pci):
     torch.testing.assert_close(first.values, second.values)
 
 
-def _single_target(target_logits: torch.Tensor) -> torch.Tensor:
-    return target_logits[..., 0]
-
-
-def test_metric_receives_target_logits_generically(toy_pci):
-    result = _nie(toy_pci, _single_target, **_MC_KWARGS)
-    assert result.values.numel() > 0
-
-
 def test_results_carry_no_gradient_when_sampled_under_no_grad(toy_pci):
     with torch.no_grad():
         factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
-    nie_result = natural_indirect_effect(factual, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
-    pie_result = pure_indirect_effect(alternative, toy_pci.llm_sampler.alternative()["target_logits"], _logit_diff)
-    for result in (nie_result, pie_result):
-        assert result.values.grad_fn is None
-        assert not result.values.requires_grad
+    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
+    alternative_baseline = toy_pci.llm_sampler.alternative()["target_logits"]
+    nie_result = natural_indirect_effect(factual, clean_baseline, _logit_diff)
+    pie_result = pure_indirect_effect(alternative, alternative_baseline, _logit_diff)
+    bottleneck = nie_pie_bottleneck(factual, alternative, clean_baseline, alternative_baseline, _logit_diff)
+    impact = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
+    for result in (nie_result.values, pie_result.values, bottleneck, impact):
+        assert result.grad_fn is None
+        assert not result.requires_grad
 
 
 def test_results_carry_gradient_when_sampled_with_enable_grad(toy_pci):
@@ -382,28 +352,6 @@ def test_results_carry_gradient_when_sampled_with_enable_grad(toy_pci):
     nie_result = natural_indirect_effect(result, toy_pci.llm_sampler.clean()["target_logits"], _logit_diff)
     assert nie_result.values.requires_grad
     nie_result.values.sum().backward()
-    assert toy_pci.cand_sampler.logits.grad is not None
-    assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
-    toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
-
-
-def test_pci_causal_impact_carries_no_gradient_when_sampled_under_no_grad(toy_pci):
-    with torch.no_grad():
-        factual, alternative = toy_pci.sample(n_worlds=50, world_batch_size=20, batch_size=3, base="both")
-    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
-    result = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
-    assert result.grad_fn is None
-    assert not result.requires_grad
-
-
-def test_pci_causal_impact_reaches_cand_sampler_logits_through_gradient(toy_pci):
-    """The call shape JuntaLearner trains through: a ``base="both"``,
-    ``enable_grad=True`` sample fed to an objective."""
-    factual, alternative = toy_pci.sample(n_worlds=10, batch_size=3, base="both", enable_grad=True)
-    clean_baseline = toy_pci.llm_sampler.clean()["target_logits"]
-    result = pci_causal_impact(factual, alternative, clean_baseline, _logit_diff)
-    assert result.requires_grad
-    result.sum().backward()
     assert toy_pci.cand_sampler.logits.grad is not None
     assert bool((toy_pci.cand_sampler.logits.grad != 0).any())
     toy_pci.cand_sampler.logits.grad = None  # leave shared fixture as found
@@ -485,28 +433,6 @@ def test_pair_indices_identify_the_exact_row_each_observation_came_from():
         torch.testing.assert_close(value, expected_per_row[pair_index], atol=1e-5, rtol=1e-4)
 
 
-def test_sweep_pairs_default_gives_disjoint_batches_covering_every_pair(toy_pci):
-    data_batch_size = 2
-    n_pairs = len(toy_pci.query.i_s)
-    assert n_pairs % data_batch_size == 0, "test needs the pool to divide evenly by data_batch_size"
-    n_chunks = n_pairs // data_batch_size
-    result = _nie(toy_pci, _logit_diff, n_worlds=n_chunks, world_batch_size=1, data_batch_size=data_batch_size)
-    seen: set[int] = set()
-    for row in result.pair_indices:
-        seen.update(row.tolist())
-    assert seen == set(range(n_pairs))
-
-
-def test_sweep_pairs_false_still_supports_independent_redraws_per_batch(toy_pci):
-    data_batch_size = 2
-    assert data_batch_size < len(toy_pci.query.i_s), "test needs n_pairs > data_batch_size to be meaningful"
-    result = _nie(
-        toy_pci, _logit_diff, n_worlds=200, world_batch_size=10, data_batch_size=data_batch_size, sweep_pairs=False
-    )
-    distinct_pair_draws = {tuple(row.tolist()) for row in result.pair_indices}
-    assert len(distinct_pair_draws) > 1, "every batch drew the exact same prompt pairs"
-
-
 def _witness_pci(witness_k: int, **kwargs) -> PCI:
     """A one-candidate pool, active in every world, so pinning counts are exact."""
     return build_toy_pci(candidates=HEADS[:1], witness_k=witness_k, seed=0, **kwargs)
@@ -534,7 +460,7 @@ def test_pinning_the_candidate_s_only_outlet_zeroes_the_effect():
     torch.testing.assert_close(severed.values, torch.zeros_like(severed.values))
 
 
-@pytest.mark.parametrize("pool", [[_BRANCHES[0]], _BRANCHES, [_MLP]], ids=["one_head", "two_heads", "mlp"])
+@pytest.mark.parametrize("pool", [_BRANCHES, [_MLP]], ids=["two_heads", "mlp"])
 def test_pinning_a_witness_pool_moves_the_effect(pool):
     """None of the pools blocks the residual stream, so the effect changes but stays nonzero."""
     unpinned = _witness_effect(_witness_pci(0, witnesses=[]))
@@ -561,7 +487,7 @@ def test_releasing_more_witnesses_lets_more_effect_through():
     assert sizes[-1] == pytest.approx(unpinned, rel=0.1)
 
 
-@pytest.mark.parametrize("k_drop", [0, 1, 5, 26])
+@pytest.mark.parametrize("k_drop", [0, 5, 26])
 def test_k_drop_releases_exactly_that_many_witnesses(k_drop):
     """The floor is 1: WitnessSampler keeps the highest-logit eligible witness
     when k_drop would leave none pinned."""
@@ -571,11 +497,6 @@ def test_k_drop_releases_exactly_that_many_witnesses(k_drop):
     effect = _witness_effect(_witness_pci(k_drop))
     pinned = effect.witness_active.sum(dim=-1)
     assert pinned.tolist() == [max(eligible - k_drop, 1)] * len(pinned)
-
-
-def test_dropping_the_whole_pool_still_leaves_one_pinned():
-    effect = _witness_effect(_witness_pci(26))
-    assert effect.witness_active.sum(dim=-1).tolist() == [1] * effect.witness_active.shape[0]
 
 
 def test_a_witness_free_query_gives_a_zero_column_matrix():

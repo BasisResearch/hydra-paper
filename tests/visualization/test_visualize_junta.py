@@ -90,9 +90,30 @@ def _visible(fig):
     return [ax for ax in fig.axes if ax.get_visible()]
 
 
-def test_builds_without_a_ground_truth():
+def test_layout_without_a_ground_truth():
+    """Four despined panels; small ones pair up two to a row, and only the bottom one keeps its x axis.
+
+    A full-width small panel would have an aspect ratio near 6:1. The top panel
+    has nothing above it, so it gets no hairline rule.
+    """
     fig = plot_run(_trace())
     assert len(_visible(fig)) == 4  # trajectories plus three summaries
+
+    width, height = fig.get_size_inches()
+    trajectories, first_pair = fig.axes[0], fig.axes[1]
+    assert trajectories.get_position().width > 0.6  # full width
+    assert first_pair.get_position().width < 0.5  # half of it
+    box = first_pair.get_position()
+    assert box.width * width / (box.height * height) < 4
+
+    for ax in _visible(fig):
+        assert not ax.spines["right"].get_visible()
+
+    axes = fig.axes
+    assert not axes[0].spines["top"].get_visible()
+    assert all(ax.spines["top"].get_visible() for ax in axes[1:-1])
+    assert not axes[0].spines["bottom"].get_visible()
+    assert axes[-1].spines["bottom"].get_visible()
 
 
 def test_ground_truth_adds_one_recovery_panel_per_source():
@@ -102,57 +123,23 @@ def test_ground_truth_adds_one_recovery_panel_per_source():
     assert len(_visible(fig)) == 8  # four above, drawn effect, two recovery, colorbar
 
 
-def test_every_panel_marks_the_stage_boundaries():
+def test_stage_boundaries_are_marked_styled_and_labelled():
+    """Every panel marks each boundary; the top panel's line style and label give the reason."""
     fig = plot_run(_trace(ends={4: "earned", 9: "ceiling"}))
     for ax in _visible(fig):
         marked = {line.get_xdata()[0] for line in ax.lines if len(set(line.get_xdata())) == 1}
         assert {4, 9} <= marked
 
-
-def test_boundary_linestyle_encodes_the_reason():
-    fig = plot_run(_trace(ends={4: "earned", 9: "ceiling"}))
     styles = {
         line.get_xdata()[0]: line.get_linestyle() for line in fig.axes[0].lines if len(set(line.get_xdata())) == 1
     }
     assert styles[4] == BOUNDARY_STYLE["earned"]
     assert styles[9] == BOUNDARY_STYLE["ceiling"]
 
-
-def test_every_boundary_says_why_it_ended_in_words():
-    labels = [t.get_text() for t in plot_run(_trace(ends={4: "earned", 9: "ceiling"})).axes[0].texts]
+    labels = [t.get_text() for t in fig.axes[0].texts]
     assert any("earned" in text for text in labels)
     assert any("ceiling" in text for text in labels)
     assert all(text.startswith("k=") for text in labels)
-
-
-def test_small_panels_pair_up_two_to_a_row():
-    """A full-width small panel would have an aspect ratio near 6:1."""
-    fig = plot_run(_trace())
-    width, height = fig.get_size_inches()
-    trajectories, first_pair = fig.axes[0], fig.axes[1]
-    assert trajectories.get_position().width > 0.6  # full width
-    assert first_pair.get_position().width < 0.5  # half of it
-    box = first_pair.get_position()
-    assert box.width * width / (box.height * height) < 4
-
-
-def test_panels_are_despined():
-    for ax in _visible(plot_run(_trace())):
-        assert not ax.spines["right"].get_visible()
-
-
-def test_a_hairline_divides_each_panel_from_the_one_above():
-    """The top panel has nothing above it, so it gets no rule."""
-    axes = plot_run(_trace()).axes
-    assert not axes[0].spines["top"].get_visible()
-    assert all(ax.spines["top"].get_visible() for ax in axes[1:-1])
-
-
-def test_only_the_bottom_panel_keeps_its_x_axis():
-    """The panels share the x axis."""
-    axes = plot_run(_trace()).axes
-    assert not axes[0].spines["bottom"].get_visible()
-    assert axes[-1].spines["bottom"].get_visible()
 
 
 def test_summary_fields_choose_the_panels():

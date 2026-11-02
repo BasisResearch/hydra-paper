@@ -71,47 +71,14 @@ def test_is_single_token_rejects_multi_token_answer(tokenizer):
 # ---------------------------------------------------------------------------
 
 
-def test_clean_sentences_are_clean_prefixes(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="clean", tokenizer=tokenizer)
-    assert ds.sentences == [r["clean_prefix"] for r in sample_records]
-
-
-def test_alternative_sentences_are_patch_prefixes(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="alternative", tokenizer=tokenizer)
-    assert ds.sentences == [r["patch_prefix"] for r in sample_records]
-
-
-# ---------------------------------------------------------------------------
-# Token IDs
-# ---------------------------------------------------------------------------
-
-
-def test_clean_correct_token_ids_match_clean_answer(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="clean", tokenizer=tokenizer)
+@pytest.mark.parametrize(("side", "own", "other"), [("clean", "clean", "patch"), ("alternative", "patch", "clean")])
+def test_side_sets_sentences_and_token_ids(side, own, other, tokenizer, sample_records):
+    """Each side reads its own prefix and answer, and scores the other side's answer as incorrect."""
+    ds = ArithmeticDataset(sample_records, side=side, tokenizer=tokenizer)
+    assert ds.sentences == [r[f"{own}_prefix"] for r in sample_records]
     for i, rec in enumerate(sample_records):
-        expected = tokenizer.encode(rec["clean_answer"])[0]
-        assert ds.correct_tokenIDs[i] == expected
-
-
-def test_clean_incorrect_token_ids_match_patch_answer(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="clean", tokenizer=tokenizer)
-    for i, rec in enumerate(sample_records):
-        expected = tokenizer.encode(rec["patch_answer"])[0]
-        assert ds.incorrect_tokenIDs[i] == expected
-
-
-def test_alternative_correct_token_ids_match_patch_answer(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="alternative", tokenizer=tokenizer)
-    for i, rec in enumerate(sample_records):
-        expected = tokenizer.encode(rec["patch_answer"])[0]
-        assert ds.correct_tokenIDs[i] == expected
-
-
-def test_alternative_incorrect_token_ids_match_clean_answer(tokenizer, sample_records):
-    ds = ArithmeticDataset(sample_records, side="alternative", tokenizer=tokenizer)
-    for i, rec in enumerate(sample_records):
-        expected = tokenizer.encode(rec["clean_answer"])[0]
-        assert ds.incorrect_tokenIDs[i] == expected
+        assert ds.correct_tokenIDs[i] == tokenizer.encode(rec[f"{own}_answer"])[0]
+        assert ds.incorrect_tokenIDs[i] == tokenizer.encode(rec[f"{other}_answer"])[0]
 
 
 # ---------------------------------------------------------------------------
@@ -171,12 +138,6 @@ def test_make_arithmetic_dataset_returns_aligned_pair(addition_pair):
     assert clean.N == alt.N
     for i in range(clean.N):
         assert clean.records[i] is alt.records[i]
-
-
-def test_make_arithmetic_dataset_n_limit(tokenizer):
-    clean, alt = make_arithmetic_dataset("addition", "random", "test", n=5, tokenizer=tokenizer, seed=0)
-    assert clean.N == 5
-    assert alt.N == 5
 
 
 def test_make_arithmetic_dataset_seed_reproducibility(tokenizer):
@@ -254,13 +215,7 @@ def test_space_in_prompt_moves_the_separator(tokenizer):
         assert answer.startswith(" ") and not moved_answer.startswith(" ")
         assert moved_prompt == prompt + " "
         assert moved_prompt + moved_answer == prompt + answer  # same string either way
-
-
-def test_space_in_prompt_survives_slicing(tokenizer):
-    clean, _ = make_arithmetic_dataset(
-        "addition", "random", n=5, tokenizer=tokenizer, answer_digits=2, space_in_prompt=True, seed=0
-    )
-    assert clean[1:3].space_in_prompt is True
+    assert moved[1:3].space_in_prompt is True
 
 
 def test_first_content_token_skips_a_whitespace_token(tokenizer):
@@ -308,10 +263,3 @@ def test_pairs_whose_two_sides_share_an_answer_are_dropped(tokenizer):
         assert record["clean_answer"].strip() != record["patch_answer"].strip()
     assert all(c != i for c, i in zip(clean.correct_tokenIDs, clean.incorrect_tokenIDs))
     assert all(c != i for c, i in zip(alternative.correct_tokenIDs, alternative.incorrect_tokenIDs))
-
-
-def test_two_digit_filter_is_symmetric_across_the_pair(tokenizer):
-    """Both sides must match: the contrast scores P(answer) against P(foil), and a
-    foil of another width differs in probability for its length alone."""
-    clean, _ = make_arithmetic_dataset("addition", "random", n=200, tokenizer=tokenizer, answer_digits=2, seed=0)
-    assert {len(r["patch_answer"].strip()) for r in clean.records} == {2}

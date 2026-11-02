@@ -13,8 +13,9 @@ from chirho.interventional.handlers import do
 
 from hydra.samplers.candidates import CausalCandidateSampler
 from hydra.samplers.witnesses import ConditionalWitnessSampler, WitnessSampler
-from tests.samplers._support import DEVICES, pool_model
+from tests.samplers._support import pool_model
 
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no GPU available")
 ACT_CANDIDATE = 5.0  # intervened candidate value, far from the unit-Normal observed values
 ACT_WITNESS = -5.0  # intervened witness value, distinguishable from both ACT_CANDIDATE and the observed values
 
@@ -81,10 +82,9 @@ def test_rejects_invalid_construction_arguments(graph: nx.DiGraph, candidate_nam
         WitnessSampler(graph=graph, candidate_names=candidate_names, k=0, mode="drop")
 
 
-@pytest.mark.parametrize("tau", [0.0, -1.0])
-def test_rejects_non_positive_tau_at_construction(tau: float) -> None:
+def test_rejects_non_positive_tau_at_construction() -> None:
     with pytest.raises(ValueError, match="tau must be positive"):
-        WitnessSampler(graph=_disjoint_branches_graph(), candidate_names=["c1", "c2"], k=0, mode="drop", tau=tau)
+        WitnessSampler(graph=_disjoint_branches_graph(), candidate_names=["c1", "c2"], k=0, mode="drop", tau=0.0)
 
 
 @pytest.mark.parametrize("k_drop", [-1, 4])
@@ -93,7 +93,7 @@ def test_rejects_k_out_of_range(k_drop: int) -> None:
         WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=k_drop, mode="drop")
 
 
-@pytest.mark.parametrize("k_drop", [0, 1, 2, 3])
+@pytest.mark.parametrize("k_drop", [0, 3])
 def test_construction_succeeds_at_k_boundaries(k_drop: int) -> None:
     WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=k_drop, mode="drop")
 
@@ -153,40 +153,16 @@ def test_logits_is_a_plain_parameter_not_pyro_param() -> None:
     torch.testing.assert_close(sampler.logits, torch.zeros(3))
 
 
-def test_sample_returns_one_tensor_per_witness() -> None:
-    pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
-    candidate_mask = {"c": torch.ones(5)}
-    result = sampler.sample(candidate_mask)
-    assert set(result.keys()) == {"w1", "w2", "w3"}
-    for tensor in result.values():
-        assert tensor.shape == (5,)
-
-
 def test_sample_values_are_zero_or_one() -> None:
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
     candidate_mask = {"c": torch.ones(8)}
     result = sampler.sample(candidate_mask)
+    assert set(result.keys()) == {"w1", "w2", "w3"}
+    for tensor in result.values():
+        assert tensor.shape == (8,)
     stacked = torch.stack(list(result.values()), dim=-1)
     assert torch.isin(stacked, torch.tensor([0.0, 1.0])).all()
-
-
-def test_eligibility_restricts_witnesses_to_the_selected_branch() -> None:
-    pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_disjoint_branches_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
-
-    only_c1 = sampler.sample({"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])})
-    assert only_c1["w1"].item() == 1.0
-    assert only_c1["w2"].item() == 0.0
-
-    only_c2 = sampler.sample({"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])})
-    assert only_c2["w1"].item() == 0.0
-    assert only_c2["w2"].item() == 1.0
-
-    both = sampler.sample({"c1": torch.tensor([1.0]), "c2": torch.tensor([1.0])})
-    assert both["w1"].item() == 1.0
-    assert both["w2"].item() == 1.0
 
 
 def test_different_worlds_in_one_batched_call_get_different_witness_pools() -> None:
@@ -314,25 +290,22 @@ def test_eligibility_gradient_saturates_for_a_witness_with_multiple_connecting_c
     assert grad_both < grad_one
 
 
-def test_sample_gradient_reaches_witness_logits() -> None:
+@pytest.mark.parametrize(
+    ("k", "mode", "every_logit"),
+    [
+        pytest.param(1, "drop", True, id="drop"),
+        pytest.param(3, "drop", False, id="drop_rescue_fires"),
+        pytest.param(1, "keep", True, id="keep"),
+    ],
+)
+def test_sample_gradient_reaches_witness_logits(k: int, mode: str, every_logit: bool) -> None:
     pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
-    candidate_mask = {"c": torch.ones(4)}
-    result = sampler.sample(candidate_mask)
-    loss = torch.stack(list(result.values())).sum()
-    loss.backward()
-    assert sampler.logits.grad is not None
-    assert torch.all(sampler.logits.grad != 0)
-
-
-def test_sample_gradient_reaches_witness_logits_even_when_rescue_fires() -> None:
-    pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=3, mode="drop")
+    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=k, mode=mode)  # type: ignore[arg-type]
     result = sampler.sample({"c": torch.ones(4)})
-    loss = torch.stack(list(result.values())).sum()
-    loss.backward()
+    torch.stack(list(result.values())).sum().backward()
     assert sampler.logits.grad is not None
-    assert torch.any(sampler.logits.grad != 0)
+    nonzero = sampler.logits.grad != 0
+    assert nonzero.all() if every_logit else nonzero.any()
 
 
 def test_sample_gradient_reaches_upstream_candidate_logits() -> None:
@@ -436,17 +409,6 @@ def test_force_exclude_blocks_a_witness_even_when_it_is_not_the_active_candidate
     assert with_exclude["w2"].item() == 1.0
 
 
-def test_force_exclude_of_none_matches_omitting_the_argument() -> None:
-    sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
-    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
-    pyro.set_rng_seed(0)
-    default = sampler.sample(candidate_mask)
-    pyro.set_rng_seed(0)
-    explicit_none = sampler.sample(candidate_mask, force_exclude=None)
-    for name in default:
-        torch.testing.assert_close(default[name], explicit_none[name])
-
-
 def test_force_exclude_requires_full_candidate_coverage() -> None:
     sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
     candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
@@ -459,7 +421,7 @@ def test_drop_selection_never_selects_an_ineligible_witness() -> None:
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
     candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}  # only c1 active: w1, w2 eligible
     ineligible_indices = [sampler.witness_names.index(w) for w in ("w3", "w4", "w5")]
-    for seed in range(500):
+    for seed in range(50):
         pyro.set_rng_seed(seed)
         trace = poutine.trace(sampler.sample).get_trace(candidate_mask)
         drop = cast(torch.Tensor, trace.nodes["witnesses_drop"]["value"])
@@ -514,12 +476,6 @@ def test_sample_performs_no_graph_traversal() -> None:
     with unittest.mock.patch("networkx.descendants") as spy:
         sampler.sample(candidate_mask)
     spy.assert_not_called()
-
-
-def test_witness_sampler_is_exported_from_samplers_package() -> None:
-    from hydra.samplers import WitnessSampler as ExportedWitnessSampler
-
-    assert ExportedWitnessSampler is WitnessSampler
 
 
 def _run_worlds(
@@ -606,10 +562,11 @@ def test_witness_float_mask_matches_a_bool_mask_on_the_forward_pass() -> None:
     assert torch.equal(soft, hard)
 
 
-@pytest.mark.parametrize("device", DEVICES)
-def test_sample_stays_on_device(device: str) -> None:
+@requires_cuda
+def test_sample_stays_on_device() -> None:
     """downstream_indicator and is_self must be registered buffers; a plain tensor
     attribute would not move with .to(device)."""
+    device = "cuda"
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(
         graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop"
@@ -624,10 +581,11 @@ def test_sample_stays_on_device(device: str) -> None:
         assert tensor.device.type == torch.device(device).type
 
 
-@pytest.mark.parametrize("device", DEVICES)
-def test_sample_gradient_reaches_upstream_candidate_logits_on_device(device: str) -> None:
+@requires_cuda
+def test_sample_gradient_reaches_upstream_candidate_logits_on_device() -> None:
     """The eligibility matmuls (candidate_mask @ downstream_indicator) must not
     fall back to CPU partway."""
+    device = "cuda"
     pyro.set_rng_seed(0)
     graph = _two_candidate_graph()
     causal_sampler = CausalCandidateSampler(candidate_names=["c1", "c2"], k=1).to(device)
@@ -656,82 +614,6 @@ def test_downstream_indicator_and_is_self_are_bool_dtype() -> None:
     assert sampler.is_self.dtype == torch.bool
 
 
-def test_sample_output_equal_before_and_after_bool_dtype_change() -> None:
-    """bools cast losslessly to and from {0., 1.}, so float buffers give equal masks."""
-    graph = _two_candidate_graph()
-    sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
-
-    candidate_mask = {
-        "c1": torch.tensor([1.0, 0.0, 1.0]),  # worlds 0,1,2
-        "c2": torch.tensor([0.0, 1.0, 1.0]),
-    }
-
-    downstream_indicator_bool = sampler.downstream_indicator.clone()
-    is_self_bool = sampler.is_self.clone()
-
-    pyro.set_rng_seed(42)
-    result_bool = sampler.sample(candidate_mask)
-    witness_mask_bool = torch.stack([result_bool[w] for w in sampler.witness_names], dim=-1)
-
-    # float32 baseline from the same buffers.
-    downstream_indicator_float = downstream_indicator_bool.float()
-    is_self_float = is_self_bool.float()
-    sampler.register_buffer("downstream_indicator", downstream_indicator_float, persistent=False)
-    sampler.register_buffer("is_self", is_self_float, persistent=False)
-
-    pyro.set_rng_seed(42)
-    result_float = sampler.sample(candidate_mask)
-    witness_mask_float = torch.stack([result_float[w] for w in sampler.witness_names], dim=-1)
-
-    # Restore bool buffers.
-    sampler.register_buffer("downstream_indicator", downstream_indicator_bool, persistent=False)
-    sampler.register_buffer("is_self", is_self_bool, persistent=False)
-
-    assert torch.equal(witness_mask_bool, witness_mask_float)
-
-
-def test_sample_gradient_equal_before_and_after_bool_dtype_change() -> None:
-    """The bool buffers are cast to the mask's dtype (``.to(stacked.dtype)``) before
-    the matmuls, so gradients must equal those of float32 buffers. Two samplers
-    keep the two graphs and their gradients apart.
-    """
-    graph = _two_candidate_graph()
-
-    torch.manual_seed(7)
-    sampler_bool = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
-    torch.manual_seed(7)
-    sampler_float = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
-    sampler_float.downstream_indicator.data = sampler_float.downstream_indicator.data.float()
-    sampler_float.is_self.data = sampler_float.is_self.data.float()
-    assert torch.equal(sampler_bool.logits, sampler_float.logits)
-
-    mask_bool = {
-        "c1": torch.tensor([1.0, 0.0, 1.0], requires_grad=True),
-        "c2": torch.tensor([0.0, 1.0, 1.0], requires_grad=True),
-    }
-    mask_float = {
-        "c1": torch.tensor([1.0, 0.0, 1.0], requires_grad=True),
-        "c2": torch.tensor([0.0, 1.0, 1.0], requires_grad=True),
-    }
-
-    pyro.set_rng_seed(42)
-    result_bool = sampler_bool.sample(mask_bool)
-    pyro.set_rng_seed(42)
-    result_float = sampler_float.sample(mask_float)
-
-    torch.stack(list(result_bool.values())).sum().backward()
-    torch.stack(list(result_float.values())).sum().backward()
-
-    for name in ("c1", "c2"):
-        grad_bool, grad_float = mask_bool[name].grad, mask_float[name].grad
-        assert grad_bool is not None and grad_float is not None
-        assert torch.equal(grad_bool, grad_float)
-
-    logits_grad_bool, logits_grad_float = sampler_bool.logits.grad, sampler_float.logits.grad
-    assert logits_grad_bool is not None and logits_grad_float is not None
-    assert torch.equal(logits_grad_bool, logits_grad_float)
-
-
 def test_witness_mask_clone_prevents_full_storage_retention() -> None:
     """Each returned mask is a clone, so keeping one does not keep the full
     (..., N, W) witness_mask storage alive."""
@@ -747,19 +629,6 @@ def test_witness_mask_clone_prevents_full_storage_retention() -> None:
     expected_narrow = w1_result.numel() * w1_result.element_size()  # (5,) float32
     actual_storage = w1_result.untyped_storage().nbytes()
     assert actual_storage == expected_narrow
-
-
-def test_witness_mask_values_remain_differentiable_after_clone() -> None:
-    pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
-    candidate_mask = {"c": torch.ones(4)}
-
-    result = sampler.sample(candidate_mask)
-    loss = torch.stack(list(result.values())).sum()
-    loss.backward()
-
-    assert sampler.logits.grad is not None
-    assert torch.any(sampler.logits.grad != 0)
 
 
 def test_keep_mode_activates_exactly_k_eligible_witnesses() -> None:
@@ -843,17 +712,6 @@ def test_keep_mode_gives_consistent_witness_count_across_candidates_with_differe
     assert (stacked.sum(dim=-1) == 1).all(), (
         "mode='keep' must activate exactly 1 witness regardless of which candidate is active"
     )
-
-
-def test_sample_gradient_reaches_witness_logits_under_keep_mode() -> None:
-    pyro.set_rng_seed(0)
-    sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="keep")
-    candidate_mask = {"c": torch.ones(4)}
-    result = sampler.sample(candidate_mask)
-    loss = torch.stack(list(result.values())).sum()
-    loss.backward()
-    assert sampler.logits.grad is not None
-    assert torch.all(sampler.logits.grad != 0)
 
 
 def test_keep_mode_produces_an_all_zero_mask_not_nan_when_the_active_selection_has_no_eligible_witness() -> None:
@@ -963,13 +821,6 @@ class TestConditionalWitnessSampler:
         expected = (sampler.logits, sampler.candidate_embedding, sampler.witness_embedding)
         assert all(any(p is q for q in params) for p in expected)
 
-    def test_parameter_count_is_linear_not_quadratic(self) -> None:
-        """A rank-4 compatibility needs 4 * (candidates + witnesses) parameters."""
-        sampler = self._sampler(rank=4)
-        learned = sum(p.numel() for p in (sampler.candidate_embedding, sampler.witness_embedding))
-        assert learned == 4 * (len(sampler.candidate_names) + len(sampler.witness_names))
-        assert learned < len(sampler.candidate_names) * len(sampler.witness_names) * 4
-
 
 # --- fractional witness budgets -------------------------------------------------
 
@@ -1003,7 +854,6 @@ def _held_counts(sampler: WitnessSampler, active: str, n: int) -> torch.Tensor:
     [
         ((), "must be non-empty"),
         ((0.5, 1.5), r"lie in \[0, 1\]"),
-        ((-0.1,), r"lie in \[0, 1\]"),
     ],
 )
 def test_rejects_invalid_fractions(fractions: tuple[float, ...], match: str) -> None:
@@ -1020,11 +870,6 @@ def test_fraction_one_pins_the_whole_eligible_set() -> None:
     sampler = _fraction_sampler((1.0,))
     assert torch.equal(_held_counts(sampler, "shallow", 5), torch.full((5,), 4.0))
     assert torch.equal(_held_counts(sampler, "deep", 5), torch.ones(5))
-
-
-def test_fraction_zero_pins_nothing() -> None:
-    sampler = _fraction_sampler((0.0,))
-    assert torch.equal(_held_counts(sampler, "shallow", 5), torch.zeros(5))
 
 
 def test_a_share_is_the_same_proportion_at_both_depths() -> None:

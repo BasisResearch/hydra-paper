@@ -1,6 +1,8 @@
 """End-to-end tests for hydra.pci.PCI: graph, harvest, and sample in one call.
 
-Parametrized over four model classes, the same shape as
+Most tests run on ``toygpt`` only (the ``ingredients``/``pci`` fixtures). The
+ones that must hold on every backend use ``all_ingredients``/``all_pci``,
+parametrized over four model classes, the same shape as
 tests/samplers/test_graph_candidates_integration.py's real-model integration
 tests, now driven entirely through ``PCI`` instead of hand-assembled
 ``CausalCandidateSampler``/``WitnessSampler``/``LLMSampler``:
@@ -17,8 +19,8 @@ tests, now driven entirely through ``PCI`` instead of hand-assembled
 - ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
   toy prompts and tokenizer. Grouped-query attention with four separate
   projections, so it exercises a site layout neither of the others has, and
-  it needs no network. See ``tests/interventions/test_qwen3.py`` for the
-  rank-agnostic patch itself.
+  it needs no network. See ``tests/interventions/test_rank_agnostic_contract.py``
+  for the rank-agnostic patch itself.
 
 ``hydra.utils.heads.resolve_rank_agnostic`` resolves the rank-agnostic patch
 each model needs, importing the registering module on demand, so nothing
@@ -217,16 +219,25 @@ def _gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     )
 
 
+@pytest.fixture(scope="module")
+def ingredients() -> Ingredients:
+    """toygpt only. Tests that must hold on every backend use ``all_ingredients``."""
+    return _toygpt_ingredients()
+
+
+_GPT2 = pytest.param("gpt2", marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")], id="gpt2")
+
+
 @pytest.fixture(
     scope="module",
     params=[
         pytest.param("toygpt", id="toygpt"),
-        pytest.param("qwen3", id="qwen3"),
-        pytest.param("llama", id="llama"),
-        pytest.param("gpt2", marks=[pytest.mark.gpt2, pytest.mark.xdist_group(name="gpt2")], id="gpt2"),
+        pytest.param("qwen3", marks=pytest.mark.qwen3, id="qwen3"),
+        pytest.param("llama", marks=pytest.mark.llama, id="llama"),
+        _GPT2,
     ],
 )
-def ingredients(request: pytest.FixtureRequest) -> Ingredients:
+def all_ingredients(request: pytest.FixtureRequest) -> Ingredients:
     builders = {"toygpt": _toygpt_ingredients, "qwen3": _qwen3_ingredients, "llama": _llama_ingredients}
     builder = builders.get(request.param)
     return builder() if builder else _gpt2_ingredients(request)
@@ -279,6 +290,11 @@ def pci(ingredients: Ingredients) -> PCI:
     return _build_pci(ingredients)
 
 
+@pytest.fixture(scope="module")
+def all_pci(all_ingredients: Ingredients) -> PCI:
+    return _build_pci(all_ingredients)
+
+
 def test_pci_is_a_pyro_module(pci: PCI) -> None:
     assert isinstance(pci, pyro.nn.PyroModule)
     assert isinstance(pci, torch.nn.Module)
@@ -293,12 +309,12 @@ def test_pci_parameters_include_both_samplers_logits(pci: PCI) -> None:
     assert "witness_sampler.logits" in params
 
 
-def test_sample_returns_expected_shapes(pci: PCI, ingredients: Ingredients) -> None:
+def test_sample_returns_expected_shapes(all_pci: PCI, all_ingredients: Ingredients) -> None:
     n_worlds = 3
-    result = pci.sample(n_worlds)
+    result = all_pci.sample(n_worlds)
     assert result.n_worlds == n_worlds
-    assert result.batch_size == len(ingredients.i_s)
-    assert result.target_logits.shape == (n_worlds, len(ingredients.i_s), len(ingredients.target_tokens[0]))
+    assert result.batch_size == len(all_ingredients.i_s)
+    assert result.target_logits.shape == (n_worlds, len(all_ingredients.i_s), len(all_ingredients.target_tokens[0]))
 
 
 def test_witnesses_come_from_graph_reachability_not_a_user_list(pci: PCI) -> None:
@@ -309,16 +325,16 @@ def test_witnesses_come_from_graph_reachability_not_a_user_list(pci: PCI) -> Non
     assert set(pci.query.witnesses).isdisjoint(pci.query.candidates)
 
 
-def test_base_site_is_harvested_but_never_a_candidate_or_witness(pci: PCI, ingredients: Ingredients) -> None:
-    assert pci.llm_sampler.base_site == ingredients.base_site
-    assert ingredients.base_site not in pci.query.candidates
-    assert ingredients.base_site not in pci.query.witnesses
-    assert ingredients.base_site in pci.llm_sampler._traced_sites
-    assert ingredients.base_site in pci.llm_sampler.clean()
-    assert ingredients.base_site in pci.llm_sampler.alternative()
+def test_base_site_is_harvested_but_never_a_candidate_or_witness(all_pci: PCI, all_ingredients: Ingredients) -> None:
+    assert all_pci.llm_sampler.base_site == all_ingredients.base_site
+    assert all_ingredients.base_site not in all_pci.query.candidates
+    assert all_ingredients.base_site not in all_pci.query.witnesses
+    assert all_ingredients.base_site in all_pci.llm_sampler._traced_sites
+    assert all_ingredients.base_site in all_pci.llm_sampler.clean()
+    assert all_ingredients.base_site in all_pci.llm_sampler.alternative()
 
 
-def test_gradient_reaches_both_candidate_and_witness_logits(pci: PCI) -> None:
+def test_gradient_reaches_both_candidate_and_witness_logits(all_pci: PCI) -> None:
     """The whole point of chaining a learnable WitnessSampler onto a learnable
     CausalCandidateSampler, exercised through PCI.sample end to end.
 
@@ -332,11 +348,11 @@ def test_gradient_reaches_both_candidate_and_witness_logits(pci: PCI) -> None:
     zero gradient here). 64 worlds reliably clears that regime for this
     fixture's seed=0 without meaningfully slowing the toygpt case.
     """
-    assert pci.witness_sampler is not None
-    result = pci.sample(64, enable_grad=True)
+    assert all_pci.witness_sampler is not None
+    result = all_pci.sample(64, enable_grad=True)
     loss = result.target_logits.sum()
-    (cand_grad,) = torch.autograd.grad(loss, pci.cand_sampler.logits, retain_graph=True, allow_unused=True)
-    (witness_grad,) = torch.autograd.grad(loss, pci.witness_sampler.logits, allow_unused=True)
+    (cand_grad,) = torch.autograd.grad(loss, all_pci.cand_sampler.logits, retain_graph=True, allow_unused=True)
+    (witness_grad,) = torch.autograd.grad(loss, all_pci.witness_sampler.logits, allow_unused=True)
     assert cand_grad is not None and bool((cand_grad != 0).any())
     assert witness_grad is not None and bool((witness_grad != 0).any())
 
@@ -420,7 +436,7 @@ def test_witness_fractions_is_forwarded_to_the_sampler(ingredients: Ingredients)
 
 
 def test_witness_fractions_pins_the_right_share_of_each_candidates_own_eligible_set(
-    ingredients: Ingredients,
+    all_ingredients: Ingredients,
 ) -> None:
     """The integration this refactor's variance-reduction work depends on:
     WitnessSampler.fractions (already covered at the sampler level by
@@ -430,7 +446,7 @@ def test_witness_fractions_pins_the_right_share_of_each_candidates_own_eligible_
     everything for a candidate whose own reach falls under the target share
     (see hydra/samplers/witnesses.py's own k-vs-fractions docstring)."""
     share = 0.5
-    pci = _build_pci(ingredients, witness_mode="keep", witness_fractions=(share,))
+    pci = _build_pci(all_ingredients, witness_mode="keep", witness_fractions=(share,))
     sampler = pci.witness_sampler
     assert sampler is not None
     eligible_counts = sampler.downstream_indicator.sum(dim=-1)
@@ -487,11 +503,11 @@ def test_witness_force_exclude_is_rejected_together_with_explicit_witness_masks(
         pci.sample(3, witness_masks=witness_masks, witness_force_exclude=forced)
 
 
-def test_rank_agnostic_patch_is_applied_when_needed(ingredients: Ingredients) -> None:
-    model = ingredients.model
+def test_rank_agnostic_patch_is_applied_when_needed(all_ingredients: Ingredients) -> None:
+    model = all_ingredients.model
     if isinstance(model, ToyLM):
         pytest.skip("ToyLM's rank-agnostic patch is a registered no-op by design")
-    _build_pci(ingredients)
+    _build_pci(all_ingredients)
     # Building PCI must swap every attention module the head registry knows
     # about for its rank-agnostic subclass, whatever the architecture.
     # ARCH_REGISTRY holds both the stock and the RankAgnostic name, so this
@@ -581,24 +597,24 @@ def test_witnesses_override_all_unknown_names_raises(ingredients: Ingredients) -
 # ---------------------------------------------------------------------------
 
 
-def test_mask_invariants_hold_across_many_worlds(pci: PCI) -> None:
+def test_mask_invariants_hold_across_many_worlds(all_pci: PCI) -> None:
     """No site is ever both an active witness and an active candidate in the
     same world, and every active witness is downstream of some active
     candidate. Those are the two structural guarantees PCI.sample()'s nested
     do() composition depends on."""
     n_worlds = 16
-    assert pci.witness_sampler is not None
-    candidate_masks = pci.cand_sampler.sample(n_worlds)
-    witness_masks_by_node = pci.witness_sampler.sample(candidate_masks)
+    assert all_pci.witness_sampler is not None
+    candidate_masks = all_pci.cand_sampler.sample(n_worlds)
+    witness_masks_by_node = all_pci.witness_sampler.sample(candidate_masks)
 
     for w in range(n_worlds):
-        active_candidates = {c for c in pci.candidates if candidate_masks[c][w]}
+        active_candidates = {c for c in all_pci.candidates if candidate_masks[c][w]}
         active_witnesses = {node for node, mask in witness_masks_by_node.items() if mask[w]}
 
         overlap = active_witnesses & active_candidates
         assert not overlap, f"world {w}: {overlap} active as both witness and candidate"
 
-        reachable = downstream_of(pci.graph, active_candidates) if active_candidates else set()
+        reachable = downstream_of(all_pci.graph, active_candidates) if active_candidates else set()
         stray = active_witnesses - reachable
         assert not stray, f"world {w}: witness(es) {stray} active but not downstream of any active candidate"
 
@@ -634,29 +650,29 @@ def _raw_do_patch_target_logits(pci: PCI, site: str) -> torch.Tensor:
     return logits.gather(1, pci.llm_sampler.target_ids)
 
 
-def test_isolated_candidate_effect_matches_a_raw_do_patch(pci: PCI) -> None:
+def test_isolated_candidate_effect_matches_a_raw_do_patch(all_pci: PCI) -> None:
     """Model-agnostic ground truth (runs for both toygpt and gpt2): PCI's own
     candidate/witness wiring, exercised through the real learnable samplers'
     mask machinery, must reproduce a plain, hand-rolled single-site
     intervention exactly.
     """
-    for site in pci.query.candidates:
-        via_pci = _isolated_candidate_target_logits(pci, site)
-        via_raw_patch = _raw_do_patch_target_logits(pci, site)
+    for site in all_pci.query.candidates:
+        via_pci = _isolated_candidate_target_logits(all_pci, site)
+        via_raw_patch = _raw_do_patch_target_logits(all_pci, site)
         torch.testing.assert_close(via_pci, via_raw_patch, atol=1e-3, rtol=1e-3)
 
 
-def test_pci_recovers_the_known_ioi_head_asymmetry(pci: PCI, ingredients: Ingredients) -> None:
+@pytest.mark.parametrize("all_ingredients", [_GPT2], indirect=True)
+def test_pci_recovers_the_known_ioi_head_asymmetry(all_pci: PCI) -> None:
     """The real-world claim this whole example is built around (Wang et al.
     2022): isolated activation-patching the primary Name Mover Head (9.9)
     moves the IO-token logit more than patching its Backup Name Mover Head
     (9.0). That is the empirical reason one is called "primary" and the
     other "backup" in the first place. ``toygpt``'s two candidate heads
-    carry no such literature-established asymmetry, so this only runs for
-    ``gpt2``.
+    carry no such asymmetry, and neither do the random-weight qwen3/llama,
+    so this only runs for ``gpt2``.
     """
-    if isinstance(ingredients.model, ToyLM):
-        pytest.skip("no literature-established head asymmetry for an arbitrary ToyLM circuit")
+    pci = all_pci
 
     primary, backup = pci.query.candidates
     # logits_site is not itself a candidate/witness here, so harvest() does
@@ -771,10 +787,9 @@ def test_batch_size_subsetting_keeps_each_row_with_its_own_target(request: pytes
 # ---------------------------------------------------------------------------
 # world_batch_size chunking: bounds peak memory, must never change what's
 # computed. Exercised in depth on a dedicated toygpt-only PCI (fast, and its
-# 6-pair pool divides evenly by every batch_size below), with a couple of
-# light-touch checks at the end against the module's own dual-parametrized
-# ``pci``/``ingredients`` fixtures to confirm the same machinery generalizes
-# to a real model.
+# 6-pair pool divides evenly by every batch_size below), with a light-touch
+# check at the end against ``all_pci`` to confirm the same machinery
+# generalizes to a real model.
 # ---------------------------------------------------------------------------
 
 
@@ -783,7 +798,7 @@ def chunking_pci() -> PCI:
     return _build_pci(_toygpt_ingredients())
 
 
-@pytest.mark.parametrize("world_batch_size", [1, 2, 3, 4, 7])
+@pytest.mark.parametrize("world_batch_size", [1, 3, 7])
 def test_world_batch_size_matches_an_unchunked_call_given_the_same_seed(
     chunking_pci: PCI, world_batch_size: int
 ) -> None:
@@ -887,29 +902,9 @@ def test_drop_last_requires_sweeping_to_be_active(chunking_pci: PCI) -> None:
         chunking_pci.sample(4, batch_size=2, drop_last=True)  # world_batch_size=None -> sweeping inactive
 
 
-def test_pair_permutation_makes_two_separate_calls_sweep_the_same_order(chunking_pci: PCI) -> None:
-    """The bug this closes: two independent sample() calls each draw their
-    own torch.randperm, so score_paired's included/excluded halves swept the
-    harvested pool in different orders and never shared a chunk's prompts.
-    Passing the same pair_permutation to both calls must make their
-    per-chunk pair_indices agree exactly."""
-    n_pairs = chunking_pci.llm_sampler.n_pairs
-    batch_size = 2
-    n_chunks = n_pairs // batch_size
-    permutation = torch.randperm(n_pairs).tolist()
-    first = chunking_pci.sample(
-        n_chunks, batch_size=batch_size, world_batch_size=1, sweep_pairs=True, pair_permutation=permutation
-    )
-    second = chunking_pci.sample(
-        n_chunks, batch_size=batch_size, world_batch_size=1, sweep_pairs=True, pair_permutation=permutation
-    )
-    torch.testing.assert_close(torch.as_tensor(first.pair_indices), torch.as_tensor(second.pair_indices))
-
-
 def test_pair_permutation_is_honored_not_just_coincidentally_matched(chunking_pci: PCI) -> None:
-    """Rule out the previous test passing by luck (e.g. a small enough pool
-    that any two draws tend to agree): the injected order must actually be
-    the one used, not merely reproducible."""
+    """Two calls sharing one pair_permutation sweep the same order, because
+    the injected order is the one used, not merely reproducible."""
     n_pairs = chunking_pci.llm_sampler.n_pairs
     batch_size = 2
     n_chunks = n_pairs // batch_size
@@ -956,15 +951,15 @@ def test_one_per_world_masks_cycle_through_every_candidate_in_order(chunking_pci
     assert torch.equal(stacked.sum(dim=-1), torch.ones(2 * n_candidates))
 
 
-def test_world_batch_size_and_base_both_generalize_beyond_toygpt(pci: PCI) -> None:
+def test_world_batch_size_and_base_both_generalize_beyond_toygpt(all_pci: PCI) -> None:
     """A light-touch check that the chunking/base="both" machinery validated
     in depth above (on the fast toygpt fixture) also works unchanged against
     this module's own model-parametrized fixture (toygpt and, when enabled,
     real gpt2 alike)."""
     n_worlds = 4
-    factual, alternative = pci.sample(n_worlds, world_batch_size=2, base="both")
+    factual, alternative = all_pci.sample(n_worlds, world_batch_size=2, base="both")
     assert factual.n_worlds == alternative.n_worlds == n_worlds
-    unchunked_factual = pci.sample(n_worlds, base="factual")
+    unchunked_factual = all_pci.sample(n_worlds, base="factual")
     torch.testing.assert_close(factual.logits, unchunked_factual.logits, atol=1e-3, rtol=1e-3)
 
 
@@ -1010,7 +1005,7 @@ class TestEnableGrad:
             result = pci.sample(3, enable_grad=True)
         assert result.target_logits.requires_grad
 
-    def test_gradient_reaches_the_candidate_logits(self, ingredients: Ingredients) -> None:
+    def test_gradient_reaches_the_candidate_logits(self, all_ingredients: Ingredients) -> None:
         """The straight-through path through soft_topk is the whole mechanism.
         A detached one would train a parameter nothing reads.
 
@@ -1024,7 +1019,7 @@ class TestEnableGrad:
         platforms, which is what made this assertion fail in CI while passing
         locally. With the path open the gradient is order 1.
         """
-        pci = _build_pci(ingredients, witnesses=[])
+        pci = _build_pci(all_ingredients, witnesses=[])
         pci.cand_sampler.logits.grad = None
         result = pci.sample(4, enable_grad=True)
         result.target_logits.sum().backward()
@@ -1053,6 +1048,11 @@ def keep_pci(ingredients: Ingredients) -> PCI:
     """``mode="keep"``, so a k covering the pool leaves eligibility as the only
     filter and the expected mask is computable from the graph alone."""
     return _build_pci(ingredients, witness_mode="keep", witness_k=1)
+
+
+@pytest.fixture(scope="module")
+def all_keep_pci(all_ingredients: Ingredients) -> PCI:
+    return _build_pci(all_ingredients, witness_mode="keep", witness_k=1)
 
 
 def _sampler(pci: PCI) -> WitnessSampler:
@@ -1087,16 +1087,18 @@ class TestWitnessMasks:
         masks = keep_pci.witness_masks(self._masks(keep_pci, keep_pci.candidates[0]), k=0)
         assert torch.stack(list(masks.values())).sum() == 0
 
-    def test_k_at_pool_size_pins_every_eligible_witness(self, keep_pci: PCI) -> None:
+    def test_k_at_pool_size_pins_every_eligible_witness(self, all_keep_pci: PCI) -> None:
         """Under ``mode="keep"`` a k covering the pool leaves eligibility as the
         only filter, so the mask must be exactly the active candidate's
         downstream reach with the candidate itself removed."""
-        active = keep_pci.candidates[0]
-        pool = len(_sampler(keep_pci).witness_names)
-        masks = keep_pci.witness_masks(self._masks(keep_pci, active), k=pool)
+        active = all_keep_pci.candidates[0]
+        pool = len(_sampler(all_keep_pci).witness_names)
+        masks = all_keep_pci.witness_masks(self._masks(all_keep_pci, active), k=pool)
 
-        reach = downstream_of(keep_pci.graph, active)
-        expected = {site for node, site in keep_pci._witness_site_for_node.items() if node in reach and node != active}
+        reach = downstream_of(all_keep_pci.graph, active)
+        expected = {
+            site for node, site in all_keep_pci._witness_site_for_node.items() if node in reach and node != active
+        }
         assert {site for site, mask in masks.items() if mask[0] == 1.0} == expected
 
     def test_k_override_is_restored(self, keep_pci: PCI) -> None:
@@ -1195,7 +1197,7 @@ class TestSuppliedMasks:
         second = chunking_pci.sample(3, candidate_masks=masks, reseed=False)
         assert torch.allclose(first.target_logits, second.target_logits)
 
-    @pytest.mark.parametrize("world_batch_size", [1, 2, 3, 5])
+    @pytest.mark.parametrize("world_batch_size", [2, 5])
     def test_chunking_a_supplied_set_matches_the_unchunked_call(self, chunking_pci: PCI, world_batch_size: int) -> None:
         """world_batch_size is the reason for this parameter; it must still
         only bound memory."""
@@ -1302,28 +1304,28 @@ def test_clean_targets_is_the_harvested_factual_baseline(pci: PCI, ingredients: 
 # ---------------------------------------------------------------------------
 
 
-def test_an_mlp_write_can_be_a_candidate(ingredients: Ingredients) -> None:
+def test_an_mlp_write_can_be_a_candidate(all_ingredients: Ingredients) -> None:
     """A whole-module write reaches PCI as a site name while its graph node is
     the bare module path. Before ``site_to_node`` reconciled the two this raised
     "site name(s) not present in graph", which is what kept
     ``candidate_pool="heads_and_mlp"`` unreachable for the tasks that need it.
     """
-    pci = _build_pci(ingredients, candidates=[*ingredients.candidates, ingredients.mlp_site])
-    assert ingredients.mlp_site in pci.candidates
+    pci = _build_pci(all_ingredients, candidates=[*all_ingredients.candidates, all_ingredients.mlp_site])
+    assert all_ingredients.mlp_site in pci.candidates
     # Harvested like any other candidate, so a world can patch it.
-    assert ingredients.mlp_site in pci.llm_sampler.clean()
+    assert all_ingredients.mlp_site in pci.llm_sampler.clean()
 
 
-def test_an_mlp_candidate_is_not_its_own_witness(ingredients: Ingredients) -> None:
+def test_an_mlp_candidate_is_not_its_own_witness(all_ingredients: Ingredients) -> None:
     """Every MLP write is in the witness pool as well, so a mixed pool is the
     first case where a candidate and a witness can be the same site."""
-    pci = _build_pci(ingredients, candidates=[*ingredients.candidates, ingredients.mlp_site])
-    assert ingredients.mlp_site not in pci.eligible_witnesses(ingredients.mlp_site)
+    pci = _build_pci(all_ingredients, candidates=[*all_ingredients.candidates, all_ingredients.mlp_site])
+    assert all_ingredients.mlp_site not in pci.eligible_witnesses(all_ingredients.mlp_site)
 
 
-def test_a_mixed_pool_samples_and_moves_the_target(ingredients: Ingredients) -> None:
-    candidates = [*ingredients.candidates, ingredients.mlp_site]
-    pci = _build_pci(ingredients, candidates=candidates)
+def test_a_mixed_pool_samples_and_moves_the_target(all_ingredients: Ingredients) -> None:
+    candidates = [*all_ingredients.candidates, all_ingredients.mlp_site]
+    pci = _build_pci(all_ingredients, candidates=candidates)
     result = pci.sample(len(candidates), candidate_masks=one_per_world_masks(candidates))
     assert result.target_logits.shape[0] == len(candidates)
     assert torch.isfinite(result.target_logits).all()

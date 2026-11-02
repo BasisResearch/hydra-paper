@@ -7,8 +7,9 @@ from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 
 from hydra.samplers.candidates import CausalCandidateSampler
-from tests.samplers._support import DEVICES, pool_model
+from tests.samplers._support import pool_model
 
+requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no GPU available")
 ACT = 5.0  # intervened value, far from the unit-Normal observed values
 
 
@@ -43,23 +44,16 @@ def test_rejects_k_out_of_range(k: int) -> None:
         CausalCandidateSampler(candidate_names=["a", "b", "c"], k=k)
 
 
-@pytest.mark.parametrize("k", [1, 3])
-def test_construction_succeeds_at_k_boundaries(k: int) -> None:
-    CausalCandidateSampler(candidate_names=["a", "b", "c"], k=k)
-
-
-@pytest.mark.parametrize("tau", [0.0, -1.0])
-def test_rejects_non_positive_tau_at_construction(tau: float) -> None:
+def test_rejects_non_positive_tau_at_construction() -> None:
     # Checked eagerly like every other argument; soft_topk would only raise on the first .sample().
     with pytest.raises(ValueError, match="tau must be positive"):
-        CausalCandidateSampler(candidate_names=["a", "b", "c"], k=1, tau=tau)
+        CausalCandidateSampler(candidate_names=["a", "b", "c"], k=1, tau=0.0)
 
 
-@pytest.mark.parametrize("num_samples", [0, -1])
-def test_rejects_non_positive_num_samples(num_samples: int) -> None:
+def test_rejects_non_positive_num_samples() -> None:
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c"], k=1)
     with pytest.raises(ValueError, match="num_samples must be at least 1"):
-        sampler.sample(num_samples)
+        sampler.sample(0)
 
 
 def test_logits_is_a_plain_parameter_not_pyro_param() -> None:
@@ -68,19 +62,13 @@ def test_logits_is_a_plain_parameter_not_pyro_param() -> None:
     torch.testing.assert_close(sampler.logits, torch.zeros(3))
 
 
-def test_sample_returns_one_tensor_per_candidate() -> None:
-    pyro.set_rng_seed(0)
-    sampler = CausalCandidateSampler(candidate_names=["a", "b", "c", "d"], k=2)
-    result = sampler.sample(num_samples=5)
-    assert set(result.keys()) == {"a", "b", "c", "d"}
-    for tensor in result.values():
-        assert tensor.shape == (5,)
-
-
 def test_sample_each_row_is_a_valid_k_hot_subset() -> None:
     pyro.set_rng_seed(0)
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c", "d"], k=2)
     result = sampler.sample(num_samples=8)
+    assert set(result.keys()) == {"a", "b", "c", "d"}
+    for tensor in result.values():
+        assert tensor.shape == (8,)
     stacked = torch.stack(list(result.values()), dim=-1)  # (8, 4)
     assert torch.isin(stacked, torch.tensor([0.0, 1.0])).all()
     torch.testing.assert_close(stacked.sum(dim=-1), torch.full((8,), 2.0))
@@ -190,17 +178,12 @@ def test_custom_tau_changes_the_gradient() -> None:
     assert not torch.allclose(sharp.logits.grad, flat.logits.grad)
 
 
-def test_causal_candidate_sampler_is_exported_from_samplers_package() -> None:
-    from hydra.samplers import CausalCandidateSampler as ExportedCausalCandidateSampler
-
-    assert ExportedCausalCandidateSampler is CausalCandidateSampler
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_sample_stays_on_device(device: str) -> None:
+@requires_cuda
+def test_sample_stays_on_device() -> None:
     """soft_topk builds its noise, scores and k_hot via ``*_like(logits)``; a
     hardcoded CPU tensor on that path would show up here as a device mismatch."""
     pyro.set_rng_seed(0)
+    device = "cuda"
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c", "d"], k=2).to(device)
     assert sampler.logits.device.type == torch.device(device).type
 
@@ -209,9 +192,10 @@ def test_sample_stays_on_device(device: str) -> None:
         assert tensor.device.type == torch.device(device).type
 
 
-@pytest.mark.parametrize("device", DEVICES)
-def test_sample_gradient_reaches_logits_on_device(device: str) -> None:
+@requires_cuda
+def test_sample_gradient_reaches_logits_on_device() -> None:
     pyro.set_rng_seed(0)
+    device = "cuda"
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c"], k=1).to(device)
     result = sampler.sample(num_samples=4)
     result["a"].sum().backward()

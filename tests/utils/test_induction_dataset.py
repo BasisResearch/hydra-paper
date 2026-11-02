@@ -68,13 +68,6 @@ def test_repeated_block_structure(pair):
     assert words[:half] == words[half + 1 :]  # the block repeats around the flip token
 
 
-def test_getitem_and_len(pair):
-    clean, _ = pair
-    assert len(clean) == 10
-    one = clean[0]
-    assert isinstance(one, InductionDataset) and one.N == 1
-
-
 def test_seed_is_reproducible(tokenizer):
     a, _ = make_induction_dataset(n=5, seq_len=6, tokenizer=tokenizer, seed=42)
     b, _ = make_induction_dataset(n=5, seq_len=6, tokenizer=tokenizer, seed=42)

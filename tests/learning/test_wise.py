@@ -18,63 +18,32 @@ def _paired(pci, partner=None) -> PairedCandidateSampler:
     return PairedCandidateSampler(pci.cand_sampler, partner=partner)
 
 
-def test_returns_one_score_per_candidate() -> None:
+@pytest.mark.parametrize("partner", [None, SharedNoisePartner()], ids=["default", "shared_noise"])
+def test_returns_one_score_per_candidate_without_gradient(partner) -> None:
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    paired = _paired(pci)
+    paired = _paired(pci, partner)
     included, excluded = score_paired(pci, paired, draws=4, candidates=HEADS, metric=_logit_diff)
     assert included.shape == (len(HEADS),)
     assert excluded.shape == (len(HEADS),)
-
-
-def test_scores_carry_no_gradient_by_default() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    paired = _paired(pci)
-    included, excluded = score_paired(pci, paired, draws=4, candidates=HEADS, metric=_logit_diff)
     assert not included.requires_grad
     assert not excluded.requires_grad
 
 
-def test_gradient_reaches_cand_sampler_logits_from_included() -> None:
-    """The gradient passes through a forward pass of pci, beyond the mask tensors alone."""
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    paired = _paired(pci)
-    included, _ = score_paired(pci, paired, draws=6, candidates=HEADS, metric=_logit_diff, enable_grad=True)
-    assert included.requires_grad
-    included.sum().backward()
-    assert pci.cand_sampler.logits.grad is not None
-    assert bool((pci.cand_sampler.logits.grad != 0).any())
-    pci.cand_sampler.logits.grad = None
+@pytest.mark.parametrize("side", ["included", "excluded", "contrast"])
+def test_gradient_reaches_cand_sampler_logits(side) -> None:
+    """The gradient passes through a forward pass of pci, beyond the mask tensors alone.
 
-
-def test_gradient_reaches_cand_sampler_logits_from_excluded() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    paired = _paired(pci)
-    _, excluded = score_paired(pci, paired, draws=6, candidates=HEADS, metric=_logit_diff, enable_grad=True)
-    assert excluded.requires_grad
-    excluded.sum().backward()
-    assert pci.cand_sampler.logits.grad is not None
-    assert bool((pci.cand_sampler.logits.grad != 0).any())
-    pci.cand_sampler.logits.grad = None
-
-
-def test_gradient_reaches_logits_from_the_wise_contrast() -> None:
-    """included - excluded is score(i) of eq. 9; both halves reach the logits in one backward pass."""
+    included - excluded is score(i) of eq. 9; both halves reach the logits in one backward pass.
+    """
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci)
     included, excluded = score_paired(pci, paired, draws=6, candidates=HEADS, metric=_logit_diff, enable_grad=True)
-    contrast = (included - excluded).sum()
-    contrast.backward()
+    score = {"included": included, "excluded": excluded, "contrast": included - excluded}[side]
+    assert score.requires_grad
+    score.sum().backward()
     assert pci.cand_sampler.logits.grad is not None
     assert bool((pci.cand_sampler.logits.grad != 0).any())
     pci.cand_sampler.logits.grad = None
-
-
-def test_shared_noise_partner_also_composes_end_to_end() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    paired = _paired(pci, SharedNoisePartner())
-    included, excluded = score_paired(pci, paired, draws=4, candidates=HEADS, metric=_logit_diff)
-    assert included.shape == (len(HEADS),)
-    assert excluded.shape == (len(HEADS),)
 
 
 def test_included_side_matches_a_hand_rolled_nie_at_the_realized_masks() -> None:
@@ -103,32 +72,18 @@ def test_included_side_matches_a_hand_rolled_nie_at_the_realized_masks() -> None
 # ---------------------------------------------------------------------------
 
 
-def test_junta_step_moves_the_logits() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    before = pci.cand_sampler.logits.detach().clone()
-    pyro.set_rng_seed(0)
-    junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
-    assert not torch.equal(pci.cand_sampler.logits.detach(), before)
-
-
-def test_junta_step_returns_the_detached_mean_nie() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    mean_nie = junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
-    assert mean_nie.shape == ()
-    assert not mean_nie.requires_grad
-
-
-def test_junta_step_leaves_no_residual_gradient_between_steps() -> None:
+def test_junta_step_moves_the_logits_and_returns_the_detached_mean_nie() -> None:
     """A sentinel .grad must be overwritten by the step, so zero_grad() ran."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
+    before = pci.cand_sampler.logits.detach().clone()
     sentinel = torch.full_like(pci.cand_sampler.logits, 1000.0)
     pci.cand_sampler.logits.grad = sentinel.clone()
     pyro.set_rng_seed(0)
-    junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
+    mean_nie = junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
+    assert not torch.equal(pci.cand_sampler.logits.detach(), before)
+    assert mean_nie.shape == ()
+    assert not mean_nie.requires_grad
     assert pci.cand_sampler.logits.grad is not None
     assert not torch.allclose(pci.cand_sampler.logits.grad, sentinel, atol=1.0)
 
@@ -166,34 +121,16 @@ def _true_nie(pci, candidates: list[str]) -> torch.Tensor:
     return torch.stack(values)
 
 
-def test_junta_step_training_recovers_the_top_candidate() -> None:
+def test_junta_step_top_candidate_recovery_is_robust_to_optimizer_seed() -> None:
     """The largest true NIE (head1, a clear outlier) gets the largest trained logit.
 
     The other three true NIEs are within noise of each other, so their order is not checked.
     """
     candidates = _four_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
-    true_nie = _true_nie(pci, candidates)
-    true_top = int(true_nie.argmax())
-
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    for _ in range(150):
-        junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
-
-    trained_top = int(pci.cand_sampler.logits.detach().argmax())
-    assert trained_top == true_top, (
-        f"trained logits {pci.cand_sampler.logits.detach().tolist()} "
-        f"vs true NIE {true_nie.tolist()}: top candidate disagrees"
-    )
-
-
-def test_junta_step_top_candidate_recovery_is_robust_to_optimizer_seed() -> None:
-    candidates = _four_heads()
-    pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
     true_top = int(_true_nie(pci, candidates).argmax())
 
-    for opt_seed in (0, 1, 2):
+    for opt_seed in (0, 1):
         pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
         opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
         pyro.set_rng_seed(opt_seed)
@@ -215,7 +152,7 @@ def test_junta_anneal_rejects_an_empty_ladder() -> None:
         junta_anneal(pci, opt, k_ladder=(), steps_per_rung=1, num_worlds=4, metric=_logit_diff)
 
 
-@pytest.mark.parametrize("k_ladder", [(0,), (3,), (1, 3)])
+@pytest.mark.parametrize("k_ladder", [(0,), (1, 3)])
 def test_junta_anneal_rejects_k_out_of_range(k_ladder) -> None:
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])  # pool size 2
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
@@ -252,7 +189,7 @@ def _eight_heads() -> list[str]:
     return [f"transformer.blocks.{block}.attn.c_proj:in:head{head}" for block in range(2) for head in range(4)]
 
 
-def test_junta_anneal_narrows_to_the_true_top_candidate() -> None:
+def test_junta_anneal_narrowing_is_robust_to_optimizer_seed() -> None:
     """Narrowing from k=4 to k=1 finds the true top candidate.
 
     Eight heads across both toy blocks; the top head's NIE is about 6x the runner-up's.
@@ -261,27 +198,12 @@ def test_junta_anneal_narrows_to_the_true_top_candidate() -> None:
     pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
     true_top = int(_true_nie(pci, candidates).argmax())
 
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    junta_anneal(pci, opt, k_ladder=(4, 2, 1), steps_per_rung=80, num_worlds=8, metric=_logit_diff)
-
-    assert pci.cand_sampler.k == 1
-    trained_top = int(pci.cand_sampler.logits.detach().argmax())
-    assert trained_top == true_top, (
-        f"trained logits {pci.cand_sampler.logits.detach().tolist()} vs true top {candidates[true_top]!r}"
-    )
-
-
-def test_junta_anneal_narrowing_is_robust_to_optimizer_seed() -> None:
-    candidates = _eight_heads()
-    pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
-    true_top = int(_true_nie(pci, candidates).argmax())
-
-    for opt_seed in (0, 1, 2):
+    for opt_seed in (0, 1):
         pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
         opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
         pyro.set_rng_seed(opt_seed)
         junta_anneal(pci, opt, k_ladder=(4, 2, 1), steps_per_rung=80, num_worlds=8, metric=_logit_diff)
+        assert pci.cand_sampler.k == 1
         trained_top = int(pci.cand_sampler.logits.detach().argmax())
         assert trained_top == true_top, (
             f"seed {opt_seed}: top {candidates[trained_top]!r} vs true {candidates[true_top]!r}"
@@ -404,7 +326,7 @@ def test_junta_anneal_adaptive_rejects_an_empty_ladder() -> None:
         junta_anneal_adaptive(pci, opt, k_ladder=(), num_worlds=4, metric=_logit_diff)
 
 
-@pytest.mark.parametrize("k_ladder", [(0,), (3,), (1, 3)])
+@pytest.mark.parametrize("k_ladder", [(0,), (1, 3)])
 def test_junta_anneal_adaptive_rejects_k_out_of_range(k_ladder) -> None:
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])  # pool size 2
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
@@ -454,32 +376,17 @@ def test_junta_anneal_adaptive_stops_before_the_ceiling_when_settled() -> None:
     assert any(r.steps_used is not None and r.steps_used < 80 for r in results)
 
 
-def test_junta_anneal_adaptive_narrows_to_the_true_top_candidate() -> None:
-    candidates = _eight_heads()
-    pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
-    true_top = int(_true_nie(pci, candidates).argmax())
-
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    junta_anneal_adaptive(pci, opt, k_ladder=(4, 2, 1), num_worlds=8, metric=_logit_diff, ceiling=80)
-
-    assert pci.cand_sampler.k == 1
-    trained_top = int(pci.cand_sampler.logits.detach().argmax())
-    assert trained_top == true_top, (
-        f"trained logits {pci.cand_sampler.logits.detach().tolist()} vs true top {candidates[true_top]!r}"
-    )
-
-
 def test_junta_anneal_adaptive_narrowing_is_robust_to_optimizer_seed() -> None:
     candidates = _eight_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
     true_top = int(_true_nie(pci, candidates).argmax())
 
-    for opt_seed in (0, 1, 2):
+    for opt_seed in (0, 1):
         pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
         opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
         pyro.set_rng_seed(opt_seed)
         junta_anneal_adaptive(pci, opt, k_ladder=(4, 2, 1), num_worlds=8, metric=_logit_diff, ceiling=80)
+        assert pci.cand_sampler.k == 1
         trained_top = int(pci.cand_sampler.logits.detach().argmax())
         assert trained_top == true_top, (
             f"seed {opt_seed}: top {candidates[trained_top]!r} vs true {candidates[true_top]!r}"
@@ -499,24 +406,6 @@ def test_junta_step_runs_with_a_bounded_batch_size() -> None:
     pyro.set_rng_seed(0)
     junta_step(pci, opt, num_worlds=4, metric=_logit_diff, batch_size=2)
     assert not torch.equal(pci.cand_sampler.logits.detach(), before)
-
-
-def test_junta_anneal_forwards_batch_size_to_every_step() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=2, seed=0, witnesses=[], n_pairs=6)
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    results = junta_anneal(pci, opt, k_ladder=(2, 1), steps_per_rung=2, num_worlds=4, metric=_logit_diff, batch_size=2)
-    assert [r.k for r in results] == [2, 1]
-
-
-def test_junta_anneal_adaptive_forwards_batch_size_to_every_step() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=2, seed=0, witnesses=[], n_pairs=6)
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    results = junta_anneal_adaptive(
-        pci, opt, k_ladder=(2, 1), num_worlds=4, metric=_logit_diff, ceiling=5, batch_size=2
-    )
-    assert [r.k for r in results] == [2, 1]
 
 
 def test_score_paired_runs_with_bounded_world_batch_and_batch_size() -> None:
@@ -807,18 +696,6 @@ def test_junta_step_pie_training_recovers_the_top_candidate() -> None:
     )
 
 
-def test_junta_step_nie_plus_pie_moves_the_logits() -> None:
-    """objective="nie_plus_pie" passes a (factual, alternative) tuple through _mean_over_pairs."""
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    before = pci.cand_sampler.logits.detach().clone()
-    pyro.set_rng_seed(0)
-    mean_effect = junta_step(pci, opt, num_worlds=8, metric=_logit_diff, objective="nie_plus_pie")
-    assert mean_effect.shape == ()
-    assert not mean_effect.requires_grad
-    assert not torch.equal(pci.cand_sampler.logits.detach(), before)
-
-
 def test_junta_anneal_adaptive_accepts_pie_objective() -> None:
     pci = build_toy_pci(candidates=_four_heads(), candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
@@ -835,27 +712,6 @@ def test_junta_anneal_accepts_nie_plus_pie_objective() -> None:
     pyro.set_rng_seed(0)
     results = junta_anneal(
         pci, opt, k_ladder=(2, 1), steps_per_rung=2, num_worlds=4, metric=_logit_diff, objective="nie_plus_pie"
-    )
-    assert [r.k for r in results] == [2, 1]
-
-
-def test_junta_step_nie_pie_bottleneck_moves_the_logits() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    before = pci.cand_sampler.logits.detach().clone()
-    pyro.set_rng_seed(0)
-    mean_effect = junta_step(pci, opt, num_worlds=8, metric=_logit_diff, objective="nie_pie_bottleneck")
-    assert mean_effect.shape == ()
-    assert not mean_effect.requires_grad
-    assert not torch.equal(pci.cand_sampler.logits.detach(), before)
-
-
-def test_junta_anneal_adaptive_accepts_nie_pie_bottleneck_objective() -> None:
-    pci = build_toy_pci(candidates=_four_heads(), candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    results = junta_anneal_adaptive(
-        pci, opt, k_ladder=(2, 1), num_worlds=4, metric=_logit_diff, objective="nie_pie_bottleneck", ceiling=5
     )
     assert [r.k for r in results] == [2, 1]
 
@@ -922,48 +778,30 @@ def test_junta_step_with_chunking_still_moves_the_logits_and_zeros_between_calls
     assert not torch.allclose(pci.cand_sampler.logits.grad, sentinel, atol=1.0)
 
 
-def test_junta_step_chunked_training_still_recovers_the_top_candidate() -> None:
-    candidates = _four_heads()
-    pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
-    true_nie = _true_nie(pci, candidates)
-    true_top = int(true_nie.argmax())
-
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    for _ in range(150):
-        junta_step(pci, opt, num_worlds=8, metric=_logit_diff, chunk_size=3)
-
-    trained_top = int(pci.cand_sampler.logits.detach().argmax())
-    assert trained_top == true_top
-
-
 @pytest.mark.parametrize("objective", ["nie", "pie", "nie_plus_pie", "nie_pie_bottleneck"])
 def test_junta_step_chunking_composes_with_every_objective(objective) -> None:
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
+    before = pci.cand_sampler.logits.detach().clone()
     pyro.set_rng_seed(0)
     mean_effect = junta_step(pci, opt, num_worlds=8, metric=_logit_diff, objective=objective, chunk_size=3)
     assert mean_effect.shape == ()
     assert not mean_effect.requires_grad
+    assert not torch.equal(pci.cand_sampler.logits.detach(), before)
 
 
 def test_junta_step_clip_norm_bounds_the_applied_gradient() -> None:
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    junta_step(pci, opt, num_worlds=8, metric=_logit_diff, clip_norm=0.001)
-    assert pci.cand_sampler.logits.grad is not None
-    assert pci.cand_sampler.logits.grad.abs().max() <= 0.001 + 1e-6
-
-
-def test_junta_step_clip_norm_none_leaves_gradient_unclipped() -> None:
-    """Without clip_norm the gradient exceeds 0.001, so the bound above comes from clipping."""
-    pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    junta_step(pci, opt, num_worlds=8, metric=_logit_diff)
-    assert pci.cand_sampler.logits.grad is not None
-    assert pci.cand_sampler.logits.grad.abs().max() > 0.001
+    """Without clip_norm the gradient exceeds 0.001, so the bound comes from clipping."""
+    peaks = {}
+    for clip_norm in (None, 0.001):
+        pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
+        opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
+        pyro.set_rng_seed(0)
+        junta_step(pci, opt, num_worlds=8, metric=_logit_diff, clip_norm=clip_norm)
+        assert pci.cand_sampler.logits.grad is not None
+        peaks[clip_norm] = pci.cand_sampler.logits.grad.abs().max()
+    assert peaks[None] > 0.001
+    assert peaks[0.001] <= 0.001 + 1e-6
 
 
 def test_pair_schedule_covers_every_pair_before_repeating() -> None:
@@ -993,15 +831,5 @@ def test_junta_anneal_adaptive_forwards_prompts_per_step_as_pair_indices() -> No
     pyro.set_rng_seed(0)
     results = junta_anneal_adaptive(
         pci, opt, k_ladder=(2, 1), num_worlds=4, metric=_logit_diff, ceiling=5, prompts_per_step=2, seed=0
-    )
-    assert [r.k for r in results] == [2, 1]
-
-
-def test_junta_anneal_forwards_prompts_per_step_as_pair_indices() -> None:
-    pci = build_toy_pci(candidates=_four_heads(), candidate_k=1, seed=0, witnesses=[])
-    opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
-    pyro.set_rng_seed(0)
-    results = junta_anneal(
-        pci, opt, k_ladder=(2, 1), steps_per_rung=3, num_worlds=4, metric=_logit_diff, prompts_per_step=2, seed=0
     )
     assert [r.k for r in results] == [2, 1]

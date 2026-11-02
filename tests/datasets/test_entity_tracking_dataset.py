@@ -37,15 +37,11 @@ def test_extract_v1_single_item():
     assert result["answer"] == " shoe"
     assert result["queried_box"] == "3"
     assert result["prefix"].endswith("Box 3 contains the ")
+    assert "Move the shoe" in result["prefix"]
 
 
 def test_extract_v1_multi_item_returns_none():
     assert _extract_entity_tracking_v1_record(_V1_MULTI) is None
-
-
-def test_extract_v1_full_prefix_includes_operations():
-    result = _extract_entity_tracking_v1_record(_V1_SINGLE)
-    assert "Move the shoe" in result["prefix"]
 
 
 _V2_SINGLE = "The document is in Box X, the pot is in Box T, the magnet is in Box A. Box X contains the document."
@@ -59,10 +55,6 @@ def test_extract_v2_single_item():
     assert result["answer"] == " document"
     assert result["queried_box"] == "X"
     assert result["prefix"].endswith("Box X contains the ")
-
-
-def test_extract_v2_includes_full_context():
-    result = _extract_entity_tracking_v2_record(_V2_SINGLE)
     assert "The document is in Box X" in result["prefix"]
 
 
@@ -89,20 +81,12 @@ _PAIR_RECORDS = [
 ]
 
 
-def test_make_entity_tracking_pairs_count():
+def test_make_entity_tracking_pairs():
+    """One pair per box, both halves query the same box, and each carries the other's answer."""
     clean, alt = _make_entity_tracking_pairs(_PAIR_RECORDS, seed=0)
     assert len(clean) == len(alt) == 2
-
-
-def test_make_entity_tracking_pairs_same_queried_box():
-    clean, alt = _make_entity_tracking_pairs(_PAIR_RECORDS, seed=0)
     for c, a in zip(clean, alt):
         assert c["queried_box"] == a["queried_box"]
-
-
-def test_make_entity_tracking_pairs_cross_paired_answer():
-    clean, alt = _make_entity_tracking_pairs(_PAIR_RECORDS, seed=0)
-    for c, a in zip(clean, alt):
         assert c["paired_answer"] == a["answer"]
         assert a["paired_answer"] == c["answer"]
 

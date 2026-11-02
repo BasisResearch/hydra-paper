@@ -10,8 +10,6 @@ Deselect with ``-m "not qwen2"``; excluded from ``make test`` like ``qwen3``.
 import pytest
 import torch
 
-from hydra.models.qwen2 import RankAgnosticQwen2Attention
-
 pytestmark = [pytest.mark.qwen2, pytest.mark.xdist_group(name="qwen2")]
 
 # Varying lengths, so a position-dependent bug in the world-safe position_ids
@@ -21,19 +19,6 @@ _LOGIT_MATCH_PROMPTS = [
     "Water boils at a temperature of",
     "Alice gave the ball to Bob, and then Bob gave the ball to",
 ]
-
-
-def test_rank_agnostic_patch_swaps_every_attention_module(rank_agnostic_qwen2):
-    attns = [m for m in rank_agnostic_qwen2.modules() if isinstance(m, RankAgnosticQwen2Attention)]
-    assert len(attns) == rank_agnostic_qwen2.config.num_hidden_layers
-
-
-def test_rank_agnostic_patch_preserves_weights(stock_qwen2, rank_agnostic_qwen2):
-    stock_sd = stock_qwen2.state_dict()
-    ra_sd = rank_agnostic_qwen2.state_dict()
-    assert stock_sd.keys() == ra_sd.keys()
-    for key in stock_sd:
-        torch.testing.assert_close(ra_sd[key], stock_sd[key], atol=0, rtol=0)
 
 
 def test_rank_agnostic_patch_logits_match_stock(stock_qwen2, rank_agnostic_qwen2, qwen2_tokenizer):

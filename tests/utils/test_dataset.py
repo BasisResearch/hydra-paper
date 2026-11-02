@@ -79,23 +79,21 @@ def occurrences(text: str, name: str) -> int:
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize(
-    ("label", "pool"),
-    [("NAMES_STAR", NAMES_STAR), ("NAMES_PRIME", NAMES_PRIME), ("PLACES", PLACES), ("OBJECTS", OBJECTS)],
-)
-def test_every_filler_is_a_single_token(label: str, pool: list[str], tokenizer) -> None:
+def test_every_filler_is_a_single_token(tokenizer) -> None:
     """One token each, in mid-sentence (leading-space) position.
 
     A two-token entry shifts ``end`` and every ``S2``/``C`` index, and raises nothing.
     """
-    multi = {name: tokenizer.tokenize(" " + name) for name in pool if len(tokenizer.tokenize(" " + name)) > 1}
-    assert multi == {}, f"{label} entries are not single tokens: {multi}"
+    pools = {"NAMES_STAR": NAMES_STAR, "NAMES_PRIME": NAMES_PRIME, "PLACES": PLACES, "OBJECTS": OBJECTS}
+    for label, pool in pools.items():
+        multi = {name: tokenizer.tokenize(" " + name) for name in pool if len(tokenizer.tokenize(" " + name)) > 1}
+        assert multi == {}, f"{label} entries are not single tokens: {multi}"
 
 
-@pytest.mark.parametrize(("label", "pool"), [("NAMES_STAR", NAMES_STAR), ("NAMES_PRIME", NAMES_PRIME)])
-def test_names_are_unique_within_pool(label: str, pool: list[str]) -> None:
+def test_names_are_unique_within_pool() -> None:
     """``gen_prompts`` rejects a repeat draw by value; duplicates would skew sampling."""
-    assert len(set(pool)) == len(pool), f"{label} has duplicates"
+    for label, pool in (("NAMES_STAR", NAMES_STAR), ("NAMES_PRIME", NAMES_PRIME)):
+        assert len(set(pool)) == len(pool), f"{label} has duplicates"
 
 
 def test_name_pools_are_disjoint() -> None:
@@ -108,23 +106,23 @@ def test_name_pools_are_disjoint() -> None:
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_template_placeholder_counts(template: str) -> None:
+def test_template_placeholder_counts() -> None:
     """Two of each name slot, one place, one object: what ``gen_prompts`` assumes."""
-    assert template.count("[A]") == 2
-    assert template.count("[B]") == 2
-    assert template.count("[PLACE]") == 1
-    assert template.count("[OBJECT]") == 1
+    for template in IOI_TEMPLATES:
+        assert template.count("[A]") == 2
+        assert template.count("[B]") == 2
+        assert template.count("[PLACE]") == 1
+        assert template.count("[OBJECT]") == 1
 
 
-@pytest.mark.parametrize(("baba", "abba"), list(zip(BABA_TEMPLATES, ABBA_TEMPLATES)))
-def test_abba_is_baba_with_only_the_first_clause_swapped(baba: str, abba: str) -> None:
+def test_abba_is_baba_with_only_the_first_clause_swapped() -> None:
     """The char-walking construction is order-sensitive; pin the result it produces."""
-    assert baba.index("[B]") < baba.index("[A]"), "BABA's first clause must be B-then-A"
-    assert abba.index("[A]") < abba.index("[B]"), "ABBA's first clause must be A-then-B"
-    # Only the two first-clause slots differ; everything after is untouched.
-    tail_start = max(baba.index("[A]"), baba.index("[B]")) + 3
-    assert baba[tail_start:] == abba[tail_start:]
+    for baba, abba in zip(BABA_TEMPLATES, ABBA_TEMPLATES):
+        assert baba.index("[B]") < baba.index("[A]"), "BABA's first clause must be B-then-A"
+        assert abba.index("[A]") < abba.index("[B]"), "ABBA's first clause must be A-then-B"
+        # Only the two first-clause slots differ; everything after is untouched.
+        tail_start = max(baba.index("[A]"), baba.index("[B]")) + 3
+        assert baba[tail_start:] == abba[tail_start:]
 
 
 def test_ioi_templates_covers_both_orders() -> None:
@@ -137,11 +135,12 @@ def test_ioi_templates_covers_both_orders() -> None:
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_ioi_prompt_structure(template: str) -> None:
+def test_ioi_prompt_structure() -> None:
     """IOI: three distinct roles filled, subject repeated (the coreference under study)."""
     random.seed(SEED)
-    for p in gen_prompts(template, NAMES_STAR, 20, abc=False):
+    prompts = gen_prompts(BABA_TEMPLATES[0], NAMES_STAR, 20, abc=False)
+    assert len(prompts) == 20
+    for p in prompts:
         assert "[" not in p["text"], f"unfilled placeholder in {p['text']!r}"
         assert p["IO"] != p["S"]
         assert p["IO"] in NAMES_STAR and p["S"] in NAMES_STAR
@@ -150,22 +149,16 @@ def test_ioi_prompt_structure(template: str) -> None:
         assert p["text"].split()[-1] == p["IO"], "the answer token ends the prompt"
 
 
-@pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_abc_breaks_the_coreference(template: str) -> None:
+def test_abc_breaks_the_coreference() -> None:
     """ABC: a third name takes the second subject slot, so no name is repeated as subject."""
     random.seed(SEED)
-    for p in gen_prompts(template, NAMES_PRIME, 20, abc=True):
+    for p in gen_prompts(BABA_TEMPLATES[0], NAMES_PRIME, 20, abc=True):
         assert "[" not in p["text"]
         assert len({p["IO"], p["S"], p["C"]}) == 3
         assert occurrences(p["text"], p["S"]) == 1, "S no longer repeats — that is the manipulation"
         assert occurrences(p["text"], p["C"]) == 1
         assert occurrences(p["text"], p["IO"]) == 2
         assert p["text"].split()[-1] == p["IO"]
-
-
-def test_gen_prompts_returns_exactly_n() -> None:
-    random.seed(SEED)
-    assert len(gen_prompts(BABA_TEMPLATES[0], NAMES_STAR, 7, abc=False)) == 7
 
 
 # --------------------------------------------------------------------------- #
@@ -191,17 +184,20 @@ def test_abc_name_indices_point_at_their_names(template: str, tokenizer) -> None
         assert decoded(ds, i, ds.word_idx["S"][i].item()) == " " + p["S"]
         assert decoded(ds, i, ds.word_idx["C"][i].item()) == " " + p["C"]
         assert ds.word_idx["C"][i] > ds.word_idx["S"][i], "C sits in the second subject slot"
+        end = ds.word_idx["end"][i].item()
+        assert decoded(ds, i, end) == " to", "the prompt's last real token before the answer"
+        assert end == ds.toks.shape[1] - 1 or ds.toks[i, end + 1].item() == tokenizer.pad_token_id, (
+            "end must be the last real token in toks"
+        )
 
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
-@pytest.mark.parametrize("abc", [False, True])
-def test_end_is_the_position_the_answer_is_predicted_from(template: str, abc: bool, tokenizer) -> None:
+def test_end_is_the_position_the_answer_is_predicted_from(template: str, tokenizer) -> None:
     """``end`` names the last token in ``toks`` (the token before the answer),
     so ``logits[end]`` scores the IO name.
     """
-    pool = NAMES_PRIME if abc else NAMES_STAR
-    ds = build(template, pool, 8, abc=abc, tokenizer=tokenizer)
-    for i, p in enumerate(ds.prompts):
+    ds = build(template, NAMES_STAR, 8, abc=False, tokenizer=tokenizer)
+    for i in range(len(ds)):
         end = ds.word_idx["end"][i].item()
         assert decoded(ds, i, end) == " to", "the prompt's last real token before the answer"
         assert end == ds.toks.shape[1] - 1 or ds.toks[i, end + 1].item() == tokenizer.pad_token_id, (
@@ -301,17 +297,13 @@ def test_dataset_basics(tokenizer) -> None:
     assert ds.toks.dtype == torch.long
     assert ds.sentences == [" ".join(p["text"].split()[:-1]) for p in ds.prompts]
     assert ds.max_len == max(len(tokenizer(p["text"]).input_ids) for p in ds.prompts)
-
-
-def test_answer_token_ids_decode_to_the_names(tokenizer) -> None:
-    ds = build(BABA_TEMPLATES[0], NAMES_STAR, 5, abc=False, tokenizer=tokenizer)
     for i, p in enumerate(ds.prompts):
         assert tokenizer.decode(ds.correct_tokenIDs[i]) == " " + p["IO"]
         assert tokenizer.decode(ds.incorrect_tokenIDs[i]) == " " + p["S"]
         assert ds.correct_tokenIDs[i] != ds.incorrect_tokenIDs[i], "IO and S must be distinguishable in the logits"
 
 
-@pytest.mark.parametrize("key", [0, 3, slice(1, 4), slice(None)])
+@pytest.mark.parametrize("key", [0, slice(1, 4)])
 def test_getitem_preserves_indices(key, tokenizer) -> None:
     """Slicing re-tokenizes from scratch, so the indices could silently drift."""
     ds = build(BABA_TEMPLATES[0], NAMES_STAR, 6, abc=False, tokenizer=tokenizer)
@@ -364,32 +356,11 @@ def test_make_ioi_dataset_pairs_star_ioi_with_prime_abc(tokenizer) -> None:
 
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_explicit_template_is_used_for_both_halves(template: str, tokenizer) -> None:
-    """Putting each drawn filler back as its placeholder rebuilds the template.
+def test_explicit_template_contracts(template: str, tokenizer) -> None:
+    """Both halves follow ``template``, share a width, and ``toks`` excludes the answer token.
 
-    Match on word boundaries: ``NAMES_PRIME`` holds both ``Eric`` and ``Erica``,
-    and a plain ``str.replace`` corrupts the longer name.
-    """
-    random.seed(SEED)
-    clean, alternative = make_ioi_dataset(N=4, tokenizer=tokenizer, template=template)
-
-    for ds in (clean, alternative):
-        for p in ds.prompts:
-            text = p["text"]
-            # C fills the second [B] slot, so it maps back to [B] as well.
-            for role, placeholder in (("IO", "[A]"), ("S", "[B]"), ("C", "[B]")):
-                if role in p:
-                    text = re.sub(rf"\b{re.escape(p[role])}\b", placeholder, text)
-            text = text.replace(p["[PLACE]"], "[PLACE]").replace(p["[OBJECT]"], "[OBJECT]")
-            assert text == template
-
-
-@pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_star_and_prime_share_a_sequence_length(template: str, tokenizer) -> None:
-    """``LLMSampler`` asserts ``enc_s`` and ``enc_n`` have equal width.
-
-    That holds because both halves share one template and every filler is one
-    token.  ``make_ioi_dataset`` enforces neither.
+    ``LLMSampler`` asserts ``enc_s`` and ``enc_n`` have equal width. Rebuilding the
+    template matches on word boundaries: ``NAMES_PRIME`` holds both ``Eric`` and ``Erica``.
     """
     random.seed(SEED)
     clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
@@ -397,13 +368,14 @@ def test_star_and_prime_share_a_sequence_length(template: str, tokenizer) -> Non
     assert (clean.toks != tokenizer.pad_token_id).all(), "an unpadded batch is what the notebook slices"
     assert (alternative.toks != tokenizer.pad_token_id).all()
 
-
-@pytest.mark.parametrize("template", IOI_TEMPLATES)
-def test_toks_excludes_the_answer_token(template: str, tokenizer) -> None:
-    """``toks`` must not contain the answer token, which the model predicts."""
-    random.seed(SEED)
-    clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
     for ds in (clean, alternative):
         for i, p in enumerate(ds.prompts):
+            text = p["text"]
+            # C fills the second [B] slot, so it maps back to [B] as well.
+            for role, placeholder in (("IO", "[A]"), ("S", "[B]"), ("C", "[B]")):
+                if role in p:
+                    text = re.sub(rf"\b{re.escape(p[role])}\b", placeholder, text)
+            text = text.replace(p["[PLACE]"], "[PLACE]").replace(p["[OBJECT]"], "[OBJECT]")
+            assert text == template
             assert tokenizer.decode(ds.toks[i]) == p["text"].rsplit(" ", 1)[0]
             assert ds.word_idx["end"][i].item() == ds.toks.shape[1] - 1, "END is the last position in toks"

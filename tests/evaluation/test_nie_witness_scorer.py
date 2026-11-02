@@ -9,7 +9,7 @@ in real training data (Qwen sva L0.h14, GPT-2 ioi L10.h7).
 
 import torch
 
-from hydra.evaluation.nie_witness_scorer import GRADIENT_READOUT_CAP, gradient_readout_scores, training_readout_scores
+from hydra.evaluation.nie_witness_scorer import gradient_readout_scores, training_readout_scores
 from hydra.learning.junta import JuntaTrace
 
 
@@ -95,14 +95,6 @@ def test_matches_a_hand_computed_value_on_a_tiny_trace() -> None:
 
     scores = gradient_readout_scores(_trace(logit_grad), cap=cap)
     torch.testing.assert_close(scores, expected)
-
-
-def test_default_cap_matches_the_module_constant() -> None:
-    logit_grad = -torch.randn(6, 3)
-    torch.testing.assert_close(
-        gradient_readout_scores(_trace(logit_grad)),
-        gradient_readout_scores(_trace(logit_grad), cap=GRADIENT_READOUT_CAP),
-    )
 
 
 def test_all_zero_gradient_scores_every_candidate_zero() -> None:

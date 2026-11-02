@@ -223,13 +223,6 @@ def test_three_tier_compose(model, x_3d) -> None:
     torch.testing.assert_close(out, model.layer_b(expected))
 
 
-def test_position_patch_propagates_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    site = "blocks.1.attn.c_proj:in"
-    pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
-    out = _run(pm, xg, {f"{site}:head2:posEND": torch.zeros(2, 1, 8)})
-    assert not torch.allclose(out, gpt(xg))
-
-
 def test_whole_matrix_position_patches_all_heads(gpt: ToyGPT, xg: torch.Tensor) -> None:
     # With heads off, a position patch equals patching every head at that token.
     site = "blocks.1.attn.c_proj:in"

@@ -54,7 +54,6 @@ from hydra.models.qwen2 import RankAgnosticQwen2Attention
 from hydra.models.qwen2 import make_rank_agnostic as qwen2_patch
 from hydra.models.qwen3 import RankAgnosticQwen3Attention
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_patch
-from hydra.utils.heads import ARCH_REGISTRY
 from hydra.utils.wrapper import as_pyro_model
 from tests.graph.conftest import trace_value
 
@@ -203,38 +202,6 @@ def _token_ids() -> torch.Tensor:
     return torch.randint(0, VOCAB, (1, 4))
 
 
-def test_rank_agnostic_attention_is_registered(arch: Arch) -> None:
-    """The registry keys on class name, so the subclass needs its own entry.
-
-    Without it every attention projection gets no head geometry and expand_heads
-    produces no head nodes.
-    """
-    assert arch.agnostic_attn.__name__ in ARCH_REGISTRY
-    assert ARCH_REGISTRY[arch.agnostic_attn.__name__] is ARCH_REGISTRY[arch.stock_attn]
-
-
-def test_rank_agnostic_logits_match_stock(arch: Arch) -> None:
-    """Patching rewrites only axis arguments, so rank-3 input is unchanged.
-
-    A model left on SDPA fails here: the patched eager kernel gets no causal
-    mask and attends forward in time.
-    """
-    ids = _token_ids()
-    with torch.no_grad():
-        stock = _model(arch, False)(ids).logits
-        agnostic = _model(arch, True)(ids).logits
-    assert torch.allclose(stock, agnostic, atol=1e-5)
-
-
-def test_rank_agnostic_forces_eager_attention(arch: Arch) -> None:
-    """Only the eager kernel broadcasts leading world dims, and it makes the Llama-family causal mask."""
-    model = _model(arch, True)
-    for module in model.modules():
-        config = getattr(module, "config", None)
-        if config is not None:
-            assert config._attn_implementation == "eager"
-
-
 def test_rank_agnostic_graph_is_identical_to_stock(arch: Arch) -> None:
     ids = _token_ids()
     stock = build_causal_graph(_model(arch, False), ids, expand_heads=True)
@@ -246,10 +213,15 @@ def test_rank_agnostic_graph_is_identical_to_stock(arch: Arch) -> None:
 
 
 def test_rank_agnostic_attention_swap_preserves_head_geometry(arch: Arch) -> None:
-    """Head specs come from the parent attention module, whose class changed."""
+    """Head specs come from the parent attention module, whose class changed.
+
+    Omitting the example input gives the same edges, since the first leaf is an
+    nn.Embedding and the inferred dummy is random token ids.
+    """
     model = _model(arch, True)
     assert isinstance(arch.attn_of(model), arch.agnostic_attn)
     graph = build_causal_graph(model, _token_ids(), expand_heads=True)
+    assert set(build_causal_graph(model, expand_heads=True).edges) == set(graph.edges)
 
     projection = graph.nodes[arch.separable]
     assert projection["head_spec_in"] is not None
@@ -270,14 +242,6 @@ def test_rank_agnostic_graph_does_not_keep_the_model_alive(arch: Arch) -> None:
     del model
     gc.collect()
     assert ref() is None
-
-
-def test_rank_agnostic_omitted_example_input_matches_explicit(arch: Arch) -> None:
-    """The first leaf of either model is an nn.Embedding, so the inferred dummy is random token ids."""
-    model = _model(arch, True)
-    explicit = build_causal_graph(model, _token_ids(), expand_heads=True)
-    inferred = build_causal_graph(model, expand_heads=True)
-    assert set(inferred.edges) == set(explicit.edges)
 
 
 def test_graph_head_node_is_a_valid_do_target(arch: Arch) -> None:

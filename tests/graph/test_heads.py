@@ -50,9 +50,6 @@ def test_expand_heads_true_matches_manual_expand_heads() -> None:
     assert set(via_param.nodes) == set(via_manual.nodes)
     assert set(via_param.edges) == set(via_manual.edges)
 
-
-def test_expand_heads_true_with_split_heads_matches_manual_expand_heads() -> None:
-    model, token_ids = _gpt2_model_and_input()
     override = {"transformer.h.0.attn.c_proj:in": [1]}
     via_param = build_causal_graph(model, token_ids, expand_heads=True, split_heads=override)
     via_manual = expand_heads(build_causal_graph(model, token_ids), split_heads=override)
@@ -111,12 +108,6 @@ def test_split_heads_explicit_headspec_for_unregistered_architecture(x: torch.Te
     assert _head_nodes(expanded) == {"layer_a:out:head0", "layer_a:out:head1"}
 
 
-def test_split_heads_wrong_geometry_raises(x: torch.Tensor) -> None:
-    graph = build_causal_graph(SequentialModel(), x)
-    with pytest.raises(ValueError, match="layer_a:out"):
-        expand_heads(graph, split_heads={"layer_a:out": HeadSpec(n_heads=3, head_dim=2)})
-
-
 def test_split_heads_skips_validation_for_unrecognized_module_type(x: torch.Tensor) -> None:
     graph = build_causal_graph(UnvalidatedWidthModel(), x)
     # head_dim=1000 doesn't match nn.LayerNorm(4)'s width, so not raising shows
@@ -150,12 +141,6 @@ def test_split_heads_headspec_and_indices_tuple(x: torch.Tensor) -> None:
     assert _head_nodes(expanded) == {"layer_a:out:head0"}
 
 
-def test_split_heads_unmatched_key_raises(x: torch.Tensor) -> None:
-    graph = build_causal_graph(SequentialModel(), x)
-    with pytest.raises(ValueError, match="nonexistent"):
-        expand_heads(graph, split_heads={"nonexistent:out": None})
-
-
 def test_expand_heads_does_not_mutate_input(x: torch.Tensor) -> None:
     graph = build_causal_graph(SequentialModel(), x)
     expand_heads(graph, split_heads={"layer_a:out": HeadSpec(n_heads=2, head_dim=2)})
@@ -175,15 +160,7 @@ def test_expand_heads_head_node_inherits_ancestry_and_descendants(x: torch.Tenso
     # goes from layer_b to the head site.
     assert expanded.has_edge("layer_b", "layer_b:out:head0")
     assert not expanded.has_edge("layer_b:out:head0", "layer_b")
-
-
-def test_output_side_head_does_not_precede_its_own_module(x: torch.Tensor) -> None:
-    graph = build_causal_graph(SequentialModel(), x)
-    expanded = expand_heads(graph, split_heads={"layer_b:out": HeadSpec(n_heads=2, head_dim=2)})
-
-    assert not expanded.has_edge("layer_b:out:head0", "layer_b")
     assert "layer_b:out:head0" not in nx.ancestors(expanded, "layer_b")
-    assert expanded.has_edge("layer_b", "layer_b:out:head0")
 
 
 def test_expand_heads_no_edge_between_sibling_heads(x: torch.Tensor) -> None:
@@ -224,27 +201,39 @@ def test_real_toy_gpt_matches_gpt2_style_head_pattern() -> None:
     assert not any("mlp" in n for n in head_nodes)
 
 
-def test_out_of_range_head_index_raises(x: torch.Tensor) -> None:
-    graph = build_causal_graph(SequentialModel(), x)
-    with pytest.raises(ValueError, match="layer_a:out"):
-        expand_heads(graph, split_heads={"layer_a:out": [99]})
+def _sequential_model_and_input():
+    return SequentialModel(), torch.randn(2, 4)
 
 
-def test_split_heads_wrong_side_explicit_key_raises() -> None:
-    model, token_ids = _gpt2_model_and_input()
-    graph = build_causal_graph(model, token_ids)
-    with pytest.raises(ValueError, match="c_proj:out"):
-        expand_heads(graph, split_heads={"transformer.h.0.attn.c_proj:out": [0]})
-
-
-def test_out_of_range_head_index_on_resolvable_site_raises() -> None:
-    # c_proj:in resolves to a real HeadSpec here, unlike SequentialModel's
-    # Linear layers in test_out_of_range_head_index_raises, so this hits the
-    # empty-column_sites raise.
-    model, token_ids = _gpt2_model_and_input()
-    graph = build_causal_graph(model, token_ids)
-    with pytest.raises(ValueError, match="c_proj:in"):
-        expand_heads(graph, split_heads={"transformer.h.0.attn.c_proj:in": [99]})
+@pytest.mark.parametrize(
+    ("build", "split_heads", "match"),
+    [
+        pytest.param(
+            _sequential_model_and_input,
+            {"layer_a:out": HeadSpec(n_heads=3, head_dim=2)},
+            "layer_a:out",
+            id="wrong_geometry",
+        ),
+        pytest.param(_sequential_model_and_input, {"nonexistent:out": None}, "nonexistent", id="unmatched_key"),
+        pytest.param(_sequential_model_and_input, {"layer_a:out": [99]}, "layer_a:out", id="out_of_range_index"),
+        pytest.param(
+            _gpt2_model_and_input, {"transformer.h.0.attn.c_proj:out": [0]}, "c_proj:out", id="wrong_side_key"
+        ),
+        # c_proj:in resolves to a real HeadSpec, unlike SequentialModel's Linear
+        # layers, so this hits the empty-column_sites raise.
+        pytest.param(
+            _gpt2_model_and_input,
+            {"transformer.h.0.attn.c_proj:in": [99]},
+            "c_proj:in",
+            id="out_of_range_index_on_resolvable_site",
+        ),
+    ],
+)
+def test_expand_heads_raises(build, split_heads: dict, match: str) -> None:
+    model, example_input = build()
+    graph = build_causal_graph(model, example_input)
+    with pytest.raises(ValueError, match=match):
+        expand_heads(graph, split_heads=split_heads)
 
 
 def test_expand_heads_twice_raises_error(x: torch.Tensor) -> None:

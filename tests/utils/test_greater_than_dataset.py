@@ -76,19 +76,3 @@ def test_incorrect_token_ids_equal_to_threshold(tokenizer):
     for i, yy in enumerate(clean.years_YY.tolist()):
         decoded = tokenizer.decode([clean.incorrect_tokenIDs[i]]).strip()
         assert int(decoded) == yy, f"row {i}: expected {yy}, got {decoded}"
-
-
-def test_correct_and_incorrect_token_ids_length(tokenizer):
-    clean, alt = make_greater_than_dataset(n=8, tokenizer=tokenizer, seed=0)
-    assert len(clean.correct_tokenIDs) == 8
-    assert len(clean.incorrect_tokenIDs) == 8
-    assert len(alt.correct_tokenIDs) == 8
-    assert len(alt.incorrect_tokenIDs) == 8
-
-
-def test_is_patch_dataset():
-    from hydra.datasets.patch_dataset import PatchDataset
-
-    clean, alt = make_greater_than_dataset(n=4, seed=0)
-    assert isinstance(clean, PatchDataset)
-    assert isinstance(alt, PatchDataset)

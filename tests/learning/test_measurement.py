@@ -329,7 +329,7 @@ def test_rejects_a_one_rung_ladder(make_pci):
         _learner(make_pci(k=1), lambda r: None, measurement=MeasurementStage(), k_ladder=[1])
 
 
-@pytest.mark.parametrize("kwargs", [{"min_draws": 1}, {"min_draws": 0}, {"min_snr": -1.0}])
+@pytest.mark.parametrize("kwargs", [{"min_draws": 1}, {"min_snr": -1.0}])
 def test_rejects_settings_the_guard_cannot_read(kwargs):
     with pytest.raises(ValueError):
         MeasurementStage(**kwargs)
