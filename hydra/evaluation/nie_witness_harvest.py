@@ -1,9 +1,8 @@
-"""Prompt harvesting and PCI construction, one piece of :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`.
+"""Prompts and PCI construction for :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
 
-Turns a task name into a matched-length pool of prompt pairs, splits it into a
-ranking half and an evaluation half, and wraps either half in the
-:class:`~hydra.pci.PCI` that every scoring and evaluation stage patches
-through.
+:class:`_HarvestMixin` turns a task name into prompt pairs of one token length,
+splits them into ranking and evaluation pairs, and wraps either part in the
+:class:`~hydra.pci.PCI` every later stage patches through.
 """
 
 from __future__ import annotations
@@ -17,21 +16,15 @@ from hydra.pci import PCI
 
 
 class _HarvestMixin(_ExperimentState):
-    """``_prompts``, ``_split``, ``_build_pci`` and ``_apply_mean_ablation``.
-
-    Mixed into :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`
-    alongside the other pieces; it reads ``self.config``, ``self.tokenizer``,
-    ``self.candidates``, ``self.witness_pool``, ``self.sites`` and
-    ``self.device``, all set by that class's ``__init__``, and is not meant to
-    be instantiated on its own.
-    """
+    """``_prompts``, ``_split``, ``_build_pci`` and ``_apply_mean_ablation``."""
 
     def _prompts(self, task: str) -> Prompts:
-        """One task's pairs, filtered to the modal token length.
+        """Return up to ``config.n_pairs`` of a task's pairs, all at the modal token length.
 
-        ``posEND`` resolves to the last column of the padded batch, so a prompt
-        shorter than the longest in its pool would have its logits read at a pad
-        position.
+        ``posEND`` reads the last column of the padded batch, so a shorter
+        prompt would be read at a pad position.
+
+        :raises ValueError: If no pair's two sides tokenize to the same length.
         """
         asked = self.config.n_pairs * max(1, self.config.oversample)
         clean, alternative = TASKS[task](asked, self.tokenizer, self.config.seed)
@@ -66,12 +59,14 @@ class _HarvestMixin(_ExperimentState):
         )
 
     def _split(self, prompts: Prompts) -> tuple[Prompts, Prompts]:
+        """Split into (ranking, evaluation) pairs by ``config.train_split``; ``1.0`` returns the pool twice."""
         n_train = max(1, int(round(self.config.train_split * len(prompts))))
         if n_train >= len(prompts):
             return prompts, prompts
         return prompts.subset(range(n_train)), prompts.subset(range(n_train, len(prompts)))
 
     def _build_pci(self, prompts: Prompts) -> PCI:
+        """Build a :class:`~hydra.pci.PCI` over a fresh model on ``prompts``, with this run's pools."""
         target_tokens = [
             self.tokenizer.convert_ids_to_tokens([correct, incorrect])
             for correct, incorrect in zip(prompts.correct_ids, prompts.incorrect_ids)
@@ -93,8 +88,10 @@ class _HarvestMixin(_ExperimentState):
         )
 
     def _apply_mean_ablation(self, pci: PCI) -> None:
-        """Replace the harvested alternative activations with the clean pool's
-        per-position mean, so patching mean-ablates instead of patching to a pair."""
+        """Replace each candidate's alternative activations with its per-position mean over clean prompts.
+
+        Patching then mean-ablates.
+        """
         clean, alternative = pci.llm_sampler.clean(), pci.llm_sampler.alternative()
         for site in pci.candidates:
             if site in clean and site in alternative:

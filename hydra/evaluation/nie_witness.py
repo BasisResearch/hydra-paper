@@ -1,17 +1,22 @@
-"""Rank a model's heads on one task, then check the ranking against other tasks.
+"""Configuration, results, tasks and scoring helpers for the NIE witness experiment.
 
-The pipeline follows ``experiments/rafal/nie/nie_witnesses_overview.ipynb``: draw
-candidate sets, score them by natural indirect effect under several witness
-regimes, turn set scores into per-head scores by the within-size inclusion
-contrast, and compare the resulting orderings against gradient estimators, an
-exhaustive per-head grid, the sliced Wasserstein distance between each head's
-two prompt clouds and a random order. A third family of orderings comes from
-training a sampler on the same objective, under those same witness regimes
-crossed with three candidate ladders: the annealing one, a flat ladder at
-``k=1``, and the annealing one reversed. The two extra ladders measure what the
-annealing itself contributes. Each ordering is then walked from zero heads
-patched to twenty-five, first on the task it was found on and then on the other
-tasks, which is what separates a circuit from a list of generally useful heads.
+:class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment` ranks a
+model's heads on one task and walks each ordering on that task and on control
+tasks. A circuit removes the task's behaviour and leaves the controls intact. A
+list of generally useful heads removes both.
+
+The orderings come in three families:
+
+- sampling: candidate sets scored by natural indirect effect under several
+  witness regimes, turned into per-head scores by :func:`within_size_contrast`;
+- training: a junta sampler trained on the same objective, for each witness
+  regime and each of three ladders (annealing, flat at ``k=1``, reversed);
+- baselines: gradient estimators, an exhaustive per-head grid, the sliced
+  Wasserstein distance between each head's two prompt clouds, the published
+  IOI circuit and random orders.
+
+This module defines every class a saved ``result.pt`` holds. It also re-exports
+``NieWitnessExperiment`` and :func:`~hydra.evaluation.nie_witness_experiment.run_cli`.
 """
 
 from __future__ import annotations
@@ -87,9 +92,8 @@ __all__ = [
 ]
 
 INK, WEAK, GHOST = "#52514e", "#a8a6a0", "#dcdad4"
-# Every figure is drawn at the width it will occupy on the page, so these point
-# sizes are the point sizes the reader gets. PAGE is a one-column text width.
-PAGE = 7.4
+# Figures are drawn at their printed width, so these are the printed point sizes.
+PAGE = 7.4  # inches, one text column
 TITLE, PANEL, LABEL, TICK, KEY, ANNOT = 11.5, 10.5, 10.0, 9.0, 9.0, 8.5
 PAPER_RC: dict[RcKeyType, Any] = {
     "font.family": "sans-serif",
@@ -119,9 +123,8 @@ FAMILY_COLOUR = {
     "baselines": ("#7f2704", "#fdae6b"),
 }
 DASHES = ("-", (0, (4, 2)), (0, (1, 1.4)), (0, (3, 1, 1, 1)), (0, (6, 2, 1, 2)), (0, (2, 2)))
-# How much of the witness pool a ranking held, as marker and fill: the circles
-# fill up as more is pinned, and the integrated variants take their own shape
-# because integrating over the ladder is a different axis, not more holding.
+# Marker and fill per witness regime. Circles fill as more of the pool is held.
+# The integrated regimes get their own shapes.
 REGIME_MARKER: dict[str, tuple[str, FillStyleType]] = {
     "free": ("o", "none"),
     "half held": ("o", "left"),
@@ -130,16 +133,11 @@ REGIME_MARKER: dict[str, tuple[str, FillStyleType]] = {
     "integrated full range": ("D", "full"),
     "": ("X", "full"),  # the baselines pin nothing and sweep nothing
 }
-# A task is "gone" when a tenth of what patching can take is still there. Every
-# score gets that same rule, so the four panels of the kill figure are read the
-# same way and the thresholds carry across tasks whose baselines differ.
+# Share of a score's headroom left when a task counts as gone, the same for every score.
 KILL_RESIDUAL = 0.1
-# Which score decides when a task is gone, per task. The walk reads four, and
-# they disagree: sva scores zero top-1 unpatched, so only the contrast can fall,
-# while induction copies the right token every time and top-1 has the whole
-# range to lose. A score already on its floor cannot be killed, so
-# :func:`hydra.evaluation.nie_witness_figures._kill_criterion` drops back to margin_removed
-# where the named one has no headroom on the run at hand.
+# The walk row that decides when each task is gone.
+# :func:`hydra.evaluation.nie_witness_figures._kill_criterion` falls back to
+# margin_removed where the named row has no headroom on the run.
 KILL_CRITERION: dict[str, str] = {
     "ioi": "top1",
     "sva": "answer_over_foil",
@@ -147,57 +145,55 @@ KILL_CRITERION: dict[str, str] = {
     "induction": "top1",
     "arithmetic": "top1",
 }
-# The floor every other ordering is read against. A single shuffle is one draw
-# from a distribution wide enough to move a ranking's margin, so the run draws
-# several, evaluates each, and reports the ensemble under this one label. The
-# members keep their own labels until :func:`collapse_shuffles` folds them.
+# Label of the random-order floor: the mean over ``config.random_orders``
+# shuffles. Each shuffle carries :func:`shuffle_label` until
+# :func:`collapse_shuffles` folds them into this one entry.
 RANDOM_LABEL = "random order"
 
 
 def shuffle_label(draw: int) -> str:
-    """What the ``draw``-th shuffle is called while it is still its own ordering."""
+    """Return the label of the ``draw``-th shuffle, e.g. ``"random order (3)"``."""
     return f"{RANDOM_LABEL} ({draw})"
 
 
-# Each score in a few words, for a caption that names several of them at once.
+# Short score names for captions.
 SHORT_SCORE = {
     "margin_removed": "margin removed",
     "top1": "top-1",
     "top5": "top-5",
     "answer_over_foil": "answer over foil",
 }
-CHANCE = 0.5  # the floor of a two-way contrast: the foil wins as often as the answer
+CHANCE = 0.5  # floor of answer_over_foil: the foil wins as often as the answer
 
 
 def configure_logging(level: str = "INFO") -> None:
-    """Install one stderr sink at ``level`` and silence hydra's per-call DEBUG.
+    """Replace loguru's sinks with one stderr sink at ``level``.
 
-    ``PCI.sample`` logs a line per call, so a bare ``logger.add(sys.stderr)``
-    buries a run under thousands of them.
+    The default ``"INFO"`` hides the DEBUG line ``PCI.sample`` logs on every call.
     """
     logger.remove()
     logger.add(sys.stderr, level=level, format="<green>{time:HH:mm:ss}</green> | <level>{message}</level>")
 
 
 # ---------------------------------------------------------------------------
-# Model seam
+# Model site layouts
 # ---------------------------------------------------------------------------
 #
-# Head counts, layer counts and which projection takes the concatenated head
-# outputs come from hydra.utils.heads's architecture registry, the same
-# registry HookedModel uses to split a head-separable activation. So they
-# cannot silently drift from what patching a "head" site does. What the
-# registry omits stays local: the MLP's own write site, and the token
-# embedding's path.
+# Head counts, layer counts and the projection that takes the concatenated head
+# outputs come from hydra.utils.heads's architecture registry, which HookedModel
+# also uses to split heads. The MLP write site and the token embedding path are
+# not in the registry and live in _BLOCK_LAYOUT.
 
 
 @dataclass(frozen=True)
 class TransformerSites:
-    """Site names, head layout and readout position for one transformer checkpoint.
+    """Site names, head layout and readout site for one transformer checkpoint.
 
-    Built by :func:`resolve_sites`, or directly by :func:`Gpt2Sites` /
-    :func:`Qwen3Sites` / :func:`LlamaSites` / :func:`Qwen2Sites` where the
-    layer and head counts are already known.
+    Build one with :func:`resolve_sites`, or with :func:`Gpt2Sites`,
+    :func:`Qwen3Sites`, :func:`LlamaSites` or :func:`Qwen2Sites` when the layer
+    and head counts are known.
+
+    Example: ``Gpt2Sites().head(9, 6)`` is ``"transformer.h.9.attn.c_proj:in:head6"``.
     """
 
     layers: int
@@ -235,7 +231,7 @@ class TransformerSites:
         return module_list[layer]
 
     def attention_projections(self, model: Any) -> list[torch.nn.Module]:
-        """The per-layer projection whose input is the concatenated head outputs."""
+        """Return each layer's projection whose input is the concatenated head outputs."""
         return [
             getattr(getattr(self._block_module(model, layer), self.attn_attr), self.attn_proj)
             for layer in range(self.layers)
@@ -259,10 +255,8 @@ def _navigate(obj: Any, dotted: str) -> Any:
     return obj
 
 
-# What hydra.utils.heads's registry does not carry, because none of it is
-# about head-separable activations: the MLP's own write site, and the token
-# embedding's attribute name. Keyed on the same attention class name
-# ARCH_REGISTRY and resolve_attention_class_name use.
+# Block attributes hydra.utils.heads's registry does not carry, keyed on the
+# attention class name ARCH_REGISTRY uses.
 _BLOCK_LAYOUT: dict[str, tuple[str, str, str, str]] = {
     # attention class -> (attn_attr, mlp_attr, mlp_proj, embed_attr)
     "GPT2Attention": ("attn", "mlp", "c_proj", "wte"),
@@ -275,7 +269,7 @@ _BLOCK_LAYOUT: dict[str, tuple[str, str, str, str]] = {
 
 
 def _in_side_projection(attention_class: str) -> str:
-    """The projection whose input is the concatenated per-head outputs, per :data:`ARCH_REGISTRY`."""
+    """Return the projection :data:`ARCH_REGISTRY` lists as taking the concatenated head outputs."""
     for name, role in ARCH_REGISTRY[attention_class].projections.items():
         if role.side == "in":
             return name
@@ -283,9 +277,9 @@ def _in_side_projection(attention_class: str) -> str:
 
 
 def _block_prefix_for(top_level_class: str) -> str:
-    """The layer stack's path template, derived from :data:`BASE_SITE_REGISTRY`.
+    """Return the layer stack's path template, built from :data:`BASE_SITE_REGISTRY`.
 
-    ``"transformer.h.0:in"`` (GPT-2's base site) becomes ``"transformer.h.{layer}"``.
+    GPT-2's base site ``"transformer.h.0:in"`` gives ``"transformer.h.{layer}"``.
     """
     base_site = resolve_base_site_for(top_level_class)
     block_path = base_site.split(":", 1)[0]
@@ -296,7 +290,7 @@ def _block_prefix_for(top_level_class: str) -> str:
 
 
 def resolve_base_site_for(top_level_class: str) -> str:
-    """:data:`BASE_SITE_REGISTRY` lookup that raises with ``top_level_class`` named."""
+    """Look up ``top_level_class`` in :data:`BASE_SITE_REGISTRY`, raising ``ValueError`` if absent."""
     if top_level_class not in BASE_SITE_REGISTRY:
         raise ValueError(f"no base site registered for {top_level_class!r}; needed to place its layer stack")
     return BASE_SITE_REGISTRY[top_level_class]
@@ -331,12 +325,9 @@ def Gpt2Sites(layers: int = 12, heads_per_layer: int = 12, logits_site: str = "l
 
 
 def Qwen3Sites(layers: int, heads_per_layer: int, logits_site: str = "lm_head:out:posEND") -> TransformerSites:
-    """A Qwen3 checkpoint's site layout; ``layers``/``heads_per_layer`` come off its config.
+    """A Qwen3 checkpoint's site layout; read ``layers`` and ``heads_per_layer`` off its config.
 
-    Grouped-query attention splits what GPT-2 fuses: ``o_proj`` takes the
-    concatenated per-head outputs, the role ``c_proj`` plays for GPT-2, and the
-    MLP writes through ``down_proj``. ``layers`` and ``heads_per_layer`` have no
-    default, since the family runs from 0.6B to 32B.
+    Heads are the inputs of ``o_proj`` and the MLP writes through ``down_proj``.
     """
     return _sites_for("Qwen3Attention", "Qwen3ForCausalLM", layers, heads_per_layer, logits_site)
 
@@ -352,16 +343,14 @@ def Qwen2Sites(layers: int, heads_per_layer: int, logits_site: str = "lm_head:ou
 
 
 def resolve_sites(model_name: str) -> TransformerSites:
-    """The site layout for a checkpoint, keyed on its architecture.
+    """Return the site layout for a checkpoint, keyed on its architecture.
 
-    Head and layer counts come off :data:`~hydra.utils.heads.ARCH_REGISTRY` and
-    the checkpoint's own config, the same source :class:`~hydra.utils.wrapper.HookedModel`
-    reads for the same architecture, so this cannot quietly disagree with what
-    patching a "head" site actually does.
+    Head and layer counts come from :data:`~hydra.utils.heads.ARCH_REGISTRY` and
+    the checkpoint's config, the sources :class:`~hydra.utils.wrapper.HookedModel`
+    reads.
 
-    :param model_name: A HuggingFace model id, as ``NieWitnessConfig.model_name``
-        holds it.
-    :returns: The matching sites object.
+    :param model_name: A HuggingFace model id, e.g. ``NieWitnessConfig.model_name``.
+    :returns: The checkpoint's :class:`TransformerSites`.
     :raises ValueError: If the architecture has no attention class registered
         (:func:`~hydra.utils.heads.register_attention_class`), no MLP/embedding
         layout (:data:`_BLOCK_LAYOUT`), or its layer/head counts cannot be read
@@ -383,38 +372,27 @@ def resolve_sites(model_name: str) -> TransformerSites:
     return _sites_for(attention_class, architecture, int(layers), int(heads_per_layer), logits_site)
 
 
-# The circuit Wang et al. (2022), "Interpretability in the Wild", report for
-# indirect object identification in GPT-2 small: 26 heads in seven classes.
+# The IOI circuit of Wang et al. (2022), "Interpretability in the Wild", in
+# GPT-2 small: 26 heads in seven classes, as (class, ((layer, head), ...)).
 #
-# The classes are listed in the order this baseline walks them, ordered by the
-# effect the paper itself reports for each, with the sign convention
-# ``top_signed`` uses: a site whose patching raises the metric belongs in no
-# circuit meant to be removed.
+# Classes go in order of the effect the paper reports, under top_signed's sign
+# convention:
 #
-#   name mover           "large positive drops in logit difference", copy score >95%
-#   S-inhibition         "significant drop"; mean S2 attention 0.51
-#   induction            acts on the S-inhibition heads' values, so one step further out
+#   name mover           large drop in logit difference
+#   S-inhibition         significant drop
+#   induction            acts on the S-inhibition heads' values
 #   duplicate token      same indirect path as induction
-#   previous token       feeds induction, furthest from the logits
-#   backup name mover    >2% effect, and only once the name movers are knocked out
-#   negative name mover  "large increases": patching these RAISES the margin,
-#                        so by top_signed's convention they rank last
+#   previous token       feeds induction
+#   backup name mover    >2% effect, once the name movers are patched
+#   negative name mover  patching raises the margin, so these rank last
 #
-# The paper gives per-head effects in bar charts rather than tables, so there is
-# no numeric series in its text to sort by. Within a class the heads are in the
-# order the authors' own released code lists them, which it annotates "# by
-# importance" for the name movers; the head sets match that code exactly
-# (ArthurConmy/Automatic-Circuit-Discovery acdc/ioi/utils.py, and ARENA's
-# ioi_circuit_extraction.py, which agree).
+# Within a class, heads follow the authors' released code
+# (ArthurConmy/Automatic-Circuit-Discovery acdc/ioi/utils.py; ARENA's
+# ioi_circuit_extraction.py agrees).
 #
-# One difference from the published circuit remains and cannot be closed here.
-# Wang defines the circuit per token position: name movers and S-inhibition at
-# END, induction and duplicate token at S2, previous token at S1+1. These
-# candidates patch a head's write at every position instead, so this baseline
-# patches strictly more than the paper's circuit does.
-#
-# The one k the comparison is cleanest at is k=26, where the walk covers exactly
-# the published head set and nothing else.
+# Wang patches each class at one token position (END, S2 or S1+1). These
+# candidates patch every position, so this baseline patches more than the
+# paper's circuit. At k=26 the walk covers exactly the published heads.
 WANG_IOI_CIRCUIT: tuple[tuple[str, tuple[tuple[int, int], ...]], ...] = (
     ("name mover", ((9, 9), (10, 0), (9, 6))),
     ("S-inhibition", ((7, 3), (7, 9), (8, 6), (8, 10))),
@@ -427,15 +405,12 @@ WANG_IOI_CIRCUIT: tuple[tuple[str, tuple[tuple[int, int], ...]], ...] = (
 
 
 def wang_ordering(sites: TransformerSites, candidates: Sequence[str], seed: int = 0) -> list[str]:
-    """The published IOI circuit first, then every other candidate in no order.
+    """Order ``candidates`` with :data:`WANG_IOI_CIRCUIT` first and the rest shuffled.
 
     :param sites: GPT-2's site layout, which names the head writes.
-    :param candidates: The pool being ranked; the circuit is intersected with it,
-        so a pool that omits a head simply carries fewer of them.
-    :param seed: Seeds the shuffle over the candidates the paper says nothing
-        about. They are shuffled rather than left in pool order, which would sort
-        them by layer and lend the curve past the circuit a shape the paper never
-        claimed.
+    :param candidates: The pool to rank. Circuit heads missing from it are skipped.
+    :param seed: Seeds the shuffle of the non-circuit candidates, so their pool
+        order (by layer) does not shape the curve past the circuit.
     :returns: An ordering over exactly ``candidates``.
     """
     pool = list(candidates)
@@ -467,40 +442,21 @@ def _sva(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
 
 
 def _separator_fuses(tokenizer: Any) -> bool:
-    """Whether ``tokenizer`` spells ``" 94"`` as one token rather than a space then digits.
+    """Return whether ``tokenizer`` encodes ``" 94"`` as a single token.
 
-    Decides which side of the boundary the separator belongs on, and it is not a
-    matter of taste. The walk reads one position, ``lm_head:out:posEND``, so the
-    scored token has to be the one the model emits *there*. GPT-2 fuses the
-    space into the answer token, so the answer's first token is ``" 94"`` and it
-    lands at that position. Qwen spells the same answer ``[" ", "9", "4"]``, so
-    leaving the space on the answer scores ``" "`` and moving to the first
-    content token scores ``"9"`` a position too late. Its rank there was 108,
-    and top-1 was structurally 0% however much was patched.
-
-    Moving the separator into the prompt fixes Qwen and would cost GPT-2 dearly:
-    a prompt ending in a bare space token is off-distribution for byte-level BPE,
-    which drops the answer's log-probability by 2.6 to 4.4 nats. Hence the test
-    rather than a global convention.
+    The walk scores the token at ``lm_head:out:posEND``, so the answer's first
+    token must include the space when the tokenizer fuses it (GPT-2), and the
+    prompt must end in the space when it does not (Qwen spells ``[" ", "9", "4"]``).
+    A prompt ending in a bare space is off-distribution for GPT-2.
     """
     return len(tokenizer.encode(" 94", add_special_tokens=False)) == 1
 
 
 def _arithmetic(n: int, tokenizer: Any, seed: int) -> tuple[Any, Any]:
-    # filter_single_token=False: it keeps every one of GPT-2's 51,864 bundled
-    # records and drops every one of Qwen's, whose tokenizer spells no two-digit
-    # sum in a single token. correct_tokenIDs then holds the answer's first
-    # content token either way.
-    #
-    # answer_digits=2 applies to both models so they run on the identical pool,
-    # which is what makes a ranking comparable across them. It is what fixes the
-    # answer at two digit tokens for Qwen; GPT-2 needs no such help, since it
-    # spells an answer of any width in one token. Both sides of the pair have to
-    # match: the contrast scores P(answer) against P(foil), and a foil of a
-    # different width carries a systematically different probability for its
-    # length rather than for being wrong. That costs data: 5,303 of addition's
-    # 34,440 records survive under the "random" counterfactual, against 12,882
-    # under "ones_op2". 5,303 is still ample for the hundred pairs drawn here.
+    # filter_single_token=False keeps Qwen's records, whose two-digit sums span
+    # several tokens; correct_tokenIDs holds the answer's first content token.
+    # answer_digits=2 gives every model the same pool, and gives answer and foil
+    # the same width so answer_over_foil compares like with like.
     return make_arithmetic_dataset(
         "addition",
         "random",
@@ -539,7 +495,7 @@ TASKS: dict[str, TaskFactory] = {
     # MIB's circuit-track tasks, read off its train split (hydra.datasets.mib_dataset).
     **{f"mib_{task}": partial(_mib, task) for task in MIB_REPOS},
 }
-# Directory names go in a title, so a figure spells them the way the paper does.
+# Task names as figure titles print them.
 TASK_LABEL = {
     "ioi": "IOI",
     "sva": "SVA",
@@ -552,7 +508,7 @@ TASK_LABEL = {
 
 @dataclass
 class Prompts:
-    """One task's prompt pairs, already filtered to a single token length."""
+    """One task's prompt pairs, all of one token length."""
 
     task: str
     clean: list[str]
@@ -577,37 +533,28 @@ class Prompts:
 # Configuration
 # ---------------------------------------------------------------------------
 
+# (set size k, number of sets drawn) for the NIE sweep.
 DRAWS_PER_K = ((144, 20), (96, 60), (72, 120), (48, 90), (32, 60), (16, 45), (4, 30), (1, 30))
-# The candidate ladder an arm trains on. ``None`` takes the config's
-# ``junta_k_ladder``, which narrows. RISING_LADDER walks those rungs the other
-# way and FLAT_LADDER holds one candidate per world for the whole run. Both are
-# resolved against the pool at training time, so they are tags rather than
-# rungs; an arm may also carry an explicit tuple.
+# Ladder tags a junta arm may carry in place of explicit rungs. ``None`` takes
+# the config's narrowing ``junta_k_ladder``; RISING_LADDER walks those rungs in
+# reverse; FLAT_LADDER puts one candidate in each world throughout. Tags are
+# resolved against the pool at training time.
 FLAT_LADDER = "flat"
 RISING_LADDER = "rising"
 
-# The ladder as shares of the candidate pool, taken from the (72, 32, 16, 4)
-# GPT-2 ran with: 72/144, 32/144, 16/144, 4/144. A rung is a number of
-# candidates drawn into each world, so how many draws a candidate collects over
-# a run is steps x subsets x mean(rungs) / pool. Holding the rungs fixed while
-# the pool grows therefore thins every candidate's evidence in proportion:
-# Qwen3-1.7B's 448 heads gave 19.3 draws per candidate against GPT-2's 84.9,
-# and the learner's own separation margin ended at +0.050 against +0.174.
-# Scaling the rungs with the pool restores both, and costs nothing: a world
-# patching 79 sites is the same forward pass as one patching 18.
+# Annealing rungs as shares of the candidate pool: (72, 32, 16, 4) of 144.
+# Scaling rungs with the pool keeps each candidate's draws per run constant.
 JUNTA_LADDER_SHARES = (1 / 2, 2 / 9, 1 / 9, 1 / 36)
 
 
 def scaled_ladder(pool: int, shares: Sequence[float] = JUNTA_LADDER_SHARES) -> tuple[int, ...]:
-    """The annealing rungs for a pool of ``pool`` candidates.
+    """Return the annealing rungs for a pool of ``pool`` candidates.
 
-    ``scaled_ladder(144)`` is ``(72, 32, 16, 4)``, the ladder GPT-2's runs used,
-    so a 144-candidate pool is unaffected by the derivation.
+    Example: ``scaled_ladder(144)`` is ``(72, 32, 16, 4)``.
 
     :param pool: How many candidates the run ranks.
     :param shares: Rung sizes as shares of the pool, descending.
-    :returns: Rungs of at least one candidate, with consecutive duplicates
-        dropped, so a small pool cannot produce a ladder that stalls.
+    :returns: Rungs of at least one candidate, with consecutive duplicates dropped.
     """
     rungs: list[int] = []
     for share in shares:
@@ -617,8 +564,7 @@ def scaled_ladder(pool: int, shares: Sequence[float] = JUNTA_LADDER_SHARES) -> t
     return tuple(rungs)
 
 
-# Label, share of the witness pool the arm pins, ladder. The two axes cross, so
-# each schedule is read at every witness regime.
+# (label, share of the witness pool held, ladder): every ladder at every regime.
 JUNTA_ARMS = tuple(
     (f"{regime}{suffix}", share, ladder)
     for suffix, ladder in (("", None), (" (k=1)", FLAT_LADDER), (" (reverted)", RISING_LADDER))
@@ -628,102 +574,73 @@ JUNTA_ARMS = tuple(
 
 @dataclass(frozen=True)
 class NieWitnessConfig:
-    """Everything that varies the compute of one :class:`NieWitnessExperiment`.
+    """Settings of one :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment` run.
 
-    :param name: Directory name under ``root`` for this run. ``None`` derives one
-        from the settings that vary the compute, which keeps two configurations
-        apart; naming it puts the run where you say and makes overwriting a
-        different configuration your problem.
-    :param candidate_pool: ``"heads"`` patches the attention head writes alone,
-        144 of them for GPT-2 and 448 for Qwen3-1.7B. ``"heads_and_mlp"`` adds
-        one MLP write per layer, which is what arithmetic and greater-than want:
-        the published circuits for those tasks run through the MLPs, so a
-        heads-only pool produces nearly flat curves. An MLP write reaches PCI as
-        a site name (``...mlp.c_proj:out``) while its graph node is the bare
-        module path, and :func:`~hydra.graph.site_to_node` is what reconciles
-        the two. Such a candidate is also in the witness pool, so
-        ``WitnessSampler`` excludes it from its own witness set.
-    :param witness_pool: Which sites may be held fixed while a candidate moves.
-        ``None`` follows ``candidate_pool``, so a heads-only run holds heads
-        only. Naming it separately keeps the older arrangement available, where
-        the MLP writes were witnesses without being candidates. Excluding them
-        is not free: an MLP write that mediates a candidate's effect can then
-        not be held, so what the candidate is credited with includes whatever
-        travels through it.
-    :param objective: What every ranking (sweep, grid) and every trained arm
-        scores a candidate set by. ``"nie"`` is the natural indirect effect
-        alone. ``"nie_plus_pie"`` adds the pure indirect effect, unweighted:
-        :func:`~hydra.estimands.mediation.nie_plus_pie` on one shared
-        ``base="both"`` draw, rewarding a set for both how far it moves the
-        factual run when patched to its alternative value (NIE) and how far it
-        moves the alternative run back when patched to its clean value (PIE).
-        Doubles the forward passes of every scored set and every training step
-        against ``"nie"``, since both directions are drawn. ``"pie"`` scores the
-        pure indirect effect alone (:func:`~hydra.estimands.mediation.pure_indirect_effect`),
-        on a ``base="alternative"`` draw: how far a set moves the alternative
-        run back toward the clean answer when patched to its clean value. Same
-        forward-pass cost as ``"nie"``, since only one direction is drawn.
-    :param world_batch: How many worlds share one forward pass. It bounds peak
-        memory and leaves the numbers alone, so it is the knob to turn for a
-        smaller card.
-    :param score_chunk: How many candidate sets one ``PCI.sample`` call scores.
-        It bounds peak memory too, but it moves the numbers: the held and
-        integrated regimes draw their witnesses per chunk, so a run at a
-        different chunk size gives a world a different rung of the ladder. Two
-        runs meant to be compared need the same value.
-    :param score_prompt_batch: How many pairs :meth:`NieWitnessExperiment._run_sets`
-        scores in one ``PCI.sample`` call. ``None`` (the default) scores the
-        whole train pool at once, as every existing run does. ``world_batch``
-        bounds memory along the world axis; this bounds it along the pair
-        axis, the one ``world_batch`` cannot reach because ``_run_sets`` never
-        passes ``batch_size``/``pair_indices`` on its own. Only worth setting
-        below the pool size once ``objective="nie_plus_pie"``'s ``base="both"``
-        draw (which scores both directions in one forward pass and so roughly
-        doubles memory per pair over a single-direction run) no longer fits.
-        Once set, each block is scored in this many pairs at a time and
-        reassembled, leaving the numbers unchanged the way ``world_batch``
-        does (same systematic, non-random slicing of the pool, just chunked).
-    :param oversample: How many times ``n_pairs`` to ask the dataset for
-        before the modal-length filter runs. Arithmetic mixes prompt templates
-        of different lengths in one file, so asking for exactly ``n_pairs``
-        would come back short.
-    :param train_split: Share of the surviving pairs used to rank heads. The
-        rest evaluates. ``1.0`` evaluates on the ranking prompts.
-    :param k_walk: Circuit sizes the evaluation walks. Zero patches nothing and
-        anchors every curve at the unpatched model.
-    :param faithfulness_proportions: Shares of the candidate pool the
-        faithfulness curve is read at, each rounded up to whole candidates. The
-        default is the ten-rung ladder of Mueller et al. (2025), which has to
-        reach the whole pool because CPR and CMD integrate over the full range.
-        ``None`` reads every size from one candidate to the pool instead, which
-        costs about twenty times the forward passes.
-    :param other_tasks: Control tasks. ``None`` uses every other key of
+    Example: ``NieWitnessConfig(task="sva", model_name="gpt2")`` runs at full
+    size; ``NieWitnessConfig.smoke_test("sva")`` runs every stage on a CPU in minutes.
+
+    :param name: Directory name under ``root``. ``None`` derives one from the
+        settings that change the compute (see :attr:`slug`). A fixed name can
+        overwrite a run made under another configuration.
+    :param candidate_pool: ``"heads"`` ranks the attention head writes (144 for
+        GPT-2, 448 for Qwen3-1.7B). ``"heads_and_mlp"`` adds one MLP write per
+        layer, which arithmetic and greater-than need: their published circuits
+        run through the MLPs. :func:`~hydra.graph.site_to_node` maps an MLP
+        site (``...mlp.c_proj:out``) to its graph node. ``WitnessSampler`` keeps
+        a candidate out of its own witness set.
+    :param witness_pool: Sites that may be held fixed while a candidate moves.
+        ``None`` follows ``candidate_pool``. With MLP writes out of the witness
+        pool, a candidate's score includes any effect that passes through them.
+    :param objective: The score of a candidate set, for every ranking and every
+        trained arm. ``"nie"`` is the natural indirect effect.
+        ``"pie"`` is the pure indirect effect
+        (:func:`~hydra.estimands.mediation.pure_indirect_effect`) on a
+        ``base="alternative"`` draw, at the same cost as ``"nie"``.
+        ``"nie_plus_pie"`` (:func:`~hydra.estimands.mediation.nie_plus_pie`)
+        and ``"nie_pie_bottleneck"`` combine both on one ``base="both"`` draw,
+        at twice the forward passes of ``"nie"``.
+    :param world_batch: Worlds per forward pass. It bounds peak memory and does
+        not change the numbers.
+    :param score_chunk: Candidate sets per ``PCI.sample`` call. It bounds peak
+        memory and changes the numbers: the held and integrated regimes draw
+        witnesses per chunk. Runs to be compared need the same value.
+    :param score_prompt_batch: Prompt pairs per ``PCI.sample`` call in
+        :meth:`~hydra.evaluation.nie_witness_worldrunner._WorldRunnerMixin._run_sets`.
+        ``None`` scores the whole train pool in one call. A smaller value bounds
+        memory along the pair axis, e.g. for ``"nie_plus_pie"``, and does not
+        change the numbers.
+    :param oversample: Multiple of ``n_pairs`` to request from the dataset
+        before the modal-length filter. Arithmetic mixes templates of several lengths.
+    :param train_split: Share of the kept pairs that rank heads. The rest
+        evaluate. ``1.0`` evaluates on the ranking prompts.
+    :param k_walk: Circuit sizes the walk patches. ``k=0`` patches nothing and
+        anchors each curve at the unpatched model.
+    :param faithfulness_proportions: Shares of the candidate pool at which the
+        faithfulness curve is read, each rounded up to whole candidates. The
+        default is the ten-rung ladder of Mueller et al. (2025), which ends at
+        the whole pool, as CPR and CMD require. ``None`` reads every size from
+        one to the pool, at about twenty times the forward passes.
+    :param other_tasks: Control tasks. ``None`` uses every other non-MIB key of
         :data:`TASKS`.
-    :param transfer_ablation: ``"paired"`` patches a control task's heads to the
-        values they took on that task's own alternative prompts. ``"mean"``
-        ablates to the per-position mean of its clean prompts instead.
-    :param figure_titles: Draw each figure's caption onto the canvas. The
-        default leaves it off, since the paper sets captions in LaTeX, and
-        writes the text to ``figures/captions.txt`` either way.
-    :param kill_criterion: The walk row whose fall decides how few candidates an
-        ordering needs, one of :data:`NECESSITY_FLOOR`. ``None`` takes the
-        task's entry in :data:`KILL_CRITERION`. Either way a row with no
-        headroom on this run gives way to ``margin_removed``.
-    :param random_orders: How many shuffles the floor is drawn from. Each is
-        walked and read as a circuit like any other ordering, and the run then
-        reports their mean curve under ``"random order"``, with the members'
-        own scores kept for the spread. One reproduces the single shuffle the
-        earlier runs used, since the draws come off one generator in order.
-    :param wasserstein_projections: How many random directions the sliced
-        Wasserstein ranking projects each write onto before comparing the clean
-        and alternative clouds. The estimate settles well below a hundred; the
-        cost is a matrix product, so the default overshoots on purpose.
-    :param refresh: Cache prefixes to recompute rather than load, from
-        ``"sweep"``, ``"grid"``, ``"eap"``, ``"wasserstein"``, ``"junta"``,
-        ``"walk"`` and ``"faithful"``. Fixing
-        an evaluation means rerunning with ``refresh=("walk",)``, which keeps
-        every ranking and redoes the walks alone. Redrawing a figure needs no
-        rerun at all: see :meth:`NieWitnessExperiment.redraw`.
+    :param transfer_ablation: ``"paired"`` patches a control task's sites to
+        their values on that task's alternative prompts. ``"mean"`` patches them
+        to the per-position mean over its clean prompts.
+    :param figure_titles: Draw each caption on the figure. Captions go to
+        ``figures/captions.txt`` either way.
+    :param kill_criterion: The walk row, a key of :data:`NECESSITY_FLOOR`, that
+        decides how many candidates an ordering needs to remove the task. ``None``
+        takes the task's entry in :data:`KILL_CRITERION`. A row with no headroom
+        on the run falls back to ``margin_removed``.
+    :param random_orders: Number of shuffles behind the ``"random order"``
+        floor. Each is walked like any ordering. The result reports their mean
+        and keeps each member's curves. One shuffle reproduces runs made before
+        this setting existed.
+    :param wasserstein_projections: Random directions per sliced Wasserstein estimate.
+    :param refresh: Cache prefixes to recompute: ``"sweep"``, ``"grid"``,
+        ``"eap"``, ``"wasserstein"``, ``"junta"``, ``"walk"``, ``"faithful"``.
+        ``refresh=("walk",)`` keeps every ranking and redoes the walks. To
+        redraw figures without a rerun, use
+        :meth:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment.redraw`.
     """
 
     task: str = "ioi"
@@ -736,12 +653,9 @@ class NieWitnessConfig:
     candidate_pool: Literal["heads", "heads_and_mlp"] = "heads"
     witness_pool: Literal["heads", "heads_and_mlp"] | None = None
     objective: Literal["nie", "nie_plus_pie", "pie", "nie_pie_bottleneck"] = "nie"
-    #: Run the ladder's last rung as a measurement stage instead of training
-    #: through it, with this many draws per covered candidate. ``None`` trains
-    #: throughout, which is what every main-pipeline run has done: the stage
-    #: existed only in the curriculum matrix and in hand-rolled Llama scripts,
-    #: so it was unreachable from a config and therefore unsweepable. It
-    #: engages only on a ladder whose last rung is 1, per MeasurementStage.
+    #: Draws per covered candidate for a measurement stage on the ladder's last
+    #: rung. ``None`` trains through every rung. The stage engages only on a
+    #: ladder whose last rung is 1 (see MeasurementStage).
     junta_measurement_min_draws: int | None = None
     witness_ladder: tuple[int, ...] = (0, 6, 12, 18, 27)
     full_range_ladder: tuple[int, ...] = (18, 36, 72, 144)
@@ -785,6 +699,7 @@ class NieWitnessConfig:
 
     @property
     def slug(self) -> str:
+        """Run directory name: ``name``, or one built from model, task, pairs, split, pool and seed."""
         if self.name is not None:
             return self.name
         return (
@@ -795,8 +710,7 @@ class NieWitnessConfig:
     def control_tasks(self) -> tuple[str, ...]:
         if self.other_tasks is not None:
             return tuple(self.other_tasks)
-        # MIB's tasks stay out of the default controls: they joined the table after
-        # every run that relies on this default, and would change what those runs walk.
+        # MIB tasks stay out of the default controls so earlier runs keep their controls.
         return tuple(name for name in TASKS if name != self.task and not name.startswith("mib_"))
 
     def walk_grid(self, task: str) -> tuple[int, ...]:
@@ -806,10 +720,10 @@ class NieWitnessConfig:
 
     @classmethod
     def smoke_test(cls, task: str = "ioi", **overrides: Any) -> NieWitnessConfig:
-        """A configuration small enough to run every stage on a CPU in minutes.
+        """Return a configuration that runs every stage on a CPU in minutes.
 
-        ``root`` defaults to a fresh temporary directory, so a smoke run leaves
-        nothing behind and reads no cache a real run wrote.
+        ``root`` defaults to a new temporary directory. ``overrides`` replace
+        any field.
         """
         defaults: dict[str, Any] = dict(
             task=task,
@@ -827,16 +741,14 @@ class NieWitnessConfig:
                 ("free (reverted)", 0.0, RISING_LADDER),
             ),
             junta_seeds=(0,),
-            # fit_ladder_to_budget keeps a rung only where it can run three
-            # steps, so six is the least that lets a two-rung ladder keep both
+            # fit_ladder_to_budget needs three steps per rung to keep both rungs
             junta_steps=6,
             junta_k_ladder=(4, 2),
             junta_subsets_per_step=2,
             junta_prompts_per_step=2,
             k_walk=(0, 1, 2),
             faithfulness_proportions=(0.02, 0.5, 1.0),
-            # the per-head grid patches all 144 candidates whatever else shrinks,
-            # so smoke leans on batching rather than on a smaller pool
+            # the per-head grid still covers all 144 candidates
             world_batch=12,
             score_chunk=36,
             figure_dpi=100,
@@ -846,11 +758,11 @@ class NieWitnessConfig:
         return cls(**defaults)
 
     def to_smoke(self) -> NieWitnessConfig:
-        """This configuration at :meth:`smoke_test` size, measuring the same thing.
+        """Return this configuration at :meth:`smoke_test` size.
 
-        The objective, pools, controls, kill criterion, arms and measurement
-        stage carry over. Explicit arm ladders shrink to a top rung of 4, and a
-        ladder ending at 1 still ends at 1, so the measurement stage engages.
+        The model, objective, pools, controls, kill criterion, arms and
+        measurement stage carry over. Explicit arm ladders shrink to a top rung
+        of 4. A ladder ending at 1 still ends at 1, so the measurement stage engages.
         """
         ends_at_one = self.junta_k_ladder is not None and self.junta_k_ladder[-1] == 1
         smoke = NieWitnessConfig.smoke_test(self.task)
@@ -876,7 +788,7 @@ class NieWitnessConfig:
 
 
 def _smoke_rungs(rungs: tuple[int, ...] | str | None) -> tuple[int, ...] | str | None:
-    """An explicit ladder scaled to a top rung of 4; tags and ``None`` unchanged."""
+    """Scale an explicit ladder to a top rung of 4; return tags and ``None`` unchanged."""
     if rungs is None or isinstance(rungs, str):
         return rungs
     scaled: list[int] = []
@@ -894,7 +806,10 @@ def _smoke_rungs(rungs: tuple[int, ...] | str | None) -> tuple[int, ...] | str |
 
 @dataclass
 class Baseline:
-    """The unpatched model on one prompt pool."""
+    """The unpatched model's scores on one prompt pool.
+
+    ``full_patch_margin`` is the margin with every candidate patched.
+    """
 
     margin: float
     full_patch_margin: float
@@ -917,7 +832,7 @@ class Ranking:
 
 @dataclass
 class WalkCurve:
-    """What patching an ordering's first k sites costs, over a grid of k."""
+    """Scores after patching an ordering's first k sites, one entry per k in ``k``."""
 
     k: list[int]
     margin_removed: list[float]
@@ -929,12 +844,11 @@ class WalkCurve:
 
 @dataclass
 class FaithfulnessCurve:
-    """What an ordering's top k recover on their own, over a grid of k.
+    """Faithfulness of an ordering's top k, one entry per proportion of the pool.
 
     Each rung patches every candidate outside the top k and reads the
-    faithfulness of :mod:`hydra.metrics.faithfulness`, where one is the
-    unpatched model and zero is the whole pool patched. A curve that reaches
-    one early says the first few candidates carry the task by themselves.
+    faithfulness of :mod:`hydra.metrics.faithfulness`: one is the unpatched
+    model, zero is the whole pool patched.
     """
 
     proportion: list[float]
@@ -943,18 +857,21 @@ class FaithfulnessCurve:
 
     @property
     def cpr(self) -> float:
-        """Area under the curve. Higher means the effect concentrates in the first few."""
+        """Circuit performance ratio: area under the curve, higher is better."""
         return circuit_performance_ratio(torch.tensor(self.f), self.proportion)
 
     @property
     def cmd(self) -> float:
-        """Area between the curve and one. Overshoot counts the same as shortfall."""
+        """Circuit model distance: area between the curve and one, counting overshoot and shortfall alike."""
         return circuit_model_distance(torch.tensor(self.f), self.proportion)
 
 
 @dataclass
 class NieWitnessResult:
-    """Everything one experiment produced."""
+    """Everything one experiment produced, saved as ``<run_dir>/result.pt``.
+
+    The ``control_*`` and ``shuffle_*`` fields are keyed by task first.
+    """
 
     config: NieWitnessConfig
     run_dir: Path
@@ -966,8 +883,8 @@ class NieWitnessResult:
     control_curves: dict[str, dict[str, WalkCurve]] = field(default_factory=dict)
     faithfulness: dict[str, FaithfulnessCurve] = field(default_factory=dict)
     control_faithfulness: dict[str, dict[str, FaithfulnessCurve]] = field(default_factory=dict)
-    #: The shuffles behind ``"random order"``, per task, before they were averaged.
-    #: Empty on a run of one shuffle, where the floor is the draw itself.
+    #: The shuffles behind ``"random order"``, per task, before averaging.
+    #: Empty on a run of one shuffle.
     shuffle_curves: dict[str, list[WalkCurve]] = field(default_factory=dict)
     shuffle_faithfulness: dict[str, list[FaithfulnessCurve]] = field(default_factory=dict)
     junta_traces: dict[tuple[str, int], JuntaTrace] = field(default_factory=dict)
@@ -1011,8 +928,7 @@ class NieWitnessResult:
                 task: {label: curve.cmd for label, curve in curves.items()}
                 for task, curves in self.control_faithfulness.items()
             },
-            # One entry per shuffle, so a figure can put a spread on the floor
-            # without loading result.pt back.
+            # one entry per shuffle, for the floor's spread
             "shuffle_cpr": {
                 task: [curve.cpr for curve in curves] for task, curves in self.shuffle_faithfulness.items()
             },
@@ -1026,7 +942,7 @@ class NieWitnessResult:
         return self.baseline_test if task == self.config.task else self.control_baselines[task]
 
     def _necessity(self, score: Literal["cnr", "cnd"], task: str) -> dict[str, dict[str, float]]:
-        """One walk score per ordering per row, for :meth:`summary`."""
+        """Return CNR or CND per ordering per walk row, for :meth:`summary`."""
         read = circuit_necessity_ratio if score == "cnr" else circuit_necessity_distance
         curves = self.curves if task == self.config.task else self.control_curves[task]
         baseline = self.baseline_test if task == self.config.task else self.control_baselines[task]
@@ -1034,6 +950,7 @@ class NieWitnessResult:
 
     @classmethod
     def load(cls, run_dir: Path) -> NieWitnessResult:
+        """Load ``<run_dir>/result.pt``, which :meth:`save` wrote."""
         return torch.load(Path(run_dir) / "result.pt", weights_only=False)
 
 
@@ -1043,14 +960,14 @@ class NieWitnessResult:
 
 
 def within_size_contrast(member: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
-    """Mean score over sets containing a site minus mean over sets without it,
-    taken within each set size and averaged over sizes.
+    """Score each site by the mean over sets with it minus the mean over sets without it.
 
-    Bigger sets score higher whoever is in them, so a site drawn mostly into
-    large sets would otherwise be credited for the size.
+    The contrast is taken within each set size and averaged over sizes, so a
+    site drawn mostly into large sets gets no credit for their size.
 
     :param member: ``(rows, sites)`` 0/1 membership.
     :param value: ``(rows,)`` score per set.
+    :returns: ``(sites,)`` contrast; zero for a site no size splits.
     """
     size = member.sum(-1)
     total = torch.zeros(member.shape[-1], device=value.device)
@@ -1068,18 +985,17 @@ def within_size_contrast(member: torch.Tensor, value: torch.Tensor) -> torch.Ten
 
 
 def unit_directions(dim: int, count: int, seed: int = 0, device: Any = None) -> torch.Tensor:
-    """``(dim, count)`` random unit vectors to project a cloud onto."""
+    """Return ``(dim, count)`` random unit column vectors, seeded on the CPU."""
     generator = torch.Generator(device="cpu").manual_seed(seed)
     directions = torch.randn(dim, count, generator=generator).to(device)
     return directions / directions.norm(dim=0, keepdim=True)
 
 
 def sliced_wasserstein(clean: torch.Tensor, alternative: torch.Tensor, directions: torch.Tensor) -> torch.Tensor:
-    """W1 between one site's two clouds of position vectors, per prompt.
+    """Sliced W1 distance between one site's clean and alternative clouds, per prompt.
 
-    Each cloud holds one point per position, so along a single direction the two
-    projections match up in sorted order and W1 is the mean gap between them.
-    The directions are averaged over, which is the sliced estimate.
+    A cloud holds one point per position. Along each direction, W1 is the mean
+    gap between the sorted projections. The result averages over directions.
 
     :param clean: ``(prompts, positions, dim)`` harvested under the clean prompt.
     :param alternative: the same shape, row for row.
@@ -1092,7 +1008,7 @@ def sliced_wasserstein(clean: torch.Tensor, alternative: torch.Tensor, direction
 
 
 def _check_scores(values: torch.Tensor, sites: Sequence[str]) -> None:
-    """A score per site, which a cache written for another pool would not have."""
+    """Raise ``ValueError`` unless there is one score per site, as a stale cache may not have."""
     if len(values) != len(sites):
         raise ValueError(
             f"{len(values)} scores for {len(sites)} candidates; a cached artifact was written for a "
@@ -1101,15 +1017,17 @@ def _check_scores(values: torch.Tensor, sites: Sequence[str]) -> None:
 
 
 def top_signed(values: torch.Tensor, sites: Sequence[str]) -> list[str]:
-    """Sites by score, highest first. A site whose patching raises the metric
-    belongs in no circuit meant to be removed, so the sign is kept."""
+    """Order sites by signed score, highest first.
+
+    A site whose patching raises the metric gets a negative score and ranks last.
+    """
     _check_scores(values, sites)
     order = sorted(range(len(sites)), key=lambda i: -float(values[i]))
     return [sites[i] for i in order]
 
 
 def top_magnitude(values: torch.Tensor, sites: Sequence[str]) -> list[str]:
-    """Sites by absolute score, largest first."""
+    """Order sites by absolute score, largest first."""
     _check_scores(values, sites)
     order = sorted(range(len(sites)), key=lambda i: -abs(float(values[i])))
     return [sites[i] for i in order]
@@ -1119,8 +1037,8 @@ def _safe_ratio(numerator: float, denominator: float) -> float:
     return numerator / denominator if abs(denominator) > 1e-8 else float("nan")
 
 
-# Each walk row with the floor its score falls to once the task is gone. The
-# margin arrives already divided by the distance to its own floor, so it needs none.
+# Each walk row's score once the task is gone. margin_removed is already a
+# share of its range, so it has no floor.
 NECESSITY_FLOOR: dict[str, float | None] = {
     "margin_removed": None,
     "top1": 0.0,
@@ -1130,11 +1048,7 @@ NECESSITY_FLOOR: dict[str, float | None] = {
 
 
 def unpatched(baseline: Baseline, row: str) -> float | None:
-    """What ``row`` scores before any patching, and ``None`` for the one row that has no such reading.
-
-    ``margin_removed`` starts at zero by construction, so a bar chart drawing it
-    beside the accuracies has nothing to put behind it.
-    """
+    """Return the unpatched score of walk row ``row``, or ``None`` for ``margin_removed``."""
     if row == "margin_removed":
         return None
     return {
@@ -1145,14 +1059,14 @@ def unpatched(baseline: Baseline, row: str) -> float | None:
 
 
 def share_removed(row: str, value: float, baseline: Baseline) -> float | None:
-    """One rung of :func:`necessity_curve`: what share of ``row``'s headroom ``value`` gives up.
+    """Return the share of ``row``'s headroom that a walk score of ``value`` removes.
 
-    The four walk rows move in opposite directions, ``margin_removed`` up and
-    the three accuracies down, so a figure comparing them needs them on one
-    scale. This is that scale, with one meaning what patching every candidate
-    does and zero meaning the score has not moved.
+    This is one rung of :func:`necessity_curve`. It puts all four walk rows on
+    one scale: zero is the unpatched score, one is the floor in
+    :data:`NECESSITY_FLOOR` (for ``margin_removed``, every candidate patched).
 
-    :return: ``None`` where the score began on its floor, having nothing to lose.
+    :return: ``None`` where the unpatched score is already on its floor.
+    :raises ValueError: If ``row`` is not a key of :data:`NECESSITY_FLOOR`.
     """
     if row not in NECESSITY_FLOOR:
         raise ValueError(f"unknown walk row {row!r}; known rows are {sorted(NECESSITY_FLOOR)}")
@@ -1167,17 +1081,19 @@ def share_removed(row: str, value: float, baseline: Baseline) -> float | None:
 
 
 def necessity_curve(curve: WalkCurve, baseline: Baseline, row: str = "margin_removed") -> list[float] | None:
-    """The share of ``row``'s headroom that patching the top k removes, k from one up.
+    """Return the share of ``row``'s headroom that patching the top k removes, for each k > 0.
 
-    One means the top k already do what patching every candidate does. Above one
-    they do more, which a suppressive head in the tail brings about.
+    One means the top k remove as much as patching every candidate. Above one,
+    they remove more, as happens when a suppressive head sits in the tail.
 
-    :param row: A field of :class:`WalkCurve`, keyed in :data:`NECESSITY_FLOOR`.
-    :return: ``None`` where the score starts on its floor with nothing to remove.
+    :param row: A field of :class:`WalkCurve` and a key of :data:`NECESSITY_FLOOR`.
+    :return: ``None`` where the unpatched score is already on its floor or the
+        walk has no k > 0.
+    :raises ValueError: If ``row`` is not a key of :data:`NECESSITY_FLOOR`.
     """
     if row not in NECESSITY_FLOOR:
         raise ValueError(f"unknown walk row {row!r}; known rows are {sorted(NECESSITY_FLOOR)}")
-    rungs = [i for i, k in enumerate(curve.k) if k > 0]  # k=0 removes nothing whoever ordered the pool
+    rungs = [i for i, k in enumerate(curve.k) if k > 0]  # k=0 is the same for every ordering
     if not rungs:
         return None
     if row == "margin_removed":
@@ -1196,35 +1112,35 @@ def necessity_curve(curve: WalkCurve, baseline: Baseline, row: str = "margin_rem
 
 
 def circuit_necessity_ratio(curve: WalkCurve, baseline: Baseline, row: str = "margin_removed") -> float:
-    """CNR: the mean of :func:`necessity_curve` over the walk's grid, higher being better.
+    """Circuit necessity ratio: the mean of :func:`necessity_curve`, higher is better.
 
-    The necessity mirror of MIB's CPR. Where head effects add, the two agree.
+    CNR is the necessity counterpart of MIB's CPR. It is nan where the curve is ``None``.
     """
     removed = necessity_curve(curve, baseline, row)
     return sum(removed) / len(removed) if removed else float("nan")
 
 
 def circuit_necessity_distance(curve: WalkCurve, baseline: Baseline, row: str = "margin_removed") -> float:
-    """CND: the mean distance of :func:`necessity_curve` from one, zero being best.
+    """Circuit necessity distance: the mean of ``|1 - necessity_curve|``, zero is best.
 
-    The necessity mirror of MIB's CMD, so overshooting the floor costs what
-    falling short of it costs.
+    CND is the necessity counterpart of MIB's CMD. It is nan where the curve is ``None``.
     """
     removed = necessity_curve(curve, baseline, row)
     return sum(abs(1.0 - value) for value in removed) / len(removed) if removed else float("nan")
 
 
 def _column_means(rows: Sequence[Sequence[float]]) -> list[float]:
-    """Entry by entry mean of several equally long readings."""
+    """Return the elementwise mean of equal-length rows."""
     return [sum(column) / len(column) for column in zip(*rows, strict=True)]
 
 
 def mean_walk(curves: Sequence[WalkCurve]) -> WalkCurve:
-    """One walk averaging several, rung by rung.
+    """Average several walks rung by rung.
 
-    CNR is the mean of the curve, so the ensemble's CNR is the mean of its
-    members'. CND takes an absolute value first, so what comes out is the mean
-    curve's distance from one rather than the mean of the members' distances.
+    The mean walk's CNR equals the mean of the members' CNRs. Its CND is the
+    distance of the mean curve, which can be smaller than the members' mean CND.
+
+    :raises ValueError: If the walks do not share a k grid.
     """
     grid = curves[0].k
     if any(curve.k != grid for curve in curves):
@@ -1234,10 +1150,12 @@ def mean_walk(curves: Sequence[WalkCurve]) -> WalkCurve:
 
 
 def mean_faithfulness(curves: Sequence[FaithfulnessCurve]) -> FaithfulnessCurve:
-    """One faithfulness curve averaging several, rung by rung.
+    """Average several faithfulness curves rung by rung.
 
-    CPR is an area under the curve and so passes through the mean untouched;
-    CMD carries the same caveat as in :func:`mean_walk`.
+    The mean curve's CPR equals the mean of the members' CPRs. Its CMD is the
+    distance of the mean curve, as in :func:`mean_walk`.
+
+    :raises ValueError: If the curves do not share a proportion grid.
     """
     grid = curves[0].proportion
     if any(curve.proportion != grid for curve in curves):
@@ -1248,11 +1166,10 @@ def mean_faithfulness(curves: Sequence[FaithfulnessCurve]) -> FaithfulnessCurve:
 def collapse_shuffles(scored: dict[str, Any], mean: Callable[[Sequence[Any]], Any]) -> list[Any]:
     """Fold the shuffle members of ``scored`` into one :data:`RANDOM_LABEL` entry.
 
-    Mutates ``scored`` in place, leaving the ensemble where the last member sat
-    so that the floor stays at the end of the baselines. A run of one shuffle
-    already carries that label and comes back untouched.
+    Mutates ``scored`` in place and appends the ``mean`` of the members as the
+    last entry. A run of one shuffle already uses that label and is left as is.
 
-    :returns: The members, in draw order, for whoever wants their spread.
+    :returns: The members in draw order, or an empty list.
     """
     members = [scored.pop(label) for label in list(scored) if label.startswith(f"{RANDOM_LABEL} (")]
     if members:
@@ -1261,10 +1178,9 @@ def collapse_shuffles(scored: dict[str, Any], mean: Callable[[Sequence[Any]], An
 
 
 def leads(curves: Mapping[str, WalkCurve], baseline: Baseline, row: str = "margin_removed") -> str | None:
-    """The ordering with the highest CNR on ``row``, or None where the row has no headroom.
+    """Return the label with the highest CNR on ``row``, or ``None`` if no curve has a finite CNR.
 
-    The logit difference has headroom on every task, which is why it and not an
-    accuracy ranks the orderings.
+    The default row, ``margin_removed``, has headroom on every task.
     """
     scored = {
         label: circuit_necessity_ratio(curve, baseline, row)
@@ -1276,18 +1192,16 @@ def leads(curves: Mapping[str, WalkCurve], baseline: Baseline, row: str = "margi
 
 
 def _slug(text: str) -> str:
-    """A filename from a label: lowercase, one underscore between alphanumeric runs."""
+    """Turn a label into a filename stem: lowercase alphanumeric runs joined by ``_``."""
     return "_".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
 def _proportion_grid_for(pool: int, shares: Sequence[float] | None) -> list[tuple[float, int]]:
-    """Each proportion of a ``pool``-candidate set the faithfulness curve is read
-    at, with the circuit size it rounds up to.
+    """Return the faithfulness grid as (proportion, circuit size) pairs.
 
-    ``shares=None`` walks every size instead, one rung per candidate. Shared by
-    :meth:`~hydra.evaluation.nie_witness_evaluator._EvaluatorMixin._proportion_grid`
-    and the faithfulness-summary figure, which both need the same grid the
-    curves were actually read on.
+    Each share rounds up to a whole number of candidates. ``shares=None`` gives
+    one rung per size from 1 to ``pool``. The evaluator and the
+    faithfulness-summary figure both read this grid.
     """
     if shares is None:
         return [(k / pool, k) for k in range(1, pool + 1)]
@@ -1295,20 +1209,16 @@ def _proportion_grid_for(pool: int, shares: Sequence[float] | None) -> list[tupl
 
 
 # ---------------------------------------------------------------------------
-# Experiment
+# Experiment mixin interface
 # ---------------------------------------------------------------------------
 
 
 class _ExperimentState:
-    """Attributes and cache/model methods every mixin composing
-    :class:`NieWitnessExperiment` can assume on ``self``.
+    """Attributes and methods every mixin of ``NieWitnessExperiment`` may use on ``self``.
 
-    Declared once so each mixin type-checks against one shared interface
-    instead of each assuming its own subset of ``NieWitnessExperiment.__init__``'s
-    attributes. The methods below are declared here for that reason alone and
-    implemented for real on :class:`NieWitnessExperiment`, which is always
-    ahead of these mixins in its own method-resolution order, so calling one
-    through a mixin always reaches the real implementation.
+    The mixins type-check against this interface.
+    :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`
+    sets the attributes and implements the methods.
     """
 
     config: NieWitnessConfig
@@ -1356,11 +1266,9 @@ _TICK_TEXT: dict[str, Any] = dict(textcoords="offset points", va="center", fonts
 
 
 def _legend(fig, regimes: bool = True) -> None:
-    """Colour is the family an ordering came from, marker and fill how much of
-    the witness pool it held.
+    """Add the figure key: colour per family, marker and fill per witness regime.
 
-    :param regimes: Pass ``False`` on a figure whose axis has nothing to do with
-        holding witnesses, which drops the marker half of the key.
+    :param regimes: ``False`` drops the regime markers from the key.
     """
     handles = [
         Line2D([], [], color=FAMILY_COLOUR[family][0], lw=2.0, label=family)
@@ -1373,8 +1281,7 @@ def _legend(fig, regimes: bool = True) -> None:
         ]
     fig.legend(
         handles=handles,
-        # three columns puts the families in one and each regime block in the
-        # next, since matplotlib fills a legend column by column
+        # matplotlib fills columns first: families in one column, regimes in the next two
         ncol=3,
         loc="outside lower center",
         frameon=False,
@@ -1386,18 +1293,18 @@ def _legend(fig, regimes: bool = True) -> None:
 
 
 def _style(result: NieWitnessResult, label: str) -> tuple[str, str, str, str]:
-    """One ordering's dark and pale colour, marker and fill."""
+    """Return one ordering's dark colour, pale colour, marker and fill."""
     dark, pale = FAMILY_COLOUR[result.rankings[label].family]
     marker, fill = REGIME_MARKER[_regime(label)]
     return dark, pale, marker, fill
 
 
 def _position_scores(result: NieWitnessResult, labels: Sequence[str]) -> dict[str, torch.Tensor]:
-    """Each ordering as a score over one fixed site order, its first site highest.
+    """Score each ordering's sites by negative position, over one sorted site list.
 
-    The orderings are being compared with one another and not with a scale, and
-    several of them carry no scores at all, so position in the list is the
-    score. A site an ordering never mentions sits below every site it did.
+    The first site scores 0, the next -1, and so on. A site missing from an
+    ordering scores below all of its sites. Several orderings carry no scores,
+    so position is the common scale.
     """
     sites = sorted(result.rankings[labels[0]].ordering)
     index = {site: i for i, site in enumerate(sites)}
@@ -1411,12 +1318,10 @@ def _position_scores(result: NieWitnessResult, labels: Sequence[str]) -> dict[st
 
 
 def _equal_widths(fig, grid, panels, rounds: int = 3) -> None:
-    """Widen each column of ``grid`` until its panel matches the narrowest one.
+    """Rescale ``grid``'s width ratios until every panel draws at the narrowest panel's width.
 
-    A column carrying row labels loses their width to them, and the same value
-    would then be a longer bar there than in the column beside it. How much the
-    labels take is a property of the rendered text, so the layout is measured
-    and corrected rather than guessed at.
+    Row labels take width from their column, so equal ratios give unequal
+    panels. The function draws the canvas to measure them.
     """
     for _ in range(rounds):
         fig.canvas.draw()
@@ -1428,19 +1333,18 @@ def _equal_widths(fig, grid, panels, rounds: int = 3) -> None:
 
 
 def _count_ticks(pool: int) -> tuple[list[int], list[str]]:
-    """Positions and labels for a log axis counting candidates, ending on ``pool``.
+    """Return tick positions and labels for a log axis of candidate counts, ending on ``pool``.
 
-    A log locator labels in powers of ten, which on a pool of 144 leaves three
-    ticks and nothing at the end the reader most needs to place.
+    Example: ``_count_ticks(144)`` gives ticks at 1, 2, 5, 10, 20, 50 and 144.
     """
-    # a step too close to the pool overprints its label on a log axis
+    # a step too close to the pool would overprint its label
     steps = [step for step in (1, 2, 5, 10, 20, 50, 100) if step * 1.6 < pool]
     counts = [*steps, pool]
     return counts, [str(count) for count in counts]
 
 
 def _finite(value: float | None, worst: float) -> float:
-    """``value``, or ``worst`` where it came back nan or missing, so a sort puts it last."""
+    """Return ``value``, or ``worst`` if it is ``None`` or nan, for use as a sort key."""
     return worst if value is None or value != value else value
 
 
@@ -1460,9 +1364,9 @@ def _no_effect(ax) -> None:
 
 
 def _never_killed(ax, criterion: str, limit: int, unit: str, say: bool = True) -> None:
-    """Grey a panel whose family never drove ``criterion`` to its threshold.
+    """Grey a panel where no ordering brings ``criterion`` to its threshold.
 
-    :param say: ``False`` greys the panel and leaves the reason to a neighbour.
+    :param say: ``False`` greys the panel without the explanatory text.
     """
     ax.set_facecolor(GHOST)
     if not say:
@@ -1495,11 +1399,11 @@ def _no_baseline(ax) -> None:
 
 
 def kill_index(curve: WalkCurve, attribute: str, threshold: float, rising: bool) -> int | None:
-    """Where on the walk ``attribute`` first reaches ``threshold``, as an index into ``curve.k``.
+    """Return the first index into ``curve.k`` where ``attribute`` reaches ``threshold``.
 
-    :param rising: ``True`` for a score that climbs to its threshold, which is
-        ``margin_removed`` alone; the accuracies fall to theirs.
-    :return: ``None`` for an ordering that never gets there over the grid walked.
+    :param rising: ``True`` for ``margin_removed``, which rises to its
+        threshold. The accuracies fall to theirs.
+    :return: ``None`` if the walk never reaches the threshold.
     """
     values = getattr(curve, attribute)
     for index, value in enumerate(values):
@@ -1509,14 +1413,12 @@ def kill_index(curve: WalkCurve, attribute: str, threshold: float, rising: bool)
 
 
 def _kill_targets(baseline: Baseline) -> list[tuple[str, str, float, bool, float]]:
-    """Each score's threshold for "gone", whether reaching it means rising, and
-    how much the score has above its floor unpatched.
+    """Return (row, title, threshold, rising, headroom) for each walk row.
 
-    ``margin_removed`` is already a share of what patching every candidate
-    takes, so it is gone at ``1 - residual`` whatever the task. The accuracies
-    fall to their own floor instead, which is zero for the two argmax scores and
-    chance for the contrast, and each is scaled by its unpatched value: a task
-    the model half fails at cannot lose the accuracy it never had.
+    A task is gone once :data:`KILL_RESIDUAL` of a score's headroom is left.
+    ``margin_removed`` rises to ``1 - KILL_RESIDUAL``. Each accuracy falls
+    toward its floor (zero for top-1 and top-5, :data:`CHANCE` for answer over
+    foil), with headroom measured from its unpatched value.
     """
     return [
         ("margin_removed", "Margin Removed", 1.0 - KILL_RESIDUAL, True, 1.0),
@@ -1533,7 +1435,7 @@ def _kill_targets(baseline: Baseline) -> list[tuple[str, str, float, bool, float
 
 
 def _duration(seconds: float) -> str:
-    if seconds != seconds:  # never timed: the cache predates timings.json
+    if seconds != seconds:  # nan: never timed
         return "?"
     return f"{seconds / 60:.1f} min" if seconds >= 90 else f"{seconds:.0f}s"
 
@@ -1543,13 +1445,11 @@ def _device_name(device: torch.device) -> str:
 
 
 def _dash_period(labels: int) -> tuple[int, int]:
-    """How often the dash cycle repeats, and how many shades separate its
-    repeats.
+    """Return (dashes per cycle, shades) for ``labels`` curves.
 
-    Nine training curves in six dashes would give two of them a twin. Three
-    dashes and three shades separate all nine, and ``JUNTA_ARMS`` runs the
-    witness regime fastest, so the dash comes out as the regime and the shade as
-    the ladder. Six or fewer labels take the dashes alone.
+    Up to six labels use the six dashes. More use three dashes and enough
+    shades to tell them apart. Because ``JUNTA_ARMS`` varies the witness
+    regime fastest, the dash marks the regime and the shade the ladder.
     """
     if labels <= len(DASHES):
         return len(DASHES), 1
@@ -1557,10 +1457,9 @@ def _dash_period(labels: int) -> tuple[int, int]:
 
 
 def _shade(pale: str, dark: str, step: int, steps: int) -> str:
-    """``step`` of ``steps`` from a family's pale colour toward its dark one.
+    """Blend from ``pale`` toward ``dark``, at most 60% of the way, in ``steps`` shades.
 
-    The walk stops six tenths of the way, which leaves the dark end to the
-    starred curve.
+    The full dark colour is left for the starred curve.
     """
     if steps < 2:
         return pale
@@ -1571,11 +1470,9 @@ def _shade(pale: str, dark: str, step: int, steps: int) -> str:
 
 
 def _regime(label: str) -> str:
-    """The witness regime a ranking's label names, empty for the baselines.
+    """Return the witness regime a ranking's label names, or ``""`` for the baselines.
 
-    A trained arm qualifies its regime with the ladder it ran, as in
-    ``"trained, free (k=1)"``. The marker keys off the regime alone, so the
-    qualifier comes off here.
+    Example: ``_regime("trained, free (k=1)")`` is ``"free"``.
     """
     _, _, regime = label.partition(", ")
     regime = regime.partition(" (")[0]
@@ -1583,7 +1480,7 @@ def _regime(label: str) -> str:
 
 
 def _and_list(names: Sequence[str]) -> str:
-    """``"a"``, ``"a and b"``, ``"a, b and c"``."""
+    """Join names as ``"a"``, ``"a and b"`` or ``"a, b and c"``."""
     if len(names) < 3:
         return " and ".join(names)
     return ", ".join(names[:-1]) + f" and {names[-1]}"

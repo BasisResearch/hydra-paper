@@ -1,11 +1,9 @@
-"""Evaluation curves for :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`.
+"""Evaluation curves of :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
 
-Takes the rankings :mod:`~hydra.evaluation.nie_witness_scorer` produced and
-walks each one: :meth:`_EvaluatorMixin._walk` patches an ordering's first k
-sites over a grid of k, and :meth:`_EvaluatorMixin._faithfulness` keeps an
-ordering's top k and patches everything else, over a grid of pool
-proportions. Both read their per-set numbers through
-:meth:`~hydra.evaluation.nie_witness_worldrunner._WorldRunnerMixin._read`.
+:meth:`_EvaluatorMixin._walk` patches each ordering's first k sites over a grid
+of k. :meth:`_EvaluatorMixin._faithfulness` keeps each ordering's top k and
+patches every other candidate, over a grid of pool proportions. Both read each
+set through :meth:`~hydra.evaluation.nie_witness_worldrunner._WorldRunnerMixin._read`.
 """
 
 from __future__ import annotations
@@ -21,14 +19,7 @@ from hydra.pci import PCI
 
 
 class _EvaluatorMixin(_WorldRunnerMixin):
-    """``_walk`` and ``_faithfulness``.
-
-    Mixed into :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`
-    alongside the other pieces; reads land through ``self._read``
-    (:class:`~hydra.evaluation.nie_witness_worldrunner._WorldRunnerMixin`), and
-    caching reads ``self.cache_dir``/``self.config.smoke`` and calls
-    ``self._stale`` directly. Not meant to stand alone.
-    """
+    """``_walk`` and ``_faithfulness``, each cached per task under ``cache_dir``."""
 
     def _walk(
         self,
@@ -38,7 +29,7 @@ class _EvaluatorMixin(_WorldRunnerMixin):
         rankings: Mapping[str, Ranking],
         task: str,
     ) -> dict[str, WalkCurve]:
-        """Patch each ordering's first k sites, nothing held, over the k grid."""
+        """Patch each ordering's first k sites, nothing held, for each k in ``config.walk_grid(task)``."""
         grid = self.config.walk_grid(task)
         cache_path = self.cache_dir / f"walk_{task}.pt"
         walks: dict[frozenset, tuple] = {}
@@ -80,14 +71,11 @@ class _EvaluatorMixin(_WorldRunnerMixin):
         return curves
 
     def _proportion_grid(self) -> list[tuple[float, int]]:
-        """Each proportion of the pool the curve is read at, with the circuit size it rounds up to.
-
-        Naming no proportions walks every size instead, one rung per candidate.
-        """
+        """Return the faithfulness grid for this pool; see :func:`~hydra.evaluation.nie_witness._proportion_grid_for`."""
         return _proportion_grid_for(len(self.candidates), self.config.faithfulness_proportions)
 
     def _complement(self, circuit: Sequence[str]) -> list[str]:
-        """Every candidate outside ``circuit``, in the pool's own order."""
+        """Return every candidate outside ``circuit``, in pool order."""
         inside = set(circuit)
         return [site for site in self.candidates if site not in inside]
 
@@ -101,11 +89,8 @@ class _EvaluatorMixin(_WorldRunnerMixin):
     ) -> dict[str, FaithfulnessCurve]:
         """Keep each ordering's top k and patch every other candidate, over the proportion grid.
 
-        :meth:`~hydra.evaluation.nie_witness_worldrunner._WorldRunnerMixin._read`
-        reports what a patched set removes as a share of what patching the whole
-        pool removes, so patching a circuit's complement gives ``1 - f``
-        directly. Those complements share no key with the walk's cache, which
-        is why they get a file of their own.
+        Patching the complement removes a share ``1 - f`` of what patching the
+        whole pool removes, so ``f`` is one minus the complement's ``margin_removed``.
         """
         grid = self._proportion_grid()
         cache_path = self.cache_dir / f"faithful_{task}.pt"

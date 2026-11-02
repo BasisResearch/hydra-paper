@@ -1,4 +1,15 @@
-"""PLACEHOLDER"""
+"""The NIE witness experiment: rank a model's heads on one task, then walk each ranking.
+
+:class:`NieWitnessExperiment` composes the harvest, scorer and evaluator mixins
+and draws figures through :mod:`~hydra.evaluation.nie_witness_figures`.
+:func:`run_cli` runs one configuration from a command line.
+
+Example::
+
+    from hydra.evaluation import NieWitnessConfig, NieWitnessExperiment
+
+    result = NieWitnessExperiment(NieWitnessConfig.smoke_test("ioi")).run()
+"""
 
 from __future__ import annotations
 
@@ -41,33 +52,24 @@ from hydra.evaluation.nie_witness_scorer import _ScorerMixin
 
 __all__ = ["NieWitnessExperiment", "run_cli"]
 
+# Short model names for figure filenames; other models use _squash.
 MODEL_SLUG = {"gpt2": "gpt2", "Qwen/Qwen3-1.7B-Base": "qwen17b"}
 
 
 class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
-    """Rank heads on one task by every method the overview notebook uses, then
-    walk each ordering on that task and on the control tasks.
+    """Rank heads on one task by every method, then walk each ordering on that task and the controls.
 
-    Each stage caches its artifact under ``<root>/<slug>/cache`` and returns
-    early when the file is there, so a killed run resumes at the first
-    uncomputed stage. ``config.smoke`` reads and writes no cache.
+    Each stage caches its artifact under ``<root>/<slug>/cache`` and loads it
+    when present, so a killed run resumes at the first missing stage.
+    ``config.smoke`` reads and writes no cache.
 
-    The class itself is the orchestrator: ``__init__`` and the cache/model
-    plumbing below, then :meth:`run`/:meth:`redraw`. What ranks candidates,
-    what runs a patched world, and what walks a ranking into a curve are three
-    mixins pulled in from sibling modules:
-    :mod:`~hydra.evaluation.nie_witness_harvest`,
-    :mod:`~hydra.evaluation.nie_witness_worldrunner` (via
-    :mod:`~hydra.evaluation.nie_witness_scorer` and
-    :mod:`~hydra.evaluation.nie_witness_evaluator`, both of which build on it),
-    and :mod:`~hydra.evaluation.nie_witness_scorer`/:mod:`~hydra.evaluation.nie_witness_evaluator`
-    themselves. They compose here as base classes rather than as attributes,
-    so that every method they add keeps living at ``self.<name>`` exactly
-    where the tests and the scripts that call it as ``experiment._sweep(...)``,
-    ``experiment._build_pci(...)`` and so on already expect it, and so that
-    monkeypatching one of those names on this class still reaches the callers
-    inside another mixin that invoke it as ``self.<name>(...)``. Figure drawing
-    is the one piece kept out of this hierarchy: see :meth:`_figures`.
+    The stages come from mixins:
+    :mod:`~hydra.evaluation.nie_witness_harvest` (prompts and PCI),
+    :mod:`~hydra.evaluation.nie_witness_scorer` (rankings),
+    :mod:`~hydra.evaluation.nie_witness_evaluator` (walks and faithfulness),
+    both built on :mod:`~hydra.evaluation.nie_witness_worldrunner`. Every
+    stage method is on ``self``, so monkeypatching one on this class reaches
+    every caller. Figures are drawn by :meth:`_figures`.
     """
 
     def __init__(self, config: NieWitnessConfig) -> None:
@@ -76,9 +78,7 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         self.run_dir = Path(config.root) / config.slug
         self.cache_dir = self.run_dir / "cache"
         self.figure_dir = self.run_dir / "figures"
-        # Where a figure came from, read off the run it was written by: the run
-        # directory, the model, the task the ranking was built on. Hyphens join
-        # the three, so everything before the first underscore is provenance.
+        # "<root>-<model>-<task>_": everything before the first underscore names the run.
         model = MODEL_SLUG.get(config.model_name, _squash(config.model_name))
         self.figure_prefix = f"{_squash(Path(config.root).name)}-{model}-{_squash(config.task)}_"
         self.device = torch.device(config.device) if config.device else _default_device()
@@ -100,15 +100,14 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
     # -- infrastructure ----------------------------------------------------
 
     def _stale(self, name: str) -> bool:
-        """Whether ``config.refresh`` asks for this artifact to be recomputed."""
+        """Return whether a ``config.refresh`` prefix matches cache entry ``name``."""
         return any(name.startswith(prefix) for prefix in self.config.refresh)
 
     def _cached(self, name: str, build: Callable[..., Any]) -> Any:
         """Load ``name`` from the cache, or build it and write it there.
 
-        What it cost to build goes to ``cache/timings.json`` beside the artifact,
-        so a resumed run reports what each stage took when it ran rather than
-        what loading it back cost.
+        The build time goes to ``cache/timings.json``, so a resumed run reports
+        each stage's original cost.
         """
         if self.config.smoke:
             start = time.perf_counter()
@@ -129,15 +128,16 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         return value
 
     def _seconds(self, *names: str) -> float:
-        """What the named cache entries cost, nan if none of them was ever timed.
+        """Return the summed build time of every timed entry starting with one of ``names``.
 
-        A prefix ending in the artifact's stem takes every file under it, which
-        is what a sweep regime spread over its k ladder needs.
+        Returns nan if no entry matches. A prefix such as ``"sweep/free_k"``
+        covers every k block of that regime.
         """
         known = [seconds for name in names for key, seconds in self.timings.items() if key.startswith(name)]
         return sum(known) if known else float("nan")
 
     def _fresh_model(self) -> torch.nn.Module:
+        """Load ``config.model_name`` in eval mode, at ``config.torch_dtype`` if set."""
         kwargs: dict[str, Any] = {}
         if self.config.torch_dtype is not None:
             kwargs["torch_dtype"] = getattr(torch, self.config.torch_dtype)
@@ -146,14 +146,14 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         return model
 
     def _release(self) -> None:
-        """Hand the card's cached blocks back after dropping a PCI or a model."""
+        """Empty the CUDA cache after dropping a PCI or a model."""
         if self.device.type == "cuda":
             torch.cuda.empty_cache()
 
     # -- orchestration -----------------------------------------------------
 
     def run(self) -> NieWitnessResult:
-        """Rank, evaluate, plot and (outside smoke mode) save."""
+        """Rank, walk, draw figures and, outside smoke mode, save ``result.pt``."""
         started = time.perf_counter()
         logger.info("run {} on {}", self.config.slug, self.device)
         prompts = self._prompts(self.config.task)
@@ -194,8 +194,7 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         del pci
         self._release()
 
-        # Every shuffle is evaluated like any other ordering; what the rest of
-        # the run sees under "random order" is their mean.
+        # each shuffle was walked on its own; "random order" becomes their mean
         shuffle_curves = {self.config.task: collapse_shuffles(curves, mean_walk)}
         shuffle_faithfulness = {self.config.task: collapse_shuffles(faithfulness, mean_faithfulness)}
 
@@ -221,9 +220,8 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
             del control_pci
             self._release()
 
-        # The orderings collapse last, since the evaluations above needed each
-        # shuffle by name. The ensemble keeps the first draw's ordering, which
-        # is what the run would have carried had it drawn one.
+        # The rankings collapse last, after every walk used each shuffle by name.
+        # "random order" keeps the first draw's ordering.
         shuffle_curves = {task: members for task, members in shuffle_curves.items() if members}
         shuffle_faithfulness = {task: members for task, members in shuffle_faithfulness.items() if members}
         drawn = [label for label in rankings if label.startswith(f"{RANDOM_LABEL} (")]
@@ -271,12 +269,10 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
     # -- figures (see hydra.evaluation.nie_witness_figures) -----------------
 
     def redraw(self) -> NieWitnessResult:
-        """Redraw every figure from the saved result, running no forward pass.
+        """Redraw every figure from the saved ``result.pt``, with no forward pass.
 
-        Fixing a plot after a long run costs nothing: the walks, the rankings
-        and the baselines all come off ``result.pt``. A caption names the pool
-        the numbers came from, so an edit to the configuration since the run
-        draws under the configuration the run saved and says so.
+        If the saved configuration differs from ``self.config``, the figures use
+        the saved one and a warning says so.
         """
         result = NieWitnessResult.load(self.run_dir)
         drawer = self
@@ -292,12 +288,9 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         return result
 
     def _figures(self, result: NieWitnessResult) -> dict[str, Path]:
-        """Draw every figure a run produces; see :mod:`hydra.evaluation.nie_witness_figures`.
+        """Draw every figure with :func:`~hydra.evaluation.nie_witness_figures.draw_figures`.
 
-        The drawing code needs only ``self.config``, ``self.sites``,
-        ``self.figure_dir``, ``self.figure_prefix`` and ``self.device``, so it
-        lives as free functions over a :class:`~hydra.evaluation.nie_witness_figures.FigureContext`
-        rather than as bound methods here.
+        :returns: Figure name to file path.
         """
         ctx = FigureContext(
             config=self.config,
@@ -310,15 +303,16 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
 
 
 def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, description: str | None = None) -> int:
-    """Run one configuration from a command line and print what each ordering cost.
+    """Run one configuration from a command line and print each ordering's scores and cost.
 
-    The per-task scripts under ``experiments/rafal/exp_nie`` differ only in the
-    configuration they hand here, so a flag or a column added in this function
-    reaches all of them.
+    Flags: ``--refresh PREFIX...``, ``--redraw``, ``--smoke``, ``--log-level``.
+
+    Example: a script ends with ``sys.exit(run_cli(CONFIG, description=__doc__))``.
 
     :param config: What to run. ``--refresh`` and ``--smoke`` override it.
-    :param argv: Arguments to parse, defaulting to the process's.
+    :param argv: Arguments to parse. ``None`` reads ``sys.argv``.
     :param description: Help text, usually the calling script's ``__doc__``.
+    :returns: The exit code, 0.
     """
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
@@ -343,8 +337,7 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
     experiment = NieWitnessExperiment(replace(config, refresh=tuple(args.refresh)))
     result = experiment.redraw() if args.redraw else experiment.run()
 
-    # One score across every column, read on the logit difference, which is the
-    # one row with headroom on all five tasks.
+    # every column reads CNR on margin_removed, which has headroom on every task
     def score(task: str, label: str) -> float:
         curves = result.curves if task == result.config.task else result.control_curves[task]
         baseline = result.baseline_test if task == result.config.task else result.control_baselines[task]
@@ -381,9 +374,10 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
 
 
 def _default_device() -> torch.device:
+    """Return CUDA if available, else CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def _squash(text: str) -> str:
-    """Lowercase alphanumerics run together, so a prefix slot cannot eat a separator."""
+    """Return the lowercase alphanumerics of ``text`` run together, so it holds no separator."""
     return "".join(re.findall(r"[a-z0-9]+", text.lower()))

@@ -13,8 +13,12 @@ as ``make_rank_agnostic`` or :class:`~hydra.pci.PCI`'s patch, must
 
 import copy
 
+import matplotlib
 import pytest
 import torch
+
+# no test needs a window; the Tk backend fails when parallel workers start it together
+matplotlib.use("Agg")
 from transformers import (  # type: ignore[attr-defined]
     AutoTokenizer,
     Gemma2ForCausalLM,

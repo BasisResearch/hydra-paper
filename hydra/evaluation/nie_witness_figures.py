@@ -1,11 +1,10 @@
-"""Every figure :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment` draws.
+"""Figures for :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
 
-Each drawing function reads only a :class:`NieWitnessResult` plus a
-:class:`FigureContext` (the run's configuration, site layout, output
-directory and figure-name prefix), so redrawing needs no forward pass and no
-live experiment. :func:`draw_figures` is what
-:meth:`~hydra.evaluation.nie_witness.NieWitnessExperiment.run` and
-:meth:`~hydra.evaluation.nie_witness.NieWitnessExperiment.redraw` both call.
+Each drawing function reads a :class:`NieWitnessResult` and a
+:class:`FigureContext`, so redrawing needs no forward pass.
+:meth:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment.run` and
+:meth:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment.redraw`
+both call :func:`draw_figures`.
 """
 
 from __future__ import annotations
@@ -73,16 +72,10 @@ from hydra.visualization.visualize_junta import plot_run, spearman, weighted_ken
 
 @dataclass
 class FigureContext:
-    """The slice of :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`
-    state a figure needs to draw itself.
+    """The run's configuration, site layout, output directory and figure-name prefix.
 
-    Every drawing function here used to be a bound method reading
-    ``self.config``, ``self.sites`` and ``self.figure_prefix`` alone; this is
-    that same handful of facts, passed explicitly so the drawing code carries
-    no dependency on the experiment that produced its
-    :class:`~hydra.evaluation.nie_witness.NieWitnessResult`. ``captions``
-    accumulates over one :func:`draw_figures` call and is written to
-    ``captions.txt`` at the end.
+    ``captions`` collects over one :func:`draw_figures` call, which writes
+    them to ``captions.txt``.
     """
 
     config: NieWitnessConfig
@@ -120,11 +113,7 @@ def _stem(ctx: FigureContext, kind: str) -> str:
 
 
 def _save(ctx: FigureContext, fig, stem: str) -> Path:
-    """Write ``stem`` as both a PDF and a PNG, and close the figure.
-
-    The paper sets the PDF and the PNG is for reading a run at a glance, so
-    every figure carries both. The returned path is the PNG.
-    """
+    """Write ``stem`` as a PDF and a PNG, close the figure, and return the PNG's path."""
     for suffix in (".pdf", ".png"):
         fig.savefig(ctx.figure_dir / f"{stem}{suffix}", dpi=ctx.config.figure_dpi, bbox_inches="tight")
     plt.close(fig)
@@ -132,10 +121,9 @@ def _save(ctx: FigureContext, fig, stem: str) -> Path:
 
 
 def _caption(ctx: FigureContext, fig, kind: str, text: str) -> None:
-    """Hold ``kind``'s caption for ``captions.txt``, and draw it only if asked.
+    """Store ``kind``'s caption for ``captions.txt``, and draw it if ``config.figure_titles`` is set.
 
-    :param kind: What the figure shows, as :func:`_stem` takes it. The caption
-        file keys on the stem, so it reads beside the ``ls``.
+    :param kind: What the figure shows, as :func:`_stem` takes it.
     """
     ctx.captions[_stem(ctx, kind)] = text
     if ctx.config.figure_titles:
@@ -143,7 +131,7 @@ def _caption(ctx: FigureContext, fig, kind: str, text: str) -> None:
 
 
 def draw_figures(ctx: FigureContext, result: NieWitnessResult) -> dict[str, Path]:
-    """Every figure a run produces, written under ``ctx.figure_dir``."""
+    """Draw every figure of a run under ``ctx.figure_dir`` and return their PNG paths by name."""
     ctx.figure_dir.mkdir(parents=True, exist_ok=True)
     ctx.captions = {}
     figures: dict[str, Path] = {}
@@ -187,7 +175,7 @@ def _figure_walk(
         ("top-5", "top5", (-0.03, 1.05), baseline.top5),
         ("answer > foil", "answer_over_foil", (-0.03, 1.05), baseline.correct_over_incorrect),
     ]
-    # sharey by row: the three families are only comparable on a common scale
+    # one y scale per row, so the three families compare
     fig, axes = plt.subplots(
         len(rows), 3, figsize=(PAGE, 1.62 * len(rows)), layout="constrained", sharex=True, sharey="row"
     )
@@ -197,12 +185,7 @@ def _figure_walk(
             labels = [label for label in curves if rankings[label].family == family]
             dark, light = FAMILY_COLOUR[family]
             period, shades = _dash_period(len(labels))
-            # Every curve is drawn alike, and no CNR is annotated. Naming a
-            # winner meant naming it by CNR, and 1.0 does not mean the same
-            # thing on all four rows: it is a true minimum for top-1 and
-            # top-5, chance for answer-over-foil, and merely what patching
-            # every candidate does for margin_removed. Until that is settled
-            # the figure states the curves and leaves the ranking out.
+            # No curve is marked best: a CNR of 1.0 means a different floor on each row.
             for index, label in enumerate(labels):
                 curve = curves[label]
                 pale = WEAK if label == "random order" else _shade(light, dark, index // period, shades)
@@ -266,14 +249,10 @@ def _figure_faithfulness(
     rankings: Mapping[str, Ranking],
     baseline: Baseline,
 ) -> Path:
-    """One panel per family: what each ordering's top k recover on their own.
+    """One panel per family, showing what each ordering's top k recover alone.
 
-    The x axis counts candidates on a log scale: the ladder is log-spaced,
-    so a linear axis would crowd most of its rungs against the left edge.
-    No curve is emphasised and no family score is titled; naming a best
-    meant naming it by a summary whose 1.0 does not mean the same thing on
-    every row (see ``NECESSITY_FLOOR``). The per-ordering CPR and CMD are
-    still on the result and in ``summary.json``.
+    The x axis counts candidates on a log scale, matching the log-spaced
+    ladder. Per-ordering CPR and CMD are on the result and in ``summary.json``.
     """
     families = ("sampling", "training", "baselines")
     flat = abs(baseline.margin - baseline.full_patch_margin) < 1e-8
@@ -284,7 +263,7 @@ def _figure_faithfulness(
         labels = [label for label in curves if rankings[label].family == family]
         best = max(labels, key=lambda label: _finite(curves[label].cpr, -float("inf"))) if labels else None
         period, shades = _dash_period(len(labels))
-        # Drawn alike, as in the walk figure.
+        # No curve is marked best, as in the walk figure.
         for index, label in enumerate(labels):
             curve = curves[label]
             pale = WEAK if label == "random order" else _shade(light, dark, index // period, shades)
@@ -345,12 +324,11 @@ def _figure_faithfulness(
 
 
 def _figure_faithfulness_summary(ctx: FigureContext, result: NieWitnessResult, score: Literal["cpr", "cmd"]) -> Path:
-    """One row per ordering, one panel per task, CPR or CMD on the x axis.
+    """One row per ordering and one panel per task, with CPR or CMD on the x axis.
 
-    An ordering whose circuits all matched the model would score the dashed
-    reference, which is the ladder's width for CPR and zero for CMD. Rows
-    keep the order the main task puts them in, so a control panel shows how
-    far that order travels.
+    The dashed line is the score of circuits that match the model at every
+    size: the ladder's width for CPR, zero for CMD. Every panel keeps the
+    row order of the main task.
     """
     tasks = [ctx.config.task] + list(result.control_faithfulness)
     values = {label: {task: _faith_score(result, task, label, score) for task in tasks} for label in result.rankings}
@@ -427,17 +405,12 @@ def _faith_score(result: NieWitnessResult, task: str, label: str, score: str) ->
 
 
 def _figure_summary(ctx: FigureContext, result: NieWitnessResult) -> Path:
-    """Whether an ordering kills the task it was found on and spares the rest.
+    """CNR of each ordering on the main task and on every control task.
 
-    Every panel reads CNR on the logit difference, which has headroom on
-    every task, so a column stays legible where the model gets nothing right
-    and the accuracies have nothing to lose.
+    Every panel reads CNR on the logit difference, which has headroom on every task.
     """
     tasks = [ctx.config.task] + list(result.control_curves)
     kept = {label: {task: _necessity_of(result, task, label) for task in tasks} for label in result.rankings}
-    # Retention is what an ordering left over a constant the whole column
-    # shares, so ranking on the score itself puts them in the same order and
-    # still reads on a task whose unpatched accuracy is zero.
     order = sorted(kept, key=lambda label: _finite(kept[label][ctx.config.task], -float("inf")), reverse=True)
     scored = [value for row in kept.values() for value in row.values() if value is not None] + [0.0, 1.0]
     pad = 0.08 * (max(scored) - min(scored))
@@ -507,18 +480,15 @@ def _curve_for(result: NieWitnessResult, task: str, label: str) -> WalkCurve:
 
 
 def _kill_criterion(ctx: FigureContext, result: NieWitnessResult) -> tuple[str, str, float, bool, str]:
-    """The row whose fall counts as a kill on this run, with its threshold and why.
+    """The walk row that decides a kill on this run, with its threshold.
 
-    Two things displace the task's row in :data:`~hydra.evaluation.nie_witness.KILL_CRITERION`,
-    and ``margin_removed`` takes over for both. A score the model already fails
-    has nowhere to fall: GPT-2 on arithmetic starts top-1, top-5 and the
-    contrast alike on their floor. A score every ordering holds up separates
-    none of them, which is what subject-verb agreement does, where the right
-    verb stays ahead of its foil however many heads the walk patches.
+    ``margin_removed`` replaces the task's row in
+    :data:`~hydra.evaluation.nie_witness.KILL_CRITERION` when that row starts
+    on its floor, or when no ordering reaches its threshold.
 
-    :returns: ``(row, name, threshold, rising, note)``. ``note`` is empty
-        where the task's own row decided, and otherwise says what displaced
-        it, for the caption.
+    :returns: ``(row, name, threshold, rising, note)``. ``note`` is empty when
+        the task's own row decides, and otherwise names the reason for the caption.
+    :raises ValueError: If ``config.kill_criterion`` is not a walk row.
     """
     wanted = ctx.config.kill_criterion or KILL_CRITERION.get(ctx.config.task, "margin_removed")
     if wanted not in NECESSITY_FLOOR:
@@ -537,12 +507,10 @@ def _kill_criterion(ctx: FigureContext, result: NieWitnessResult) -> tuple[str, 
 
 
 def _kill_leaders(result: NieWitnessResult, row: str, threshold: float, rising: bool) -> dict[str, tuple[str, int]]:
-    """Each family's ordering that kills ``row`` soonest, with the k it took.
+    """Each family's ordering that kills ``row`` at the smallest k, with that k.
 
-    Ties go to whichever of them took more of the margin at that same k,
-    which separates two orderings that cross a coarse accuracy threshold on
-    the same rung. A family none of whose orderings ever gets there is left
-    out.
+    A tie goes to the ordering with more margin removed at that k. A family
+    with no ordering that reaches the threshold is left out.
     """
     leaders: dict[str, tuple[str, int]] = {}
     for family in FAMILY_COLOUR:
@@ -564,10 +532,8 @@ def _triptych_bar(
 ) -> tuple[float | None, float | None, float | None, str]:
     """One ordering's top k read on ``task``, as a share of that task's own headroom.
 
-    :returns: ``(share, unpatched, patched, why)``. ``share`` is ``None``
-        when there is no bar to draw, and ``why`` then says which of the two
-        reasons applies, for the reader who would otherwise read a gap as a
-        zero.
+    :returns: ``(share, unpatched, patched, why)``. ``share`` is ``None`` when
+        there is no bar to draw, and ``why`` then gives the reason.
     """
     found = task == ctx.config.task
     curve = result.curves[label] if found else result.control_curves[task][label]
@@ -582,18 +548,10 @@ def _triptych_bar(
 
 
 def _figure_triptych(ctx: FigureContext, result: NieWitnessResult) -> Path:
-    """Each family's quickest killer, read at its own k on every task.
+    """Each family's fastest-killing ordering, patched at its own k on every task.
 
-    The kill criterion picks one ordering per family, whichever drove that
-    score to its threshold in the fewest candidates. Patching those same
-    candidates on the control tasks asks what else the circuit was carrying:
-    an ordering specific to the task it was ranked on leaves the controls
-    standing, while one that reaches across takes them down with it.
-
-    Four rows, one per score, so the criterion that chose the ordering is
-    legible beside the three it did not. Every bar is a share of its own
-    task's headroom on that row, which puts tasks the model performs
-    differently on one scale.
+    One column per family and one row per walk score. Each bar is a share of
+    its task's headroom on that row.
     """
     row, criterion, threshold, rising, note = _kill_criterion(ctx, result)
     leaders = _kill_leaders(result, row, threshold, rising)
@@ -627,7 +585,7 @@ def _figure_triptych(ctx: FigureContext, result: NieWitnessResult) -> Path:
                     title = f"{family.capitalize()}\n{label}\nk = {k} {ctx.unit}"
                 ax.set_title(title, fontsize=PANEL, color=dark)
             if family not in leaders:
-                # the reason belongs on the column once, not on all four rows
+                # the reason is written once per column
                 _never_killed(ax, criterion, max(ctx.config.k_walk), ctx.unit, say=index == 0)
                 continue
             label, k = leaders[family]
@@ -636,8 +594,7 @@ def _figure_triptych(ctx: FigureContext, result: NieWitnessResult) -> Path:
                 if share is None:
                     ax.annotate(why, (0.0, y), xytext=(4, 0), **_TICK_TEXT, color=WEAK)
                     continue
-                # the task the ordering came from carries the family's own
-                # colour, and the tasks it travelled to a paler one
+                # the ranking task takes the family's dark colour, controls the pale one
                 ax.barh(
                     y,
                     share,
@@ -677,14 +634,10 @@ def _figure_triptych(ctx: FigureContext, result: NieWitnessResult) -> Path:
 
 
 def _figure_kill_k(ctx: FigureContext, result: NieWitnessResult) -> Path:
-    """How many heads each ordering needs before the main task is gone.
+    """How many candidates each ordering patches before the main task is gone.
 
-    One panel per score, one row per ordering, each panel sorted by its own
-    count. Colour is the family and the marker is the witness regime, so the
-    question the run is about, whether holding the witnesses buys anything,
-    is legible without reading the labels. Orderings that never get there
-    over the whole k grid keep a row: dropping them would hide the ones that
-    did not work, ``random order`` first among them.
+    One panel per score with headroom and one row per ordering, sorted by
+    count. Orderings that never reach the threshold keep a row at the end.
     """
     scores = _kill_targets(result.baseline_test)
     targets = [score for score in scores if score[4] > 1e-6]
@@ -694,8 +647,6 @@ def _figure_kill_k(ctx: FigureContext, result: NieWitnessResult) -> Path:
     fig, axes = plt.subplots(
         rows,
         columns,
-        # the floor keeps a one-panel figure wider than its own title, which
-        # bbox_inches="tight" would otherwise stretch the canvas to fit
         figsize=(PAGE, 1.1 + 0.225 * len(result.curves) * rows),
         layout="constrained",
         sharex=True,
@@ -712,10 +663,10 @@ def _figure_kill_k(ctx: FigureContext, result: NieWitnessResult) -> Path:
         )
     for ax in panels[len(targets) :]:
         ax.set_visible(False)
-    for column in range(columns):  # the lowest panel each column actually drew
+    for column in range(columns):  # the lowest panel drawn in each column
         last = max(i for i in range(len(targets)) if i % columns == column)
         panels[last].set_xlabel(f"{ctx.unit} patched", fontsize=LABEL, color=INK)
-        panels[last].tick_params(labelbottom=True)  # sharex hid these for a row that is not there
+        panels[last].tick_params(labelbottom=True)  # sharex hides them above a hidden panel
     _legend(fig)
     head = (
         f"{TASK_LABEL.get(ctx.config.task, ctx.config.task)}: "
@@ -731,14 +682,13 @@ def _figure_kill_k(ctx: FigureContext, result: NieWitnessResult) -> Path:
 
 
 def _figure_cost(ctx: FigureContext, result: NieWitnessResult) -> Path | None:
-    """What each ordering cost to establish, cheapest first.
+    """Seconds each ordering took to establish, cheapest first.
 
-    The seconds come off ``cache/timings.json``, so they are what the stage
-    took when it ran, not what this process spent reloading it. A run whose
-    cache predates the timings file has nothing to plot and gets no figure.
+    The seconds come from ``cache/timings.json``. Returns ``None`` when no
+    stage was timed.
     """
     timed = {label: r.seconds for label, r in result.rankings.items() if r.seconds == r.seconds}
-    if not timed or max(timed.values()) <= 0.0:  # a cache older than timings.json reads as zero, not as nan
+    if not timed or max(timed.values()) <= 0.0:  # a cache older than timings.json reads as zero
         logger.info("no stage timings on record, skipping the cost figure")
         return None
     rows = sorted(timed.items(), key=lambda row: row[1])
@@ -750,7 +700,7 @@ def _figure_cost(ctx: FigureContext, result: NieWitnessResult) -> Path | None:
     for y, (label, seconds) in enumerate(rows):
         dark, pale, marker, fill = _style(result, label)
         ax.barh(y, seconds, height=0.3, color=pale, zorder=1)
-        # clip_on: a free ordering costs nothing and its marker sits on the spine
+        # clip_on=False keeps a zero-cost marker on the spine visible
         ax.plot(
             [seconds],
             [y],
@@ -785,14 +735,11 @@ def _figure_cost(ctx: FigureContext, result: NieWitnessResult) -> Path | None:
 
 
 def _figure_agreement(ctx: FigureContext, result: NieWitnessResult) -> Path:
-    """How far the orderings agree with one another, in blocks by family.
+    """Pairwise agreement between orderings, in blocks by family.
 
-    Below the diagonal is Spearman over the whole candidate pool, above it
-    the same pair read over the top of the two lists alone, as the weighted
-    tau, rescaled so that both halves share one axis: 1 is the same
-    ordering, 0 is chance, -1 is reversed. A pair that is blue below and
-    pale above agrees about the tail and not about the top of the list,
-    which is the part the walks patch.
+    Below the diagonal is Spearman over the whole pool. Above it is the
+    weighted Kendall tau over the top ``max(k_walk)``, rescaled to [-1, 1].
+    On both halves 1 is the same ordering, 0 is chance and -1 is reversed.
     """
     blocks = [
         sorted(
@@ -816,7 +763,7 @@ def _figure_agreement(ctx: FigureContext, result: NieWitnessResult) -> Path:
                 values.append(2.0 * weighted_kendall_tau(scores[a], scores[b], depth) - 1.0)
         grid.append(values)
 
-    # bad is the diagonal, which is 1 by construction and carries nothing
+    # the diagonal is nan and draws in GHOST
     colours = plt.get_cmap("RdBu_r").with_extremes(bad=GHOST)
     side = 0.33 * len(order)
     fig, ax = plt.subplots(figsize=(side + 2.9, side + 2.0), layout="constrained")
@@ -863,14 +810,7 @@ def _figure_agreement(ctx: FigureContext, result: NieWitnessResult) -> Path:
     bar = fig.colorbar(image, ax=ax, shrink=0.55, ticks=[-1.0, -0.5, 0.0, 0.5, 1.0])
     bar.set_label("agreement (0 is chance)", fontsize=LABEL, color=INK)
     bar.ax.tick_params(labelsize=TICK, colors=INK)
-    # matplotlib's colorbar.pyi types `Colorbar.outline` as
-    # `_ColorbarSpine(mspines.Spines)` (the *container* class), but the
-    # real runtime class in colorbar.py is `_ColorbarSpine(mspines.Spine)`
-    # (a single spine): a plural/singular typo in the stub. Under the
-    # stub's wrong base, `.set_visible` resolves through
-    # `Spines.__getattr__`, whose declared return type is `Spine`, so mypy
-    # then tries to call that `Spine` instance itself. `bar.outline` is a
-    # `Spine` at runtime; the stub is just wrong.
+    # matplotlib's stub types `Colorbar.outline` as `Spines`; at runtime it is one `Spine`
     bar.outline.set_visible(False)  # type: ignore[operator]
     _caption(
         ctx,
@@ -887,7 +827,7 @@ def _figure_agreement(ctx: FigureContext, result: NieWitnessResult) -> Path:
 def _kill_panel(
     ctx: FigureContext, ax, result: NieWitnessResult, attribute: str, threshold: float, rising: bool
 ) -> None:
-    """One score's rows, sorted by how few heads it took, non-reachers last."""
+    """One score's rows, sorted by the k each ordering needed, those that never reach it last."""
     reached: list[tuple[str, int]] = []
     missed: list[str] = []
     for label, curve in result.curves.items():
@@ -917,20 +857,13 @@ def _kill_panel(
         ylim=(len(rows) - 0.5, -0.5),
         xlim=(0, limit * 1.22),
     )
-    ax.set_xticks(range(0, limit + 1, max(1, limit // 5)))  # the grid stops at limit; the headroom is for labels
+    ax.set_xticks(range(0, limit + 1, max(1, limit // 5)))  # xlim past limit leaves room for labels
     ax.spines[["top", "right", "left"]].set_visible(False)
     ax.tick_params(labelsize=TICK, colors=INK, left=False)
 
 
 def _figures_junta(ctx: FigureContext, result: NieWitnessResult) -> dict[str, Path]:
-    """One training figure per junta arm and seed.
-
-    No ``ground_truth``, so no recovery panel and no colour by effect size:
-    the run has no reference ordering to score an arm against. The per-head
-    grid is another estimator on the same footing, not a truth, and
-    colouring by it would read as one. What is left is what the arm did,
-    which is the question the figure is for.
-    """
+    """One training figure per junta arm and seed, drawn without a ground truth."""
     figures: dict[str, Path] = {}
     for (arm, seed), trace in result.junta_traces.items():
         regime, _, ladder = arm.partition(" (")

@@ -1,14 +1,10 @@
-"""Running patched worlds and scoring them, the substrate shared by both the
-ranking strategies and the evaluation curves of
-:class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`.
+"""Patched-world runs shared by the scorer and evaluator mixins.
 
-Everything here turns a list of candidate sets into ``PCI.sample`` calls,
-chunked along the world axis and (optionally) the prompt-pair axis, and reduces
-the result to either an objective score (:meth:`_WorldRunnerMixin._score`, what
-the ranking strategies read) or a per-set accuracy/margin reading
-(:meth:`_WorldRunnerMixin._read`, what the walk and the faithfulness curve
-read). Both consumers need the same masks and the same chunking, which is why
-this is one piece rather than living inside either of them.
+:class:`_WorldRunnerMixin` turns a list of candidate sets into ``PCI.sample``
+calls, chunked along the world axis and optionally the prompt-pair axis. It
+reduces each set to an objective score (:meth:`_WorldRunnerMixin._score`, read
+by the rankings) or to walk readings (:meth:`_WorldRunnerMixin._read`, read by
+the walk and the faithfulness curve).
 """
 
 from __future__ import annotations
@@ -26,14 +22,10 @@ from hydra.utils.io import SampleResult
 
 
 def _accuracy(logits: torch.Tensor, correct: torch.Tensor, incorrect: torch.Tensor) -> tuple[float, float, float]:
-    """Share of prompts where the correct token is the argmax, in the top five,
-    and ahead of the incorrect one."""
+    """Return the shares of prompts with the correct token at top-1, in the top five, and above the incorrect one."""
     rows = torch.arange(logits.shape[0], device=logits.device)
     top5 = logits.topk(5, dim=-1).indices
-    # The two gathered columns go to float32 before being compared. argmax and
-    # topk only rank, so a bf16 checkpoint's logits are fine for them, but this
-    # is a magnitude comparison and bf16 resolves to about 0.4% relative, which
-    # is enough to flip a near-tie. Two vectors, so the cast is free.
+    # the pairwise comparison casts to float32, since bf16 can flip a near-tie
     return (
         float((logits.argmax(dim=-1) == correct).float().mean()),
         float((top5 == correct.unsqueeze(1)).any(dim=1).float().mean()),
@@ -42,14 +34,19 @@ def _accuracy(logits: torch.Tensor, correct: torch.Tensor, incorrect: torch.Tens
 
 
 class _WorldRunnerMixin(_ExperimentState):
-    """``_run_sets`` and everything that reduces its output to a score or a reading.
+    """``_run_sets`` and the methods that reduce its output to a score or a reading.
 
-    Mixed into :class:`~hydra.evaluation.nie_witness.NieWitnessExperiment`
-    alongside the other pieces, directly and (through ``_score``/``_read``) via
-    the scorer and evaluator mixins; not meant to stand alone.
+    Base of the scorer and evaluator mixins of
+    :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
     """
 
     def _witness_masks(self, pci: PCI, masks: Mapping[str, torch.Tensor], regime: str, n: int) -> dict:
+        """Return per-world witness masks for ``regime``.
+
+        ``"free"`` holds nothing and ``"held"`` holds the whole witness pool.
+        ``"integrated"`` and ``"integrated full range"`` draw each world's
+        witness count from ``config.witness_ladder`` or ``config.full_range_ladder``.
+        """
         pool = list(pci.query.witnesses)
         zeros = {site: torch.zeros(n, device=self.device) for site in pool}
         if not pool or regime == "free":
@@ -69,6 +66,7 @@ class _WorldRunnerMixin(_ExperimentState):
         return drawn_masks
 
     def _candidate_masks(self, sets: Sequence[Sequence[str]]) -> dict[str, torch.Tensor]:
+        """Return a 0/1 mask per candidate over worlds, one world per set."""
         n = len(sets)
         masks = {site: torch.zeros(n) for site in self.candidates}
         for world, sites in enumerate(sets):
@@ -83,13 +81,11 @@ class _WorldRunnerMixin(_ExperimentState):
         regime: str = "free",
         base: Literal["factual", "alternative", "both"] = "factual",
     ):
-        """Yield one ``SampleResult`` (or, under ``base="both"``, one
-        ``(factual, alternative)`` pair) per chunk of worlds, bounding peak
-        memory.
+        """Yield one ``SampleResult`` per chunk of ``config.score_chunk`` sets.
 
-        ``sample()`` keeps every world's full-vocabulary logits, which is what
-        fills the card. :attr:`~hydra.evaluation.nie_witness.NieWitnessConfig.score_prompt_batch`
-        bounds it along the pair axis too, through :meth:`_sample_block`.
+        Under ``base="both"`` each item is a ``(factual, alternative)`` pair.
+        Chunking bounds peak memory, since ``sample()`` keeps every world's
+        full-vocabulary logits.
         """
         chunk = max(1, self.config.score_chunk)
         for start in range(0, len(sets), chunk):
@@ -108,18 +104,10 @@ class _WorldRunnerMixin(_ExperimentState):
         witness: Mapping[str, torch.Tensor],
         base: Literal["factual", "alternative", "both"],
     ) -> SampleResult | tuple[SampleResult, SampleResult]:
-        """One block's ``pci.sample()``, in
-        :attr:`~hydra.evaluation.nie_witness.NieWitnessConfig.score_prompt_batch`
-        -sized pair chunks when it is set, reassembled (:meth:`_concat_pairs`)
-        into the shape an unchunked call would give. ``None`` (the default)
-        skips the extra chunking and calls ``sample()`` once over the whole
-        pool, matching every run that does not set it exactly.
+        """Run ``pci.sample()`` on one block, split into ``config.score_prompt_batch`` pairs if set.
 
-        Needed because ``world_batch`` only bounds memory along the world
-        axis: this call never passes ``batch_size``/``pair_indices`` of its
-        own, so every world already scores the whole pool in one forward
-        pass, and ``base="both"`` (which scores both directions in one
-        forward pass) roughly doubles what that costs.
+        :meth:`_concat_pairs` joins the chunks, so the result has the shape of
+        one unchunked call. ``None`` calls ``sample()`` once over the whole pool.
         """
         pair_batch = self.config.score_prompt_batch
         n_pairs = pci.llm_sampler.n_pairs
@@ -134,12 +122,7 @@ class _WorldRunnerMixin(_ExperimentState):
                 reseed=False,
             )
         pair_chunks = [list(range(start, min(start + pair_batch, n_pairs))) for start in range(0, n_pairs, pair_batch)]
-        # `base` still carries the full three-way Literal here (it is this
-        # method's own parameter, not a narrowed local), so branching on it,
-        # rather than on the elements of one shared "chunks" list built from
-        # a base-typed call, is what lets mypy tie each pci.sample() call to
-        # the overload whose return type matches the branch instead of the
-        # general union.
+        # two branches so mypy matches each pci.sample() call to its overload
         if base == "both":
             both_chunks = [
                 pci.sample(
@@ -171,12 +154,11 @@ class _WorldRunnerMixin(_ExperimentState):
 
     @staticmethod
     def _concat_pairs(results: Sequence[SampleResult]) -> SampleResult:
-        """Concatenate same-world, different-pair ``SampleResult``s along the
-        pair axis (dim=1), the complement of ``SampleResult.concat``'s world
-        axis (dim=0), which :meth:`_sample_block` needs and nothing upstream
-        provides. ``candidate_indicators``/``witness_indicators`` are
-        identical across the chunks, since the same masks drove every one of
-        them, so the first chunk's stand in for all of them."""
+        """Concatenate ``SampleResult``s of the same worlds along the pair axis (dim=1).
+
+        ``SampleResult.concat`` joins along worlds (dim=0). The indicators come
+        from the first chunk, since the same masks drove every chunk.
+        """
         first = results[0]
         return replace(
             first,
@@ -186,7 +168,7 @@ class _WorldRunnerMixin(_ExperimentState):
         )
 
     def _nie(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
-        """Natural indirect effect of each set, averaged over the pool's prompts."""
+        """Return each set's natural indirect effect, averaged over the pool's prompts."""
         baseline = pci.clean_targets
         values = [
             natural_indirect_effect(result, baseline, logit_difference).values.mean(dim=-1).detach().cpu()
@@ -195,8 +177,7 @@ class _WorldRunnerMixin(_ExperimentState):
         return torch.cat(values) if values else torch.zeros(0)
 
     def _nie_plus_pie(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
-        """``NIE + PIE`` of each set, averaged over the pool's prompts, on one
-        shared ``base="both"`` draw per chunk."""
+        """Return each set's ``NIE + PIE``, averaged over prompts, from one ``base="both"`` draw per chunk."""
         clean_baseline = pci.clean_targets
         alternative_baseline = pci.llm_sampler.alternative()["target_logits"]
         values = [
@@ -206,12 +187,10 @@ class _WorldRunnerMixin(_ExperimentState):
         return torch.cat(values) if values else torch.zeros(0)
 
     def _nie_pie_bottleneck(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
-        """The AND objective of each set, on one shared ``base="both"`` draw
-        per chunk.
+        """Return each set's AND objective, from one ``base="both"`` draw per chunk.
 
-        The same pair of draws NIE+PIE reads, combined by the soft minimum
-        rather than the sum, so a set only scores where both effects are
-        present instead of where either one is large.
+        :func:`~hydra.estimands.mediation.nie_pie_bottleneck` combines NIE and
+        PIE by a soft minimum, so a set scores high only when both effects are.
         """
         clean_baseline = pci.clean_targets
         alternative_baseline = pci.llm_sampler.alternative()["target_logits"]
@@ -224,7 +203,7 @@ class _WorldRunnerMixin(_ExperimentState):
         return torch.cat(values) if values else torch.zeros(0)
 
     def _pie(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
-        """Pure indirect effect of each set, averaged over the pool's prompts."""
+        """Return each set's pure indirect effect, averaged over the pool's prompts."""
         baseline = pci.llm_sampler.alternative()["target_logits"]
         values = [
             pure_indirect_effect(result, baseline, logit_difference).values.mean(dim=-1).detach().cpu()
@@ -233,7 +212,7 @@ class _WorldRunnerMixin(_ExperimentState):
         return torch.cat(values) if values else torch.zeros(0)
 
     def _score(self, pci: PCI, sets: Sequence[Sequence[str]], regime: str = "free") -> torch.Tensor:
-        """Every set's score under :attr:`~hydra.evaluation.nie_witness.NieWitnessConfig.objective`."""
+        """Return each set's score under ``config.objective``, shape ``(sets,)``."""
         if self.config.objective == "nie":
             return self._nie(pci, sets, regime)
         if self.config.objective == "pie":
@@ -243,7 +222,13 @@ class _WorldRunnerMixin(_ExperimentState):
         return self._nie_plus_pie(pci, sets, regime)
 
     def _read(self, pci: PCI, prompts: Prompts, sets: Sequence[Sequence[str]], reference: Baseline) -> list[tuple]:
-        """Margin removed (both denominators), top-1, top-5 and answer over foil for each set."""
+        """Return one walk row per set, in :class:`~hydra.evaluation.nie_witness.WalkCurve` field order.
+
+        A row is ``(margin_removed, margin_removed_clean, top1, top5,
+        answer_over_foil)``. ``margin_removed`` divides the margin lost by the
+        margin lost with every candidate patched; ``margin_removed_clean``
+        divides it by the unpatched margin. A zero denominator gives nan.
+        """
         correct = torch.tensor(prompts.correct_ids, device=self.device)
         incorrect = torch.tensor(prompts.incorrect_ids, device=self.device)
         rows: list[tuple] = []
@@ -264,7 +249,7 @@ class _WorldRunnerMixin(_ExperimentState):
         return rows
 
     def _baseline(self, pci: PCI, prompts: Prompts) -> Baseline:
-        """The unpatched model, and the margin left when every candidate is patched."""
+        """Measure the unpatched model on ``prompts``, and its margin with every candidate patched."""
         results = list(self._run_sets(pci, [[], list(self.candidates)], "free"))
         margins: list[float] = []
         logits: list[torch.Tensor] = []

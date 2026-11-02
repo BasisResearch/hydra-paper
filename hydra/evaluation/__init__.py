@@ -7,7 +7,6 @@ from hydra.evaluation.nie_witness import (
     FaithfulnessCurve,
     Gpt2Sites,
     NieWitnessConfig,
-    NieWitnessExperiment,
     NieWitnessResult,
     Prompts,
     Ranking,
@@ -17,8 +16,8 @@ from hydra.evaluation.nie_witness import (
     configure_logging,
     leads,
     necessity_curve,
-    run_cli,
 )
+from hydra.evaluation.nie_witness_experiment import NieWitnessExperiment, run_cli
 
 __all__ = [
     "RANDOM_LABEL",
