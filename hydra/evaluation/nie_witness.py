@@ -846,6 +846,47 @@ class NieWitnessConfig:
         defaults.update(overrides)
         return cls(**defaults)
 
+    def to_smoke(self) -> NieWitnessConfig:
+        """This configuration at :meth:`smoke_test` size, measuring the same thing.
+
+        The objective, pools, controls, kill criterion, arms and measurement
+        stage carry over. Explicit arm ladders shrink to a top rung of 4, and a
+        ladder ending at 1 still ends at 1, so the measurement stage engages.
+        """
+        ends_at_one = self.junta_k_ladder is not None and self.junta_k_ladder[-1] == 1
+        smoke = NieWitnessConfig.smoke_test(self.task)
+        arms = (
+            smoke.junta_arms
+            if self.junta_arms == JUNTA_ARMS
+            else tuple((label, share, _smoke_rungs(rungs)) for label, share, rungs in self.junta_arms)
+        )
+        return replace(
+            smoke,
+            model_name=self.model_name,
+            candidate_pool=self.candidate_pool,
+            witness_pool=self.witness_pool,
+            objective=self.objective,
+            other_tasks=self.other_tasks,
+            transfer_ablation=self.transfer_ablation,
+            kill_criterion=self.kill_criterion,
+            junta_arms=arms,
+            junta_k_ladder=(4, 1) if ends_at_one else smoke.junta_k_ladder,
+            # MeasurementStage's least allowed value
+            junta_measurement_min_draws=None if self.junta_measurement_min_draws is None else 2,
+        )
+
+
+def _smoke_rungs(rungs: tuple[int, ...] | str | None) -> tuple[int, ...] | str | None:
+    """An explicit ladder scaled to a top rung of 4; tags and ``None`` unchanged."""
+    if rungs is None or isinstance(rungs, str):
+        return rungs
+    scaled: list[int] = []
+    for k in rungs:
+        rung = max(1, round(k * 4 / rungs[0]))
+        if not scaled or rung != scaled[-1]:
+            scaled.append(rung)
+    return tuple(scaled)
+
 
 # ---------------------------------------------------------------------------
 # Results
@@ -1617,18 +1658,7 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
 
     configure_logging(args.log_level)
     if args.smoke:
-        # smoke_test builds a fresh configuration, so anything the script set
-        # that decides *what* is measured has to be carried across; only the
-        # sizes are the smoke run's to choose. Without model_name a smoke run
-        # of a Qwen script would quietly exercise GPT-2, and without
-        # other_tasks it would reach a control task the script had excluded.
-        config = NieWitnessConfig.smoke_test(
-            config.task,
-            model_name=config.model_name,
-            candidate_pool=config.candidate_pool,
-            other_tasks=config.other_tasks,
-            transfer_ablation=config.transfer_ablation,
-        )
+        config = config.to_smoke()
     experiment = NieWitnessExperiment(replace(config, refresh=tuple(args.refresh)))
     result = experiment.redraw() if args.redraw else experiment.run()
 

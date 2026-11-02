@@ -19,6 +19,7 @@ from hydra.evaluation import (
 )
 from hydra.evaluation.nie_witness import (
     CHANCE,
+    FLAT_LADDER,
     WANG_IOI_CIRCUIT,
     Gpt2Sites,
     LlamaSites,
@@ -102,6 +103,43 @@ def test_objective_defaults_to_nie():
     """Every existing script builds a NieWitnessConfig without naming
     ``objective``, so the default has to keep them scoring plain NIE."""
     assert NieWitnessConfig(task="ioi").objective == "nie"
+
+
+def test_to_smoke_keeps_what_is_measured_and_shrinks_the_sizes():
+    config = NieWitnessConfig(
+        task="sva",
+        model_name="Qwen/Qwen3-1.7B",
+        objective="nie_pie_bottleneck",
+        witness_pool="heads_and_mlp",
+        other_tasks=("ioi",),
+        kill_criterion="margin_removed",
+        junta_arms=(("free", 0.0, (72, 40, 20, 10, 4, 1)), ("held", 1.0, FLAT_LADDER)),
+        junta_k_ladder=(20, 10, 6, 3, 1),
+        junta_measurement_min_draws=4,
+        n_pairs=150,
+        junta_steps=90,
+    )
+    smoke = config.to_smoke()
+    assert smoke.smoke
+    assert (smoke.task, smoke.model_name, smoke.objective) == ("sva", "Qwen/Qwen3-1.7B", "nie_pie_bottleneck")
+    assert (smoke.witness_pool, smoke.other_tasks, smoke.kill_criterion) == (
+        "heads_and_mlp",
+        ("ioi",),
+        "margin_removed",
+    )
+    assert smoke.junta_arms == (("free", 0.0, (4, 2, 1)), ("held", 1.0, FLAT_LADDER))
+    assert smoke.junta_k_ladder == (4, 1)
+    assert smoke.junta_measurement_min_draws == 2
+    assert (smoke.n_pairs, smoke.junta_steps) == (8, 6)
+    assert smoke.root != config.root
+
+
+def test_to_smoke_of_a_default_config_matches_smoke_test():
+    smoke = NieWitnessConfig(task="ioi").to_smoke()
+    reference = NieWitnessConfig.smoke_test("ioi")
+    assert smoke.junta_arms == reference.junta_arms
+    assert smoke.junta_k_ladder == reference.junta_k_ladder == (4, 2)
+    assert smoke.junta_measurement_min_draws is None
 
 
 @pytest.mark.gpt2
