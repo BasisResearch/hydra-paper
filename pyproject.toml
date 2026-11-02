@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "hydra"
 version = "0.0.0"
 description = "Causal analysis of transformer activations"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.15"
 dependencies = [
     "chirho @ git+https://github.com/BasisResearch/chirho.git@master",
     "pyro-ppl>=1.9",
