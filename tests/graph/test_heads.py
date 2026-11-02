@@ -78,7 +78,7 @@ def test_auto_split_defaults_to_every_separable_site() -> None:
 def test_in_out_trap_only_separable_side_is_split() -> None:
     # c_proj:in (concatenated per-head context) and c_attn:out (fused qkv) are
     # separable; c_proj:out (mixed across heads) and c_attn:in are not, despite
-    # matching widths: the trap hydra.utils.heads' own docstring calls out.
+    # matching widths.
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids)
     expanded = expand_heads(graph)
@@ -119,9 +119,8 @@ def test_split_heads_wrong_geometry_raises(x: torch.Tensor) -> None:
 
 def test_split_heads_skips_validation_for_unrecognized_module_type(x: torch.Tensor) -> None:
     graph = build_causal_graph(UnvalidatedWidthModel(), x)
-    # head_dim=1000 doesn't match nn.LayerNorm(4)'s real width. This must
-    # NOT raise, proving validation is skipped for a module type
-    # _module_width doesn't recognize, not just coincidentally satisfied.
+    # head_dim=1000 doesn't match nn.LayerNorm(4)'s width, so not raising shows
+    # _module_width skips validation for this module type.
     expanded = expand_heads(graph, split_heads={"proj:out": HeadSpec(n_heads=2, head_dim=1000)})
     assert _head_nodes(expanded) == {"proj:out:head0", "proj:out:head1"}
 
@@ -172,8 +171,8 @@ def test_expand_heads_head_node_inherits_ancestry_and_descendants(x: torch.Tenso
     # layer_b's head sites precede layer_b's real successor, layer_c.
     assert expanded.has_edge("layer_b:out:head0", "layer_c")
     assert expanded.has_edge("layer_b:out:head1", "layer_c")
-    # An output-side head site only exists after layer_b runs, so the edge
-    # points from layer_b into the head site, not the reverse.
+    # An output-side head site exists only after layer_b runs, so the edge
+    # goes from layer_b to the head site.
     assert expanded.has_edge("layer_b", "layer_b:out:head0")
     assert not expanded.has_edge("layer_b:out:head0", "layer_b")
 
@@ -239,11 +238,9 @@ def test_split_heads_wrong_side_explicit_key_raises() -> None:
 
 
 def test_out_of_range_head_index_on_resolvable_site_raises() -> None:
-    # Unlike test_out_of_range_head_index_raises (SequentialModel's Linear
-    # layers aren't a registered architecture, so the index never reaches
-    # column_sites), c_proj:in resolves to a real HeadSpec here, so this
-    # exercises the empty-column_sites raise specifically, not the
-    # unresolvable-spec one.
+    # c_proj:in resolves to a real HeadSpec here, unlike SequentialModel's
+    # Linear layers in test_out_of_range_head_index_raises, so this hits the
+    # empty-column_sites raise.
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids)
     with pytest.raises(ValueError, match="c_proj:in"):

@@ -1,8 +1,6 @@
 """Smoke tests for the real Qwen2.5 0.5B checkpoint, the Qwen2-architecture model MIB evaluates.
 
-The Qwen2 counterpart of ``tests/qwen3/test_smoke.py``: the tiny-config
-contract in ``tests/interventions/test_rank_agnostic_contract.py`` already runs
-Qwen2, and this checks the patch on the real weights, whose 14 query heads
+Checks the rank-agnostic patch on the real weights, whose 14 query heads
 share 2 key/value heads.
 
 Downloads ~1GB on first run, then reads from the local HuggingFace cache.
@@ -42,9 +40,8 @@ def test_rank_agnostic_patch_logits_match_stock(stock_qwen2, rank_agnostic_qwen2
     """The patch changes nothing on ordinary input, across prompts of different lengths.
 
     Compared in float32 against stock eager attention, which the patch forces.
-    In float16 Qwen2.5 0.5B's eager and fused (sdpa) kernels round differently
-    on about 1% of logits, which would test the kernels rather than the patch;
-    in float32 the patched model matches stock eager to the last bit.
+    In float16 the eager and sdpa kernels round differently on about 1% of
+    logits; in float32 the patched model matches stock eager exactly.
     """
     from transformers import Qwen2ForCausalLM
 

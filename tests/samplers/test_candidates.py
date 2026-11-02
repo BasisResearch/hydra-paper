@@ -15,8 +15,7 @@ ACT = 5.0  # intervened value, far from the unit-Normal observed values
 def _run_worlds(masks: dict[str, torch.Tensor], names: list[str], num_samples: int) -> torch.Tensor:
     """Intervene on every candidate with ``ACT``, gated by ``masks``.
 
-    :return: ``(num_samples + 1,)``: index 0 is the factual world, 1.. are the
-        scenarios, so a caller can check the interventions actually landed.
+    :return: ``(num_samples + 1,)``: index 0 is the factual world, 1.. the scenarios.
     """
     actions = {name: BatchedAction(act=torch.full((num_samples,), ACT), mask=masks[name]) for name in names}
     with BatchedWorldCounterfactual() as bwc:
@@ -51,8 +50,7 @@ def test_construction_succeeds_at_k_boundaries(k: int) -> None:
 
 @pytest.mark.parametrize("tau", [0.0, -1.0])
 def test_rejects_non_positive_tau_at_construction(tau: float) -> None:
-    # soft_topk would raise on the first .sample(); every other constructor
-    # argument is checked eagerly, so this one should be too.
+    # Checked eagerly like every other argument; soft_topk would only raise on the first .sample().
     with pytest.raises(ValueError, match="tau must be positive"):
         CausalCandidateSampler(candidate_names=["a", "b", "c"], k=1, tau=tau)
 
@@ -89,9 +87,8 @@ def test_sample_each_row_is_a_valid_k_hot_subset() -> None:
 
 
 def test_sample_indexes_the_candidate_axis_under_an_enclosing_plate() -> None:
-    # The candidate axis is the last one; leading batch dims belong to the
-    # enclosing context.  Indexing the leading axis positionally instead would
-    # silently hand back sample i's whole candidate vector labelled candidate i.
+    # The candidate axis is last; leading dims belong to the enclosing plate.
+    # Indexing the leading axis would return sample i's candidate vector as candidate i.
     pyro.set_rng_seed(0)
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c", "d"], k=2)
     with pyro.plate("outer", 3, dim=-2):
@@ -139,13 +136,9 @@ def test_custom_name_is_used_for_the_underlying_sites() -> None:
 
 
 def test_mask_drives_a_batched_intervention_and_gradient_reaches_logits() -> None:
-    """The whole point of a *learnable* sampler: a loss on the intervened model
-    output must reach ``self.logits``.
-
-    The mask goes to ``BatchedAction`` as a float, uncast. Chirho blends it as
-    ``w * act + (1 - w) * obs``, which is a hard gate at the straight-through
-    mask's exact ``{0., 1.}`` values but keeps ``w`` on the autograd graph.
-    Casting to ``bool`` anywhere on this path silently detaches it.
+    """The mask reaches ``BatchedAction`` as an uncast float. Chirho blends
+    ``w * act + (1 - w) * obs``: a hard gate at the mask's exact ``{0., 1.}``
+    values that keeps ``w`` on the autograd graph. A ``bool`` cast detaches it.
     """
     names, num_samples = ["a", "b", "c", "d"], 6
     pyro.set_rng_seed(0)
@@ -155,8 +148,7 @@ def test_mask_drives_a_batched_intervention_and_gradient_reaches_logits() -> Non
 
     worlds = _run_worlds(masks, names, num_samples)
 
-    # The interventions have to actually land, or the gradient below would be
-    # flowing through a no-op and the test would pass for the wrong reason.
+    # Without a real intervention the gradient check below would pass through a no-op.
     assert not torch.allclose(worlds[1:], worlds[0].expand(num_samples))
 
     (grad,) = torch.autograd.grad(worlds[1:].sum(), sampler.logits, allow_unused=True)
@@ -165,11 +157,8 @@ def test_mask_drives_a_batched_intervention_and_gradient_reaches_logits() -> Non
 
 
 def test_float_mask_matches_a_bool_mask_on_the_forward_pass() -> None:
-    """Handing chirho the float mask changes nothing observable.
-
-    The straight-through mask is exactly ``{0., 1.}``, where chirho's blend and
-    its ``torch.where`` gate agree bit for bit. The differentiable path is a
-    drop-in, not an approximation of the discrete intervention.
+    """At the mask's exact ``{0., 1.}`` values, chirho's blend and its
+    ``torch.where`` gate agree bit for bit.
     """
     names, num_samples = ["a", "b", "c", "d"], 6
     pyro.set_rng_seed(0)
@@ -209,10 +198,8 @@ def test_causal_candidate_sampler_is_exported_from_samplers_package() -> None:
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_sample_stays_on_device(device: str) -> None:
-    """.to(device) must move self.logits, and every returned mask must land on
-    that same device: soft_topk's internal tensors (noise, scores, k_hot) are
-    all built via *_like(logits), so a hardcoded CPU tensor anywhere on that
-    path would surface here as a cross-device mismatch."""
+    """soft_topk builds its noise, scores and k_hot via ``*_like(logits)``; a
+    hardcoded CPU tensor on that path would show up here as a device mismatch."""
     pyro.set_rng_seed(0)
     sampler = CausalCandidateSampler(candidate_names=["a", "b", "c", "d"], k=2).to(device)
     assert sampler.logits.device.type == torch.device(device).type

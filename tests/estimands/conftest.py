@@ -1,5 +1,4 @@
-"""A weight-free PCI over ToyLM for the hydra.estimands tests. Two distinct
-target tokens, so a logit-diff metric has something to difference."""
+"""A PCI over ToyLM with two distinct target tokens, for the hydra.estimands tests."""
 
 import pytest
 import torch
@@ -25,13 +24,10 @@ def _toy_prompt_pairs(n: int) -> tuple[list[str], list[str]]:
 def build_toy_pci(
     *, n_pairs: int = 6, candidates: list[str] = HEADS, candidate_k: int = 1, witness_k: int = 2, **kwargs
 ) -> PCI:
-    """ToyLM's weights come off the ambient RNG, so this seeds it and puts it
-    back: a test that picks its own seed for pyro downstream still gets the
-    same model here. ``kwargs`` reaches PCI directly, for ``seed`` and
-    ``witnesses``.
+    """A toy PCI built under seed 0, restoring the caller's RNG state afterwards.
 
-    When ``witnesses=[]`` is passed, witness sampling is disabled and
-    ``witness_k`` is ignored (PCI requires ``witness_k=None`` in that case)."""
+    ``kwargs`` go to PCI. With ``witnesses=[]``, ``witness_k`` is ignored, since PCI
+    requires ``witness_k=None`` then."""
     rng_state = torch.get_rng_state()
     cuda_rng_state = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
     torch.manual_seed(0)  # seeds every device, hence the cuda state above

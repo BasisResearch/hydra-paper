@@ -164,12 +164,7 @@ def test_word_idx_verb_dist_present_only_for_rc(tokenizer):
 
 
 def test_word_idx_positions_decode_to_correct_words(tokenizer):
-    """word_idx positions point at the correct word token in toks.
-
-    Decodes the token at each returned position and compares to the expected
-    last subword token of the word that role names in the sentence. Key presence
-    alone cannot catch an off-by-one; this test can.
-    """
+    """Each word_idx position decodes to the last subword of the word its role names."""
     for structure in ("simple", "nounpp", "rc", "within_rc"):
         clean, _ = make_sva_dataset(structure, "train", n=5, tokenizer=tokenizer, seed=0)
         template = _TEMPLATES[structure]
@@ -198,10 +193,8 @@ def test_word_idx_attractor_follows_subj(tokenizer):
 
 
 def test_word_idx_prepend_bos_shifts_all_positions(tokenizer):
-    """prepend_bos=True shifts every word_idx entry right by one.
-
-    GPT-2 reuses bos_token_id as pad_token_id (both 50256). A scan-from-start
-    implementation misidentifies BOS as padding and returns end_pos = -1.
+    """GPT-2 uses 50256 for both BOS and pad, so a scan from the start takes BOS
+    for padding and returns end_pos = -1.
     """
     clean_no, _ = make_sva_dataset("nounpp", "train", n=5, tokenizer=tokenizer, seed=0)
     clean_bos, _ = make_sva_dataset("nounpp", "train", n=5, tokenizer=tokenizer, seed=0, prepend_bos=True)

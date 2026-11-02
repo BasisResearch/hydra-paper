@@ -1,18 +1,8 @@
-"""Tests for per-token-position activation sites (wrapper ``split_positions``).
+"""Per-token-position sites from the wrapper's ``split_positions``.
 
-Position sites slice the token axis (dim -2) one slot wide, added on top of
-and nested under the whole-matrix and head sites. Coverage mirrors the head
-suite in three layers:
-
-  * enumeration / naming / gating (which sites exist, and default-off parity);
-  * resolution errors (range, collision, unmatched key, bad label/type);
-  * intervention semantics + downstream propagation and the four batched
-    patterns, on ``TwoLayerModel`` with a 3-D (batch, seq, hidden) input read as
-    2 heads of head_dim 2, and on ``ToyGPT`` (multi-layer, fused qkv, residual).
-
-The nesting rule under test: positions subdivide the finest head granularity
-present (each head when the site is head-split, else the whole matrix), and
-you never have to patch a coarser level to patch a finer one.
+A position site is one slot of the token axis (dim -2) of the finest head
+granularity present: each head when the site is head-split, else the whole
+matrix. A finer site can be patched without patching a coarser one.
 """
 
 import contextlib
@@ -68,7 +58,6 @@ def _traced(pm, x, actions=None):
 
 
 def test_positions_default_off(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # No split_positions → byte-identical site set to today (no :pos sites).
     with_pos = _sites(as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"]), xg)
     assert not any(":pos" in s for s in with_pos)
 
@@ -77,7 +66,6 @@ def test_positions_nest_under_heads(gpt: ToyGPT, xg: torch.Tensor) -> None:
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"S2": 2, "END": 4}})
     sites = _sites(pm, xg)
-    # every (head, position) pair, plus the head sites and the whole-matrix site.
     for h in range(4):
         assert f"{site}:head{h}" in sites
         assert f"{site}:head{h}:posS2" in sites
@@ -96,7 +84,7 @@ def test_positions_whole_matrix_when_heads_off(gpt: ToyGPT, xg: torch.Tensor) ->
     tr = _traced(pm, xg)
     assert f"{site}:posEND" in tr
     assert not any(":head" in s for s in tr)
-    assert tuple(tr[f"{site}:posEND"].shape) == (2, 1, 32)  # (batch, 1, full width: all heads)
+    assert tuple(tr[f"{site}:posEND"].shape) == (2, 1, 32)  # (batch, 1, all heads)
 
 
 def test_positions_nest_under_qkv(gpt: ToyGPT, xg: torch.Tensor) -> None:
@@ -111,7 +99,7 @@ def test_positions_nest_under_qkv(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 def test_position_name_forms(gpt: ToyGPT, xg: torch.Tensor) -> None:
     site = "blocks.1.attn.c_proj:in"
-    # int list → :pos{i}; negative kept verbatim in the name; dict → :pos{label}.
+    # An int list names sites :pos{i}, with negative indices kept verbatim.
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: [0, -1]})
     sites = _sites(pm, xg)
     assert f"{site}:head0:pos0" in sites
@@ -119,8 +107,7 @@ def test_position_name_forms(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 def test_positions_compose_with_head_subset(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # "which heads" (split_heads subset) and "which tokens" (split_positions) compose:
-    # only head 2 exists, so only head 2 gets a position site.
+    # Only head 2 is split, so only head 2 gets a position site.
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(
         gpt,
@@ -172,8 +159,7 @@ def test_position_errors(gpt: ToyGPT, xg: torch.Tensor, spec, message) -> None:
 
 
 def test_do_position_equals_whole_head_token(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # Patching a position site must equal patching the whole head with a tensor
-    # that differs only at that token: the exact scatter contract.
+    # Equal to patching the whole head with a tensor that differs only at that token.
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
     clean_head2 = _traced(pm, xg)[f"{site}:head2"].clone()  # (2, 5, 8)
@@ -188,8 +174,7 @@ def test_do_position_equals_whole_head_token(gpt: ToyGPT, xg: torch.Tensor) -> N
 
 
 def test_patch_position_leaves_coarser_sites_untouched(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # Patching only the position site changes the output but leaves the whole and
-    # head sites' sampled values untouched (they alias through, refined by the child).
+    # The output changes, but the whole and head sites' sampled values do not.
     site = "blocks.1.attn.c_proj:in"
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj"], split_positions={site: {"END": 4}})
     repl = torch.full((2, 1, 8), 9.0)
@@ -200,7 +185,7 @@ def test_patch_position_leaves_coarser_sites_untouched(gpt: ToyGPT, xg: torch.Te
     torch.testing.assert_close(clean[site], dirty[site])  # whole site unchanged
     for h in range(4):
         torch.testing.assert_close(clean[f"{site}:head{h}"], dirty[f"{site}:head{h}"])  # head sites unchanged
-    assert not torch.allclose(_run(pm, xg, {f"{site}:head2:posEND": repl}), gpt(xg))  # but output moved
+    assert not torch.allclose(_run(pm, xg, {f"{site}:head2:posEND": repl}), gpt(xg))  # output changed
 
 
 def test_negative_index_matches_positive(gpt: ToyGPT, xg: torch.Tensor) -> None:
@@ -223,10 +208,7 @@ def test_position_reverts_outside_context(gpt: ToyGPT, xg: torch.Tensor) -> None
 
 
 def test_three_tier_compose(model, x_3d) -> None:
-    # whole → head → position all patched at once: coarser applies first, finer
-    # refines.  The composed activation flowing downstream is: head 0 from the
-    # whole-matrix background, head 1 from its head override, token 1 of head 1
-    # from the position override.
+    # Whole, head and position patched at once: coarser applies first, finer refines.
     site = "layer_a:out"
     pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={site: TWO_HEAD}, split_positions={site: {"T1": 1}})
     whole = torch.full((2, 3, 4), 0.5)  # coarse: whole matrix
@@ -235,9 +217,9 @@ def test_three_tier_compose(model, x_3d) -> None:
     out = _run(pm, x_3d, {site: whole, f"{site}:head1": head, f"{site}:head1:posT1": pos})
 
     expected = torch.empty(2, 3, 4)
-    expected[..., 0:2] = 0.5  # head 0 ← whole background (unpatched at head level)
-    expected[..., 2:4] = 0.2  # head 1 ← head override
-    expected[:, 1, 2:4] = 9.0  # head 1, token 1 ← position override
+    expected[..., 0:2] = 0.5  # head 0: whole-matrix patch
+    expected[..., 2:4] = 0.2  # head 1: head patch
+    expected[:, 1, 2:4] = 9.0  # head 1, token 1: position patch
     torch.testing.assert_close(out, model.layer_b(expected))
 
 
@@ -249,7 +231,7 @@ def test_position_patch_propagates_downstream(gpt: ToyGPT, xg: torch.Tensor) -> 
 
 
 def test_whole_matrix_position_patches_all_heads(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # A whole-matrix position patch (heads off) equals zeroing every head at that token.
+    # With heads off, a position patch equals patching every head at that token.
     site = "blocks.1.attn.c_proj:in"
     whole_pm = as_pyro_model(
         gpt, input_sites=["blocks.1.attn.c_proj"], split_heads={site: None}, split_positions={site: {"END": 4}}
@@ -278,7 +260,7 @@ def test_bwc_position_sweep(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 def test_bwc_position_under_head_split_world(model, x_3d) -> None:
-    # A position patch composes correctly even when a sibling head is world-expanded.
+    # A sibling head is world-expanded alongside the position patch.
     site = "layer_a:out"
     pm = as_pyro_model(model, output_sites=["layer_a"], split_heads={site: TWO_HEAD}, split_positions={site: {"T0": 0}})
     with BatchedWorldCounterfactual():
@@ -319,7 +301,7 @@ def test_bwc_position_mask_false_passes_through(gpt: ToyGPT, xg: torch.Tensor) -
         with do(actions={f"{site}:head2:posEND": act}):
             out = pm(xg)
         scenario = gather(out, IndexSet(batched_interventions={1}), event_dim=3).squeeze()
-    torch.testing.assert_close(scenario, gpt(xg))  # masked → factual
+    torch.testing.assert_close(scenario, gpt(xg))  # masked off, so factual
 
 
 def _run(pm, x, actions) -> torch.Tensor:

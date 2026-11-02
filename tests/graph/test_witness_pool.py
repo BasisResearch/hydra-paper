@@ -36,8 +36,7 @@ def test_a_bottleneck_leaves_nothing() -> None:
 
 
 def test_a_mediator_for_one_candidate_stays() -> None:
-    """Pinning m measures c1 at zero and c2 at its own value, which is
-    mediation rather than a flattened objective."""
+    """Pinning m measures c1 at zero and c2 at its own value, which is mediation."""
     assert witness_pool(_one_candidate_mediated(), ["c1", "c2"]) == ["m"]
 
 
@@ -62,7 +61,7 @@ def test_an_unknown_candidate_raises() -> None:
 
 
 def _small_gpt2_graph() -> nx.DiGraph:
-    """A tiny, randomly-initialized (no network) rank-agnostic GPT-2 graph."""
+    """A tiny randomly initialized rank-agnostic GPT-2 graph."""
     torch.manual_seed(0)
     config = GPT2Config(n_layer=3, n_head=2, n_embd=8, vocab_size=50, bos_token_id=0, eos_token_id=1)
     model = GPT2LMHeadModel(config).eval()

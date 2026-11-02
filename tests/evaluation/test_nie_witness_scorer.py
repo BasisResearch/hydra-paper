@@ -1,14 +1,10 @@
-"""Coverage for :func:`hydra.evaluation.nie_witness_scorer.gradient_readout_scores`.
+"""Tests for :func:`hydra.evaluation.nie_witness_scorer.gradient_readout_scores` and ``training_readout_scores``.
 
-The two failure modes it sits between: reading the final Adam-trained logit
-hides a candidate whose real effect only shows up on a few training steps
-(Adam's per-parameter RMS normalization treats a steady small gradient the
-same as a large one that is mostly zero); summing the raw per-step gradient
-instead lets a single one-off spike -- ordinary optimization noise, not
-sustained evidence -- dominate the sum and outrank a candidate with real,
-steady support. Both scenarios are reproduced here at a scale a human can
-check by hand, mirroring the two concrete cells (Qwen sva L0.h14, GPT-2 ioi
-L10.h7) found in the real training data.
+The final Adam-trained logit hides a candidate whose effect shows on only a few
+steps: Adam's RMS normalization treats a steady small gradient like a large,
+mostly-zero one. The raw per-step gradient sum lets one spike outrank steady
+support. The fixtures reproduce both at hand-checkable scale, after two cells
+in real training data (Qwen sva L0.h14, GPT-2 ioi L10.h7).
 """
 
 import torch
@@ -46,11 +42,10 @@ def _trace(
 
 
 def test_a_single_step_spike_does_not_outrank_steady_support() -> None:
-    """The Qwen sva L0.h14-vs-L25.h1 pattern: one spike vs. steady support.
+    """The Qwen sva L0.h14-vs-L25.h1 pattern.
 
-    Candidate 0 is near-zero on every step but one, where it spikes far above
-    its own typical scale. Candidate 1 is smaller per step but steady
-    throughout. The raw sum favors the spike; the capped readout should not.
+    Candidate 0 is near zero on every step but one large spike. Candidate 1 is
+    smaller per step and steady. The raw sum favors the spike.
     """
     n_steps = 20
     steady = torch.full((n_steps,), 0.01)
@@ -66,20 +61,14 @@ def test_a_single_step_spike_does_not_outrank_steady_support() -> None:
 
 
 def test_sustained_but_intermittent_signal_still_beats_a_quiet_candidate() -> None:
-    """The failure mode the fix must NOT reintroduce: Adam's own blind spot.
+    """Guards against a cap so tight it reintroduces Adam's blind spot.
 
-    Candidate 0 is elevated on most (not all) steps and near-zero on the
-    rest -- concentrated, real support, the kind a dense per-step gradient
-    (every candidate is nonzero almost every step in practice, see the
-    module docstring) actually looks like. Candidate 1 is uniformly tiny
-    every step. The capped readout should still rank the genuinely-active
-    candidate above the uniformly-quiet one; this is the failure mode Adam's
-    RMS normalization introduces and the fix must not reintroduce it via an
-    overly aggressive cap.
+    Candidate 0 is elevated on 12 of 20 steps and near zero on the rest.
+    Candidate 1 is uniformly tiny.
     """
     n_steps = 20
     concentrated = torch.full((n_steps,), 0.0005)
-    concentrated[:12] = 0.05  # elevated on a majority of steps, not an outlier minority
+    concentrated[:12] = 0.05  # elevated on a majority of steps
     quiet = torch.full((n_steps,), 0.0004)
     logit_grad = -torch.stack([concentrated, quiet], dim=1)
 
@@ -123,9 +112,10 @@ def test_all_zero_gradient_scores_every_candidate_zero() -> None:
 
 
 def test_training_readout_falls_back_to_gradient_readout_when_final_rung_is_not_one() -> None:
-    """No ladder ending above k=1 has a single-candidate measurement to prefer,
-    so training_readout_scores must be gradient_readout_scores exactly -- the
-    real GPT-2 cells checked in the module docstring all end at k=4."""
+    """A ladder ending above k=1 has no single-candidate measurement, so the two readouts are equal.
+
+    The real GPT-2 runs end at k=4.
+    """
     n_steps = 6
     logit_grad = -torch.randn(n_steps, 4)
     stage_index = torch.tensor([0, 0, 0, 1, 1, 1])
@@ -135,11 +125,9 @@ def test_training_readout_falls_back_to_gradient_readout_when_final_rung_is_not_
 
 
 def test_training_readout_prefers_the_direct_measurement_at_a_final_rung_of_one() -> None:
-    """The Qwen pattern: the ladder's last stage ablates one candidate at a
-    time, so trace.objective there is that candidate's own measured effect,
-    not a gradient-based guess. A candidate the gradient-based fallback ranks
-    LOWER must still come out on top once its final-stage measurement says
-    its own effect is larger.
+    """The Qwen pattern: at a final rung of k=1, trace.objective is each candidate's measured effect.
+
+    That measurement overrides the gradient-based ranking.
     """
     n_steps = 4
     # Two candidates; gradient favors column 0 every step (bigger, steady).
@@ -147,8 +135,7 @@ def test_training_readout_prefers_the_direct_measurement_at_a_final_rung_of_one(
     stage_index = torch.tensor([0, 0, 1, 1])
     k = torch.tensor([2, 2, 1, 1])
     objective = torch.zeros(n_steps, 2)
-    # Final stage (steps 2-3): column 1's measured single-head effect (5.0)
-    # far exceeds column 0's (0.1) -- the opposite of the gradient's own call.
+    # Final stage (steps 2-3): column 1's measured effect (5.0) exceeds column 0's (0.1).
     objective[2:, 0] = 0.1
     objective[2:, 1] = 5.0
     trace = _trace(logit_grad, stage_index=stage_index, k=k, objective=objective)
@@ -161,10 +148,9 @@ def test_training_readout_prefers_the_direct_measurement_at_a_final_rung_of_one(
 
 
 def test_training_readout_keeps_undrawn_candidates_in_fallback_order_below_measured_ones() -> None:
-    """A candidate pruned before the ladder narrowed to k=1 has no row in the
-    final stage's objective (nan, per _attribute's "0/0 left as nan on
-    purpose"). It must still be ranked -- by its fallback score -- but
-    strictly below every candidate that WAS measured at the end.
+    """A candidate pruned before k=1 has nan in the final stage's objective.
+
+    It keeps its fallback score and ranks below every measured candidate.
     """
     n_steps = 4
     logit_grad = -torch.tensor([[1.0, 0.1, 5.0], [1.0, 0.1, 5.0], [1.0, 0.1, 0.0], [1.0, 0.1, 0.0]])
@@ -186,15 +172,12 @@ def test_training_readout_keeps_undrawn_candidates_in_fallback_order_below_measu
 
 
 def test_training_readout_discounts_a_thin_measurement_more_than_a_well_drawn_one() -> None:
-    """Two candidates with the IDENTICAL raw measured mean must not tie: one
-    drawn six times with some spread around that mean carries a real
-    measurement, the other drawn only twice on a wide swing either side of
-    the same mean is one lucky draw away from a different mean entirely. The
-    one-standard-error discount (pooled across every >=2-draw candidate,
-    divided by sqrt of the candidate's own draw count) must rank the
-    well-drawn one above the thin one despite the tied raw mean -- exactly
-    the failure the undiscounted version had (a real Qwen head reached the
-    top-5 on one lucky draw, see the module docstring)."""
+    """Two candidates share a measured mean: one from six close draws, one from two wide ones.
+
+    The one-standard-error discount (pooled over candidates with >= 2 draws,
+    divided by sqrt of the candidate's draw count) ranks the six-draw one
+    higher. Without it a real Qwen head reached the top 5 on one lucky draw.
+    """
     n_steps = 6
     logit_grad = -torch.full((n_steps, 2), 0.1)
     stage_index = torch.zeros(n_steps, dtype=torch.long)

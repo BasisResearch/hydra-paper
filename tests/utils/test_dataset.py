@@ -1,32 +1,25 @@
 """Tests for the IOI/ABC prompt dataset in ``hydra/datasets/ioi_dataset.py``.
 
 ``word_idx`` maps a semantic role (second mention of the subject, position the
-answer is predicted from) to a token index.  It derives none of those indices
-from tokenizer offsets; they come from ``list.index`` over first subtokens plus
-hand-rolled arithmetic.  So every test here decodes ``toks`` at the returned
-index and checks the string against the word the role names.  Nothing else
-catches an off-by-one.
+answer is predicted from) to a token index, computed with ``list.index`` over
+first subtokens and arithmetic, without tokenizer offsets. The index tests
+decode ``toks`` at each returned index and compare it to the word the role
+names, which catches off-by-one errors.
 
-Four layers:
-
-* Pool invariants.  Each index assumes every name, place and object is one
-  GPT-2 token: a two-token entry shifts ``PatchDataset._end_positions`` by
-  that many extra tokens, ``correct_tokenIDs`` keeps ``encode(...)[0]``,
-  ``_get_name_idxs`` searches ``tokenize(...)[0]``.  A two-token name corrupts
-  the whole dataset and raises nothing.  ``dataset.py`` does not check this;
-  these tests do.
-* Construction.  ABBA is BABA with the first clause swapped, and ABC drops the
+* Pool invariants. Every index assumes each name, place and object is one
+  GPT-2 token. A two-token entry corrupts the whole dataset and raises nothing,
+  and ``dataset.py`` does not check for it.
+* Construction. ABBA is BABA with the first clause swapped, and ABC drops the
   coreference IOI turns on.
 * Index correctness, over all six templates, both modes, padded and unpadded
   batches, with and without a prepended BOS.
-* Contracts ``docs/source/pci_prototype.ipynb`` relies on: clean and alternative share
-  a sequence length, and ``toks`` already excludes the answer token.  Both hold
+* Contracts ``docs/source/pci_prototype.ipynb`` relies on: clean and alternative
+  share a sequence length, and ``toks`` excludes the answer token. Both hold
   only while every filler is one token.
 
 Marked ``gpt2`` and pinned to the xdist group of
-``tests/interventions/test_gpt2.py``.  The tokenizer downloads on first run and
-``IOIDataset(tokenizer=None)`` fetches it itself, so ``-m "not gpt2"`` skips
-these too.
+``tests/interventions/test_gpt2.py``. ``IOIDataset(tokenizer=None)`` downloads
+the tokenizer, so ``-m "not gpt2"`` skips these too.
 """
 
 from __future__ import annotations
@@ -62,15 +55,9 @@ def tokenizer(gpt2_tokenizer):
 
 
 def build(template: str, names: list[str], n: int, *, abc: bool, tokenizer, prepend_bos: bool = False) -> IOIDataset:
-    """Build a dataset from one template, reseeding first so a failure repeats.
+    """A dataset from one template, reseeded first so a failure repeats.
 
-    :param template: Template to fill.
-    :param names: Name pool to draw from.
-    :param n: How many prompts.
     :param abc: Break the coreference, as :func:`gen_prompts` does.
-    :param tokenizer: Tokenizer to share across datasets.
-    :param prepend_bos: Prepend a BOS token.
-    :returns: The dataset.
     """
     random.seed(SEED)
     prompts = gen_prompts(template, names, n, abc=abc)
@@ -78,23 +65,12 @@ def build(template: str, names: list[str], n: int, *, abc: bool, tokenizer, prep
 
 
 def decoded(ds: IOIDataset, row: int, idx: int) -> str:
-    """Decode one position.
-
-    :param ds: Dataset holding ``toks``.
-    :param row: Row index.
-    :param idx: Token index within the row.
-    :returns: The decoded token; ``cast`` because ``decode`` also types as a list.
-    """
+    """The token at ``ds.toks[row, idx]``, decoded; ``cast`` because ``decode`` also types as a list."""
     return cast(str, ds.tokenizer.decode(ds.toks[row, idx]))
 
 
 def occurrences(text: str, name: str) -> int:
-    """Count whole-word hits, so ``Eric`` does not match inside ``Erica``.
-
-    :param text: Prompt text.
-    :param name: Name to count.
-    :returns: Number of occurrences.
-    """
+    """Whole-word count of ``name`` in ``text``, so ``Eric`` does not match inside ``Erica``."""
     return len(re.findall(rf"\b{re.escape(name)}\b", text))
 
 
@@ -110,8 +86,7 @@ def occurrences(text: str, name: str) -> int:
 def test_every_filler_is_a_single_token(label: str, pool: list[str], tokenizer) -> None:
     """One token each, in mid-sentence (leading-space) position.
 
-    ``end`` is the last non-pad position in ``toks``.  A two-token entry
-    shifts ``end`` and every ``S2``/``C`` index, and raises nothing.
+    A two-token entry shifts ``end`` and every ``S2``/``C`` index, and raises nothing.
     """
     multi = {name: tokenizer.tokenize(" " + name) for name in pool if len(tokenizer.tokenize(" " + name)) > 1}
     assert multi == {}, f"{label} entries are not single tokens: {multi}"
@@ -261,8 +236,7 @@ def test_offset_keys_are_neighbours(tokenizer) -> None:
 def test_indices_survive_a_mixed_length_padded_batch(tokenizer) -> None:
     """Templates 1 and 2 tokenize to different lengths, so the batch pads on the right.
 
-    The shorter row's ``end`` must land on its own last real token, not the
-    batch's max width.  Only this ragged-batch case exercises that.
+    The shorter row's ``end`` must be its own last real token.
     """
     random.seed(SEED)
     prompts = gen_prompts(BABA_TEMPLATES[0], NAMES_STAR, 4, abc=False) + gen_prompts(
@@ -288,11 +262,9 @@ def test_indices_survive_a_mixed_length_padded_batch(tokenizer) -> None:
 
 
 def test_prepend_bos_shifts_the_name_and_end_indices(tokenizer) -> None:
-    """A BOS column pushes every real token right by one, and every index follows.
+    """A BOS column shifts every real token right by one, and every index must follow.
 
-    ``punct`` once did not.  ``_get_word_idxs`` re-tokenizes the raw text without
-    the BOS token, so it adds the offset back explicitly, as the name and end
-    helpers already did.
+    ``_get_word_idxs`` re-tokenizes the raw text without BOS, so it adds the offset back.
     """
     plain = build(BABA_TEMPLATES[0], NAMES_STAR, 6, abc=False, tokenizer=tokenizer)
     bos = build(BABA_TEMPLATES[0], NAMES_STAR, 6, abc=False, tokenizer=tokenizer, prepend_bos=True)
@@ -428,7 +400,7 @@ def test_star_and_prime_share_a_sequence_length(template: str, tokenizer) -> Non
 
 @pytest.mark.parametrize("template", IOI_TEMPLATES)
 def test_toks_excludes_the_answer_token(template: str, tokenizer) -> None:
-    """``toks`` must not contain the answer token — it is what the model predicts."""
+    """``toks`` must not contain the answer token, which the model predicts."""
     random.seed(SEED)
     clean, alternative = make_ioi_dataset(N=6, tokenizer=tokenizer, template=template)
     for ds in (clean, alternative):

@@ -18,19 +18,15 @@ from tests.learning.conftest import POOL_SIZE
 
 
 def _target_logit(target_logits: torch.Tensor) -> torch.Tensor:
-    """Both fixtures carry one target token per row, so there is no second
-    logit to difference against."""
+    """Both fixtures have one target token per row."""
     return target_logits[..., 0]
 
 
 @pytest.fixture
 def learner(make_pci, device):
-    """An NIE objective, wired the way a caller would wire one; what it
-    measures is the caller's business.
+    """A learner with an NIE objective at ``k=1``.
 
-    ``k=1`` because it is the simplest rung to assert against. Nothing forces
-    it: natural_indirect_effect scores a world's whole active set, so step()
-    runs on any rung, which ``test_an_nie_objective_runs_at_any_k`` covers.
+    ``test_an_nie_objective_runs_at_any_k`` covers other rungs.
     """
     pci = make_pci(k=1, device=device)
     baseline = pci.llm_sampler.clean()["target_logits"]
@@ -58,8 +54,7 @@ def test_step_returns_a_populated_record(learner):
 
 
 def _nie_objective(result: SampleResult | tuple[SampleResult, SampleResult], baseline: torch.Tensor) -> torch.Tensor:
-    # base="factual" (the default) is used throughout this module, so a bare
-    # SampleResult always arrives here.
+    # base defaults to "factual", so a bare SampleResult arrives.
     assert isinstance(result, SampleResult)
     return natural_indirect_effect(result, baseline, _target_logit).values.mean(dim=-1)
 
@@ -79,9 +74,7 @@ def _nie_learner(pci, k_ladder: list[int], *, total_steps: int = 6, **kwargs) ->
 
 @pytest.mark.parametrize("k", [1, 3, 5])
 def test_an_nie_objective_runs_at_any_k(make_pci, k):
-    """A world's NIE is the effect of its whole active set, so a rung above the
-    last one scores a set at a time. Every rung is therefore trainable, which
-    is what annealing k down a ladder assumes."""
+    """A world's NIE is the effect of its whole active set, so every rung is trainable."""
     learner = _nie_learner(make_pci(k=k), [k])
     before = learner.logits.detach().clone()
     record = learner.step()
@@ -94,10 +87,7 @@ def test_an_nie_objective_runs_at_any_k(make_pci, k):
 
 
 def test_an_nie_objective_survives_the_walk_down_a_ladder(make_pci):
-    """The rungs between the first and the last are where annealing actually
-    happens, and each one scores sets of a different size. Stepping through
-    [5, 3, 1] checks that a set-valued objective keeps ranking subsets as k
-    changes under it, rather than only at the ends of the ladder."""
+    """Every rung of [5, 3, 1], including the middle one, still ranks subsets as k changes."""
     ladder = [5, 3, 1]
     # 3 rungs need 3 * MIN_STAGE_STEPS, or the constructor thins the ladder.
     learner = _nie_learner(make_pci(k=ladder[0]), ladder, total_steps=3 * MIN_STAGE_STEPS)
@@ -114,9 +104,7 @@ def test_an_nie_objective_survives_the_walk_down_a_ladder(make_pci):
 
 
 def test_the_full_pool_rung_has_no_subsets_to_rank(make_pci):
-    """``k == pool size`` is the degenerate rung: every draw is the whole pool,
-    so the scores agree and the step carries no ranking signal. A ladder that
-    starts here spends its first stage learning nothing."""
+    """At ``k == pool size`` every draw is the whole pool, so the scores agree."""
     record = _nie_learner(make_pci(k=POOL_SIZE), [POOL_SIZE]).step()
 
     assert record.selection_mask.eq(1).all()
@@ -124,10 +112,8 @@ def test_the_full_pool_rung_has_no_subsets_to_rank(make_pci):
 
 
 def test_pinning_every_witness_flattens_the_objective(make_pci):
-    """What the learner optimizes is conditioned on whatever the sample pinned.
-    Holding the candidates' whole downstream reach at its clean value severs
-    every path to the readout, so each subset scores zero and the ranking the
-    learner needs is gone. The same worlds with no witnesses tell them apart."""
+    """Pinning the candidates' whole downstream reach at its clean value cuts
+    every path to the readout, so each subset scores zero."""
     free = _nie_learner(make_pci(k=3), [3]).step()
     pinned = _nie_learner(make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop"), [3]).step()
 
@@ -136,15 +122,11 @@ def test_pinning_every_witness_flattens_the_objective(make_pci):
 
 
 def test_witness_logits_take_gradient_but_the_learner_leaves_them_alone(make_pci):
-    """Witness selection is differentiable: the straight-through mask carries
-    the objective's gradient back to WitnessSampler.logits. The learner still
-    optimizes the candidate logits alone, so a run conditions on a witness draw
-    it never moves. Training that draw too means putting those logits in the
-    optimizer and deciding which way they should push.
+    """The straight-through mask carries gradient to WitnessSampler.logits; the learner optimizes only the candidates.
 
-    Dropping one below the pool leaves a single witness pinned per world.
-    Pinning the whole reach zeroes every score, which leaves no gradient to
-    observe (see ``test_pinning_every_witness_flattens_the_objective``)."""
+    Dropping one below the pool leaves one witness pinned per world. Pinning the
+    whole reach would zero every score and its gradient.
+    """
     pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
     pci = make_pci(k=3, witnesses=None, witness_k=len(pool) - 1, witness_mode="drop")
     witness_logits = pci.witness_sampler.logits
@@ -158,15 +140,13 @@ def test_witness_logits_take_gradient_but_the_learner_leaves_them_alone(make_pci
 
 
 def test_gradient_actually_arrives(learner):
-    """A detached path would leave the optimizer stepping on zeros, which looks
-    like training and changes nothing."""
+    """Guards against a detached path, where the optimizer steps on zeros."""
     record = learner.step()
     assert record.logit_grad_norm > 0
 
 
 def test_steps_draw_different_subsets(learner):
-    """reseed=True would redraw one subset every step, so the run would learn
-    from a single draw repeated."""
+    """Guards against reseed=True, which redraws one subset every step."""
     losses = {learner.step().loss for _ in range(4)}
     assert len(losses) > 1
 
@@ -191,9 +171,10 @@ def test_lr_shrinks_as_the_budget_grows():
 
 
 def test_lr_bounds_the_travel_of_a_candidate_drawn_every_step():
-    """Adam moves about lr per step, so T steps travel about the target. Any
-    rate that lets the winner go further saturates the softmax and starves
-    everything else of draws."""
+    """Adam moves about lr per step, so T steps travel about the target.
+
+    A larger rate saturates the softmax and starves the other candidates of draws.
+    """
     assert 200 * derive_lr(200, target_displacement=3.0) == pytest.approx(3.0)
 
 
@@ -206,8 +187,7 @@ def test_per_candidate_fields_span_the_pool(learner):
 
 
 def test_nothing_stored_keeps_the_graph_alive(learner):
-    """Indicators carry a straight-through gradient. One stored undetached
-    would pin its whole graph, and 200 of those is the machine."""
+    """Indicators carry a straight-through gradient; one stored undetached keeps its whole graph in memory."""
     record = learner.step()
     for field in (
         record.selection_mask,
@@ -227,8 +207,7 @@ def test_draws_count_the_subsets_each_candidate_was_in(learner):
 
 
 def test_scores_are_nan_exactly_where_a_candidate_was_never_drawn(learner):
-    """The 0/0 is deliberate. A zero there would drag any downstream mean
-    toward zero as though the candidate had been measured and found inert."""
+    """A zero there would bias downstream means as though the candidate were measured and inert."""
     record = learner.step()
     assert torch.equal(record.objective.isnan(), record.draws == 0)
 
@@ -268,8 +247,7 @@ def test_trace_stacks_records_on_a_time_axis(learner):
 
 
 def test_a_run_without_witnesses_records_an_empty_witness_block(learner):
-    """The columns stack and index like any other, so a reader never branches
-    on whether the run had a pool."""
+    """The witness columns stack and index like any other, so readers need no branch for a run without a pool."""
     trace = JuntaTrace.from_records([learner.step() for _ in range(2)])
     assert trace.witness_names == ()
     assert trace.witness_mask.shape == (2, learner.candidate_subsets_per_step, 0)
@@ -277,8 +255,7 @@ def test_a_run_without_witnesses_records_an_empty_witness_block(learner):
 
 
 def test_keep_mode_records_the_witnesses_it_pinned(make_pci):
-    """The score a step measured is conditioned on this draw, so a run that
-    kept no record of it could only report an average over witness sets."""
+    """A step's score is conditioned on its witness draw, so the record must hold the draw."""
     witness_k = 3
     pci = make_pci(k=1, witnesses=None, witness_k=witness_k, witness_mode="keep")
     learner = _nie_learner(pci, [1])
@@ -301,8 +278,7 @@ def test_a_witness_column_names_the_site_that_column_belongs_to(make_pci):
 
 
 def test_the_learner_sets_the_pinning_count_and_mode_on_the_sampler(make_pci):
-    """The pool stays a PCI argument because it decides what harvest() records.
-    How many of it a world pins does not, so a run says that for itself."""
+    """The pool is a PCI argument because it decides what harvest() records; count and mode are per run."""
     pci = make_pci(k=1, witnesses=None, witness_k=0, witness_mode="drop")
     _nie_learner(pci, [1], witness_k=4, witness_mode="keep")
 
@@ -331,9 +307,7 @@ def test_witness_settings_need_a_pool_to_apply_to(make_pci):
 
 
 def test_a_learned_gamma_moves_the_witness_logits(make_pci):
-    """The complement of ``test_witness_logits_take_gradient_but_the_learner
-    _leaves_them_alone``: same gradient, now with the parameter in the
-    optimizer."""
+    """As ``test_witness_logits_take_gradient_but_the_learner_leaves_them_alone``, with the logits optimized."""
     pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
     pci = make_pci(k=3, witnesses=None, witness_k=len(pool) - 1, witness_mode="drop")
     before = pci.witness_sampler.logits.detach().clone()
@@ -344,7 +318,7 @@ def test_a_learned_gamma_moves_the_witness_logits(make_pci):
 
 
 def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
-    """A point mass on one witness set, which is what an oracle arm needs."""
+    """A point mass on one witness set, as an oracle arm needs."""
     pci = make_pci(k=1, witnesses=None, witness_k=1, witness_mode="keep")
     sampler = pci.witness_sampler
     reachable_from_every_candidate = [
@@ -386,8 +360,7 @@ def test_fit_runs_the_whole_budget(learner):
 
 
 def test_fit_marks_why_the_run_ended(learner):
-    """The last rung is never asked whether it settled: it runs until the
-    budget is gone, which is what absorbs the earlier stages' slack."""
+    """The last rung runs until the budget is gone, absorbing the earlier stages' slack."""
     records = learner.fit()
     assert records[-1].stage_end_reason == "budget"
     assert all(r.stage_end_reason is None for r in records[:-1])
@@ -406,10 +379,8 @@ def test_optimizer_is_clipped(learner):
 def test_a_huge_gradient_is_clamped_before_the_update(make_pci):
     """Clamping bounds what reaches the moment estimates.
 
-    It does not bound the step: Adam divides by the second moment, so a single
-    update is about ``lr`` per coordinate whatever the gradient's scale. The
-    recorded logit_grad is the pre-clamp value, which is what calibrates the
-    bound later.
+    Adam divides by the second moment, so one update is about ``lr`` per
+    coordinate at any gradient scale. The recorded logit_grad is pre-clamp.
     """
     clip_norm = 1e-3
     learner = JuntaLearner(

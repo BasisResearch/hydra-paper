@@ -1,14 +1,11 @@
-"""Tests are organized in two tiers, per the design this module implements:
+"""PairedCandidateSampler tests, in two tiers.
 
-Isolation: sample_base and sample_from (Pi itself) are each checked for
-correctness, no-grad behavior and gradient flow *on their own* -- sample_from
-in particular is exercised with a hand-built base_noise tensor that never
-touched sample_base at all, so its differentiability is not resting on
-anything sample_base happens to provide.
+Isolation: sample_base and sample_from (Pi itself) each checked alone for
+correctness, no-grad behavior and gradient flow. sample_from gets a hand-built
+base_noise that never passed through sample_base.
 
-Joint: sample_base and sample_from chained by hand, and sample() (which
-chains them internally), are checked to agree with each other and to carry
-gradient through the full two-step path, not just through each step alone.
+Joint: sample_base and sample_from chained by hand, and sample(), must agree
+and carry gradient through both steps.
 """
 
 import pyro
@@ -88,7 +85,6 @@ def test_sample_base_no_grad_under_no_grad() -> None:
 
 
 def test_sample_base_gradient_reaches_every_row_s_own_candidate() -> None:
-    """sample_base alone, with no sample_from involved at all."""
     pyro.set_rng_seed(0)
     paired = _paired(bias=8.0)
     candidates = ["a", "b", "c"]
@@ -121,16 +117,13 @@ def test_sample_base_does_not_mutate_logits() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Isolation: sample_from alone -- Pi itself, with a hand-built base_noise that
-# never touched sample_base. This is the central claim: Pi is differentiable
-# on its own, not merely as a byproduct of chaining after sample_base.
+# Isolation: sample_from alone, on a hand-built base_noise. Pi must be
+# differentiable without sample_base.
 # ---------------------------------------------------------------------------
 
 
 def _hand_built_noise(rows: int, draws: int, pool_size: int) -> torch.Tensor:
-    """A Gumbel noise tensor with no relationship whatsoever to any
-    CausalCandidateSampler's logits or any prior sample_base call --
-    ordinary exogenous randomness, exactly the shape sample_from expects."""
+    """Gumbel noise of the shape sample_from expects, unrelated to any sampler's logits."""
     return dist.Gumbel(torch.zeros(rows, draws, pool_size), torch.ones(rows, draws, pool_size)).sample()
 
 
@@ -189,14 +182,9 @@ def test_sample_from_biases_each_row_s_own_candidate_away_with_hand_built_noise(
 
 
 def test_wise_partner_reliably_excludes_every_candidate_of_interest() -> None:
-    """The literal ask: for WISE's own Pi, the excluded half really does
-    exclude each row's own candidate of interest -- checked across several
-    distinct candidates in one batched call, at a bias near soft_topk's own
-    stated safe ceiling (~15.9) so the near-certain skew from the weaker
-    (bias=8.0) tests above becomes a tight, non-flaky bound rather than a
-    loose one. Not asserted as an exact guarantee (soft_topk's own pinning
-    caveat: an extreme draw elsewhere can still overturn it), but 0.5% over
-    2000 draws is far outside ordinary sampling noise."""
+    """Bias 14 is near soft_topk's ~15.9 safe ceiling, which tightens the bound
+    the bias=8.0 tests give. An extreme draw elsewhere can still overturn a pin,
+    so the bound is 0.5% over 2000 draws, far outside sampling noise."""
     pyro.set_rng_seed(0)
     paired = _paired(IndependentPartner(bias=14.0), bias=14.0)
     candidates = ["a", "d", "g"]  # spread across the pool, not adjacent indices
@@ -219,10 +207,7 @@ def test_sample_from_no_grad_under_no_grad_with_hand_built_noise(partner) -> Non
 
 @pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
 def test_sample_from_is_differentiable_in_isolation_own_candidate(partner) -> None:
-    """The central claim: Pi (sample_from) carries gradient back to
-    cand_sampler.logits using nothing but a hand-built, un-traced noise
-    tensor -- proof its differentiability doesn't depend on sample_base
-    having produced that noise."""
+    """The noise is hand-built and untraced, so the gradient cannot come from sample_base."""
     pyro.set_rng_seed(0)
     paired = _paired(partner, bias=8.0)
     candidates = ["a", "b", "c"]
@@ -250,9 +235,7 @@ def test_sample_from_is_differentiable_in_isolation_other_candidates(partner) ->
 
 
 def test_sample_from_shared_noise_replays_exactly_the_noise_given() -> None:
-    """With hand-built noise fed to two separate SharedNoisePartner calls,
-    the results must be identical -- confirms sample_from actually replays
-    base_noise rather than drawing its own."""
+    """Two calls on the same noise agree only if sample_from draws no noise of its own."""
     paired = _paired(SharedNoisePartner())
     noise = _hand_built_noise(2, 20, len(POOL))
     first = paired.sample_from(noise, 20, ["a", "b"])
@@ -262,8 +245,7 @@ def test_sample_from_shared_noise_replays_exactly_the_noise_given() -> None:
 
 
 def test_sample_from_independent_partner_ignores_base_noise() -> None:
-    """The mirror image: IndependentPartner must NOT reproduce the same
-    result from the same hand-built noise twice, since it never reads it."""
+    """IndependentPartner never reads base_noise, so two calls on the same noise differ."""
     paired = _paired(IndependentPartner())
     noise = _hand_built_noise(1, 50, len(POOL))
     first = paired.sample_from(noise, 50, ["a"])
@@ -274,9 +256,7 @@ def test_sample_from_independent_partner_ignores_base_noise() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Joint: sample_base and sample_from chained by hand, and sample() (which
-# chains them internally), must agree and must carry gradient through the
-# full two-step path.
+# Joint: chained by hand and through sample().
 # ---------------------------------------------------------------------------
 
 
@@ -302,12 +282,11 @@ def test_manual_chaining_correlates_on_every_other_site_same_as_sample() -> None
     excluded = paired.sample_from(noise, 300, ["a"])
     others = [site for site in POOL if site != "a"]
     agreement = torch.stack([included[s] == excluded[s] for s in others], dim=-1).float().mean().item()
-    assert agreement > 0.8  # strong correlation, matching the shared-noise construction
+    assert agreement > 0.8  # shared noise gives strong correlation
 
 
 def test_gradient_flows_through_the_full_chained_path_to_both_halves() -> None:
-    """Both sample_base's and sample_from's contributions reach
-    cand_sampler.logits when chained manually, in one backward pass."""
+    """One backward pass through both halves, chained by hand."""
     pyro.set_rng_seed(0)
     paired = _paired(SharedNoisePartner(), bias=8.0)
     candidates = ["a", "b", "c"]
@@ -321,8 +300,7 @@ def test_gradient_flows_through_the_full_chained_path_to_both_halves() -> None:
 
 
 def test_default_partner_is_independent_wise() -> None:
-    """WISE (eq. 8's own stochastic, no-sharing Pi) is what this codebase
-    tests and builds against; SharedNoisePartner stays available but opt-in."""
+    """WISE (eq. 8, a stochastic Pi with no shared noise) is the default; SharedNoisePartner is opt-in."""
     pyro.set_rng_seed(0)
     default_paired = PairedCandidateSampler(CausalCandidateSampler(POOL, k=3))
     assert isinstance(default_paired.partner, IndependentPartner)
@@ -383,9 +361,7 @@ def test_sample_works_when_called_inside_an_ambient_trace(partner) -> None:
 
 
 def test_sample_logits_are_shared_with_the_wrapped_cand_sampler_not_copied() -> None:
-    """PairedCandidateSampler must train the SAME parameter its
-    cand_sampler exposes, not an independent copy -- otherwise nothing about
-    training this ever reaches a caller holding the original sampler."""
+    """With a copy, training would never reach a caller holding the original sampler."""
     cand_sampler = CausalCandidateSampler(POOL, k=3)
     paired = PairedCandidateSampler(cand_sampler, SharedNoisePartner())
     assert paired.cand_sampler.logits is cand_sampler.logits
@@ -394,11 +370,8 @@ def test_sample_logits_are_shared_with_the_wrapped_cand_sampler_not_copied() -> 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("partner", [SharedNoisePartner(), IndependentPartner()])
 def test_sample_stays_on_device(device: str, partner) -> None:
-    """Regression test: _row_offsets built its index/one-hot tensors on the
-    default (CPU) device regardless of sampler.logits' own device, which
-    surfaced as a cross-device RuntimeError the first time this ran on a real
-    CUDA model (caught running experiments/rafal/var_nie/ioi/run_ioi.py, not
-    by any test -- this is the test that should have caught it)."""
+    """Regression: _row_offsets built its index and one-hot tensors on CPU
+    whatever the logits' device, raising a cross-device RuntimeError on CUDA."""
     pyro.set_rng_seed(0)
     cand_sampler = CausalCandidateSampler(POOL, k=3).to(device)
     paired = PairedCandidateSampler(cand_sampler, partner=partner)

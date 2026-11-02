@@ -1,9 +1,4 @@
-"""score_paired is the first place a paired draw actually runs through a real
-model. Everything below either was already proven for the sampler alone
-(shape, correlation, no-grad) and is re-checked here through the full chain,
-or is new to this module (gradient reaching cand_sampler.logits from an
-actual forward pass, not just from the mask tensors themselves).
-"""
+"""hydra.learning.wise: score_paired, junta_step and the junta_anneal ladders, run through a toy model."""
 
 import pyro
 import pytest
@@ -40,8 +35,7 @@ def test_scores_carry_no_gradient_by_default() -> None:
 
 
 def test_gradient_reaches_cand_sampler_logits_from_included() -> None:
-    """The central claim: a real forward pass through pci, not just the mask
-    tensors sample_paired produces on their own."""
+    """The gradient passes through a forward pass of pci, beyond the mask tensors alone."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci)
     included, _ = score_paired(pci, paired, draws=6, candidates=HEADS, metric=_logit_diff, enable_grad=True)
@@ -64,9 +58,7 @@ def test_gradient_reaches_cand_sampler_logits_from_excluded() -> None:
 
 
 def test_gradient_reaches_logits_from_the_wise_contrast() -> None:
-    """The actual quantity a training step would optimize: included - excluded,
-    the score(i) of eq. 9. Both halves' contributions must reach logits in one
-    backward pass over the full batch, not just per-candidate slices."""
+    """included - excluded is score(i) of eq. 9; both halves reach the logits in one backward pass."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci)
     included, excluded = score_paired(pci, paired, draws=6, candidates=HEADS, metric=_logit_diff, enable_grad=True)
@@ -78,8 +70,6 @@ def test_gradient_reaches_logits_from_the_wise_contrast() -> None:
 
 
 def test_shared_noise_partner_also_composes_end_to_end() -> None:
-    """score_paired is partner-agnostic: swapping the kernel changes nothing
-    about the call shape, matching the whole point of PartnerKernel."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci, SharedNoisePartner())
     included, excluded = score_paired(pci, paired, draws=4, candidates=HEADS, metric=_logit_diff)
@@ -88,11 +78,10 @@ def test_shared_noise_partner_also_composes_end_to_end() -> None:
 
 
 def test_included_side_matches_a_hand_rolled_nie_at_the_realized_masks() -> None:
-    """Ground truth: score_paired's included-half score for one candidate must
-    match natural_indirect_effect computed directly off the same realized
-    masks via an ordinary pci.sample(candidate_masks=...) call -- proof the
-    flatten/reshape adapter doesn't scramble which world's score lands on
-    which candidate."""
+    """Checks that the flatten/reshape adapter assigns each world's score to the right candidate.
+
+    The reference is natural_indirect_effect on a plain pci.sample(candidate_masks=...) call.
+    """
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci, IndependentPartner())
     with torch.no_grad():
@@ -101,23 +90,16 @@ def test_included_side_matches_a_hand_rolled_nie_at_the_realized_masks() -> None
         result = pci.sample(n_worlds=5, candidate_masks=flat, base="factual")
         expected = natural_indirect_effect(result, pci.clean_targets, _logit_diff).values.mean(dim=-1).mean()
 
-        # Re-derive through score_paired using the SAME realized masks by
-        # patching sample() to return them, so the two paths agree on inputs.
+        # Patch sample() so score_paired sees the same realized masks.
         paired.sample = lambda draws, candidates: (included_masks, included_masks)  # type: ignore[method-assign]
         actual, _ = score_paired(pci, paired, draws=5, candidates=[HEADS[0]], metric=_logit_diff)
     torch.testing.assert_close(actual[0], expected)
 
 
 # ---------------------------------------------------------------------------
-# junta_step: one gradient step on the unforced draw -- the actual training
-# mechanism, per the resolved eq.8-saturation question: PairedCandidateSampler's
-# forced bias is a correct scoring estimator but a useless training signal for
-# the candidate it forces (measured directly: a +/-0.5 logit perturbation left
-# a forced-in candidate's own NIE completely unchanged, d/dlogit == 0.0, while
-# autograd reported ~1e-5 -- noise, not signal, and stable across a 20x tau
-# sweep so it isn't a temperature problem). junta_step instead trains on
-# pci.cand_sampler's own unforced draw, matching JuntaLearner's proven
-# mechanism, expressed through this refactor's estimand path.
+# junta_step: one gradient step on pci.cand_sampler's unforced draw.
+# PairedCandidateSampler's forced draw gives no training signal for the forced
+# candidate: its NIE has zero derivative in that candidate's logit.
 # ---------------------------------------------------------------------------
 
 
@@ -140,9 +122,7 @@ def test_junta_step_returns_the_detached_mean_nie() -> None:
 
 
 def test_junta_step_leaves_no_residual_gradient_between_steps() -> None:
-    """zero_grad() has to actually run each call: seed .grad with a known
-    sentinel before a step and confirm it gets overwritten, not accumulated
-    onto."""
+    """A sentinel .grad must be overwritten by the step, so zero_grad() ran."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     sentinel = torch.full_like(pci.cand_sampler.logits, 1000.0)
@@ -154,11 +134,7 @@ def test_junta_step_leaves_no_residual_gradient_between_steps() -> None:
 
 
 def test_junta_step_calls_require_reseed_false_to_progress() -> None:
-    """The bug this milestone actually caught: without reseed=False, pci.seed
-    resets pyro's RNG to the same state every call, so successive steps draw
-    the identical worlds and training never sees more than one sample. Checked
-    directly: two consecutive steps under the SAME seeded start must draw
-    different worlds (different gradients), not the same one twice."""
+    """Regression: without reseed=False, pci.seed resets pyro's RNG every call and each step draws the same worlds."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     pyro.set_rng_seed(0)
@@ -172,8 +148,7 @@ def test_junta_step_calls_require_reseed_false_to_progress() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Ground-truth recovery: the actual bar for "recovers junta" with the new
-# primitives.
+# Ground-truth recovery.
 # ---------------------------------------------------------------------------
 
 
@@ -182,8 +157,7 @@ def _four_heads() -> list[str]:
 
 
 def _true_nie(pci, candidates: list[str]) -> torch.Tensor:
-    """Independently-computed ground truth: each candidate patched alone,
-    nothing else touched. Not derived from score_paired or junta_step."""
+    """Each candidate's NIE with it patched alone, computed without score_paired or junta_step."""
     values = []
     for candidate in candidates:
         masks = {c: torch.ones(1) if c == candidate else torch.zeros(1) for c in candidates}
@@ -193,12 +167,10 @@ def _true_nie(pci, candidates: list[str]) -> torch.Tensor:
 
 
 def test_junta_step_training_recovers_the_top_candidate() -> None:
-    """The robust claim: the candidate with the largest true NIE (head1, a
-    clear outlier from the other three, which sit close together) ends up
-    with the largest trained logit. The other three's true NIEs are close
-    enough together (within noise range of each other on this tiny toy
-    model) that their relative order isn't a meaningful thing to demand;
-    picking the actual outlier out of four is."""
+    """The largest true NIE (head1, a clear outlier) gets the largest trained logit.
+
+    The other three true NIEs are within noise of each other, so their order is not checked.
+    """
     candidates = _four_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
     true_nie = _true_nie(pci, candidates)
@@ -217,8 +189,6 @@ def test_junta_step_training_recovers_the_top_candidate() -> None:
 
 
 def test_junta_step_top_candidate_recovery_is_robust_to_optimizer_seed() -> None:
-    """The recovery above must not be a lucky draw: it holds across several
-    distinct optimizer RNG seeds on the same (fixed) toy model."""
     candidates = _four_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
     true_top = int(_true_nie(pci, candidates).argmax())
@@ -234,10 +204,7 @@ def test_junta_step_top_candidate_recovery_is_robust_to_optimizer_seed() -> None
 
 
 # ---------------------------------------------------------------------------
-# junta_anneal: a cardinality ladder over junta_step. Deliberately the
-# simplest version -- a fixed step budget per rung, no stability-based early
-# transition (JuntaLearner's own ladder has one; this is a smaller building
-# block, not a replacement for it).
+# junta_anneal: a cardinality ladder over junta_step, with a fixed step budget per rung.
 # ---------------------------------------------------------------------------
 
 
@@ -286,10 +253,10 @@ def _eight_heads() -> list[str]:
 
 
 def test_junta_anneal_narrows_to_the_true_top_candidate() -> None:
-    """The actual point of the ladder: starting broad (k=4) and narrowing to
-    k=1 must land on the same true top candidate a direct k=1 run finds,
-    not merely "some" candidate. Eight heads across both toy blocks, with a
-    clear NIE outlier (one head's own NIE is roughly 6x the runner-up's)."""
+    """Narrowing from k=4 to k=1 finds the true top candidate.
+
+    Eight heads across both toy blocks; the top head's NIE is about 6x the runner-up's.
+    """
     candidates = _eight_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
     true_top = int(_true_nie(pci, candidates).argmax())
@@ -322,20 +289,16 @@ def test_junta_anneal_narrowing_is_robust_to_optimizer_seed() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Witness pinning during training. pci.sample() already draws and pins
-# witnesses automatically whenever pci.witness_sampler exists -- junta_step
-# never overrides witness_masks=, so this was already working mechanically
-# before this milestone; what's new here is verifying it, not building it.
+# Witness pinning during training. pci.sample() pins witnesses whenever
+# pci.witness_sampler exists, and junta_step never overrides witness_masks=.
 # ---------------------------------------------------------------------------
 
 
 def _witnessed_true_nie(pci, candidates: list[str], draws: int = 400) -> torch.Tensor:
-    """Ground truth matched to what junta_step actually trains on when
-    witnesses are active: each candidate patched alone, witnesses drawn and
-    pinned exactly as pci.witness_sampler would during an ordinary
-    junta_step call, averaged over enough draws for the witness stochasticity
-    to settle. Unlike _true_nie, this is NOT a single deterministic
-    evaluation -- witness pinning is itself a random draw."""
+    """Each candidate's NIE patched alone, with witnesses drawn as in junta_step, averaged over ``draws``.
+
+    Witness pinning is random, so this averages many worlds.
+    """
     values = []
     pyro.set_rng_seed(0)
     for candidate in candidates:
@@ -364,8 +327,7 @@ def test_junta_step_gradient_reaches_logits_with_witnesses_active() -> None:
 
 
 def test_witnesses_are_genuinely_pinned_during_a_training_call() -> None:
-    """Not a silent no-op: the same pci.sample() call junta_step makes must
-    show real, nonzero witness activity."""
+    """The pci.sample() call junta_step makes pins at least one witness."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0)
     pyro.set_rng_seed(0)
     result = pci.sample(n_worlds=8, base="factual", enable_grad=True, reseed=False)
@@ -375,9 +337,7 @@ def test_witnesses_are_genuinely_pinned_during_a_training_call() -> None:
 
 
 def test_witnessed_and_unwitnessed_training_diverge() -> None:
-    """Confirms witnesses actually participate in the gradient, not just the
-    forward value: training with the identical seed and step budget, with
-    witnesses active vs disabled, must not land on the same logits."""
+    """Witnesses reach the gradient: one seed and budget with and without witnesses trains different logits."""
     candidates = HEADS
     pci_with = build_toy_pci(candidates=candidates, candidate_k=1, seed=0)
     pci_without = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
@@ -396,11 +356,10 @@ def test_witnessed_and_unwitnessed_training_diverge() -> None:
 
 
 def test_junta_step_with_witnesses_recovers_the_witnessed_ground_truth() -> None:
-    """The apples-to-apples recovery test: fixed k=1 (no annealing, so no
-    joint-set dynamics to confound the comparison), matched against the
-    witnessed ground truth (not the unwitnessed one -- witness pinning
-    genuinely changes the measured effect, which is the whole point of the
-    mechanism, so comparing against the wrong baseline would be the bug)."""
+    """At fixed k=1, training finds the top of the witnessed ground truth.
+
+    Witness pinning changes the measured effect, so the unwitnessed ground truth is the wrong reference.
+    """
     candidates = _eight_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0)
     true_top = int(_witnessed_true_nie(pci, candidates).argmax())
@@ -418,15 +377,11 @@ def test_junta_step_with_witnesses_recovers_the_witnessed_ground_truth() -> None
 
 
 def test_junta_anneal_runs_end_to_end_with_witnesses_active() -> None:
-    """junta_anneal + witnesses, kept to a mechanical check: k narrows
-    correctly and nothing breaks. Not a ground-truth ranking claim -- higher-k
-    rungs optimize joint-SET effects, which can legitimately steer the final
-    k=1 result toward a candidate that works well in combination rather than
-    the best isolated one (measured directly: a larger budget on this same
-    scenario converges robustly, across 5 seeds, to a DIFFERENT candidate
-    than the isolated witnessed ground truth favors -- a property of annealed
-    multi-k optimization, not a bug in witness handling, but not something to
-    assert a specific ranking outcome for without more characterization)."""
+    """A mechanical check only; the ranking is not asserted.
+
+    Higher-k rungs optimize joint-set effects, and on this scenario they converge
+    to a different candidate than the isolated witnessed ground truth favors.
+    """
     candidates = _eight_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0)
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
@@ -438,9 +393,7 @@ def test_junta_anneal_runs_end_to_end_with_witnesses_active() -> None:
 
 
 # ---------------------------------------------------------------------------
-# junta_anneal_adaptive: settles each rung by JuntaLearner's own
-# stage_should_end criterion (jaccard_overlap + separation_margin, reused
-# directly) instead of a fixed step budget.
+# junta_anneal_adaptive: ends each rung by JuntaLearner's stage_should_end.
 # ---------------------------------------------------------------------------
 
 
@@ -492,10 +445,7 @@ def test_junta_anneal_adaptive_records_steps_used_per_rung() -> None:
 
 
 def test_junta_anneal_adaptive_stops_before_the_ceiling_when_settled() -> None:
-    """The actual point: given enough ceiling headroom, at least one rung on
-    this scenario settles and ends early rather than always running to the
-    ceiling. Not a claim about which rung or exactly how early -- just that
-    the early-stop path is real, not dead code."""
+    """With a ceiling of 80, at least one rung settles early; which rung is not asserted."""
     candidates = _eight_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=4, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
@@ -537,11 +487,8 @@ def test_junta_anneal_adaptive_narrowing_is_robust_to_optimizer_seed() -> None:
 
 
 # ---------------------------------------------------------------------------
-# batch_size: bounds the prompt-pair axis, the memory lever a training step
-# actually has available (pci.sample refuses world_batch_size chunking under
-# enable_grad=True, so the world axis can't be bounded that way during
-# training). Caught for real running experiments/rafal/var_nie/ioi/run_ioi.py
-# on GPT-2 at n_pairs=60: an unbounded junta_step OOM'd on an 8GB card.
+# batch_size bounds the prompt-pair axis. pci.sample refuses world_batch_size
+# under enable_grad=True, so this is a training step's only memory bound.
 # ---------------------------------------------------------------------------
 
 
@@ -583,12 +530,11 @@ def test_score_paired_runs_with_bounded_world_batch_and_batch_size() -> None:
 
 
 def test_score_paired_scores_included_and_excluded_on_the_same_prompt_sweep() -> None:
-    """estimand.tex eq. 102: both halves of one comparison must read the same
-    alternative-prompt/background draw. score_paired calls pci.sample twice
-    (once per half); without a shared pair_permutation each call would draw
-    its own torch.randperm and sweep the harvested pool in a different order,
-    silently breaking that shared background. Capture what each call was
-    actually given and check they agree."""
+    """estimand.tex eq. 102: both halves of one comparison read the same prompt draw.
+
+    score_paired calls pci.sample once per half; without a shared
+    pair_permutation each call would sweep the pool in its own order.
+    """
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[], n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
     seen_permutations: list[list[int] | None] = []
@@ -606,10 +552,7 @@ def test_score_paired_scores_included_and_excluded_on_the_same_prompt_sweep() ->
 
 
 def test_score_paired_honors_a_caller_supplied_pair_permutation() -> None:
-    """A caller making several score_paired calls over disjoint candidate
-    slices (mc_ranking's own candidate_chunk loop) needs every slice on the
-    same prompts, not just each call's own two halves agreeing with each
-    other -- draw one permutation itself and pass it through."""
+    """Callers scoring disjoint candidate slices (mc_ranking's candidate_chunk loop) pass one permutation to all."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[], n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
     given = list(reversed(range(6)))
@@ -635,12 +578,10 @@ def test_score_paired_honors_a_caller_supplied_pair_permutation() -> None:
 
 
 def test_shared_pair_permutation_puts_disjoint_candidate_slices_on_the_same_prompts() -> None:
-    """What the caller-supplied permutation is actually for: mc_ranking scores
-    the pool in candidate_chunk-sized calls, and a ranking compares candidates
-    across those calls. Forwarding the permutation is not enough on its own --
-    row r of one call and row r of the next have to land on the same prompt
-    slice, draw for draw, which only holds because both calls lay their worlds
-    out draw-major over the same number of rows."""
+    """Row r of one call and row r of the next get the same prompt slice, draw for draw.
+
+    This holds because both calls lay worlds out draw-major over the same number of rows.
+    """
     other_heads = [f"{C_PROJ}:in:head2", f"{C_PROJ}:in:head3"]
     pci = build_toy_pci(candidates=HEADS + other_heads, candidate_k=1, seed=0, witnesses=[], n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
@@ -673,9 +614,7 @@ def test_shared_pair_permutation_puts_disjoint_candidate_slices_on_the_same_prom
 
 
 def test_score_paired_does_not_pass_a_permutation_when_sweeping_is_inactive() -> None:
-    """Without both world_batch_size and batch_size, sweeping never activates
-    (pci.sample's own sweep_active gate) -- a pair_permutation there would
-    just trip pci.sample's validation, so score_paired must not draw one."""
+    """Without both world_batch_size and batch_size pci.sample does not sweep and rejects a pair_permutation."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci)
     seen_permutations: list[list[int] | None] = []
@@ -691,15 +630,12 @@ def test_score_paired_does_not_pass_a_permutation_when_sweeping_is_inactive() ->
 
 
 def test_score_paired_force_excludes_each_rows_own_candidate_from_its_witnesses() -> None:
-    """estimand.tex eq. 111-112: the excluded half is drawn conditioned on
-    i not in C u T, not just i not in C -- a pinned i would be under an
-    intervention on that side too. WitnessSampler's own self_active rule
-    only excludes whichever candidate a world actually drew active, which
-    for the excluded half is essentially never row r's own candidate (that's
-    the point of the excluded half), so score_paired has to force it. Check
-    the force_exclude tensor it builds names exactly row r's own candidate
-    for every one of that row's worlds, in the same draw-major layout the
-    masks themselves use."""
+    """estimand.tex eq. 111-112: the excluded half conditions on i not in C u T.
+
+    WitnessSampler's self_active rule excludes only candidates a world drew
+    active, which in the excluded half is never row r's own. So force_exclude
+    must name row r's candidate for each of its worlds, in draw-major layout.
+    """
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
     rows, draws = len(HEADS), 3
@@ -723,14 +659,11 @@ def test_score_paired_force_excludes_each_rows_own_candidate_from_its_witnesses(
 
 
 def test_score_paired_spreads_each_candidates_draws_across_more_than_one_prompt_slice() -> None:
-    """The bug: flattening (rows, draws) row-major bunched one candidate's
-    entire draws axis into consecutive worlds, which sweep_pairs' chunk loop
-    then locks onto just one or two of the harvested pool's slices --
-    unbiased per candidate, but the cross-candidate ranking then carries
-    that small subset's noise instead of the full pool's. Pick
-    world_batch_size == draws so the old row-major layout would lock every
-    row onto exactly one chunk (and so exactly one slice, verified against
-    that literal old behavior below); the fix must beat that."""
+    """Regression: a row-major (rows, draws) layout put each candidate's draws in one or two prompt slices.
+
+    That is unbiased per candidate but adds the slice's noise to the ranking.
+    world_batch_size == draws is the worst case: the old layout used one slice per row.
+    """
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[], n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
     rows, draws, batch_size, world_batch_size = len(HEADS), 6, 2, 6
@@ -763,9 +696,7 @@ def test_score_paired_spreads_each_candidates_draws_across_more_than_one_prompt_
 
 
 def test_score_paired_bounded_and_unbounded_give_close_estimates() -> None:
-    """Chunking is a memory lever, not a different estimator: bounded and
-    unbounded calls at enough draws should land close to each other, both
-    matching the true single-candidate NIE."""
+    """Chunking does not change the estimator: at 300 draws bounded and unbounded estimates agree."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[], n_pairs=6)
     paired = PairedCandidateSampler(pci.cand_sampler)
 
@@ -779,11 +710,8 @@ def test_score_paired_bounded_and_unbounded_give_close_estimates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# objective: "nie" (default, covered by every test above), "pie",
-# "nie_plus_pie", and "nie_pie_bottleneck" -- the same switch
-# NieWitnessExperiment._train_arm builds for JuntaLearner(objective=, base=),
-# expressed here as one parameter on
-# score_paired/junta_step/junta_anneal/junta_anneal_adaptive.
+# objective: "nie" (the default, used above), "pie", "nie_plus_pie" and
+# "nie_pie_bottleneck", as NieWitnessExperiment._train_arm passes to JuntaLearner.
 # ---------------------------------------------------------------------------
 
 
@@ -802,10 +730,7 @@ def test_score_paired_rejects_an_unknown_objective() -> None:
 
 
 def test_included_side_matches_a_hand_rolled_pie_at_the_realized_masks() -> None:
-    """Same ground-truth check as the NIE version above, for objective="pie":
-    score_paired's included-half score must match pure_indirect_effect
-    computed directly off the same realized masks via an ordinary
-    pci.sample(base="alternative") call."""
+    """The NIE check above for objective="pie", against pci.sample(base="alternative")."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci, IndependentPartner())
     with torch.no_grad():
@@ -820,9 +745,7 @@ def test_included_side_matches_a_hand_rolled_pie_at_the_realized_masks() -> None
 
 
 def test_included_side_matches_a_hand_rolled_nie_plus_pie_at_the_realized_masks() -> None:
-    """Same check for objective="nie_plus_pie": both halves of a base="both"
-    pci.sample() call feed nie_plus_pie directly, matching score_paired's own
-    accumulation through _mean_over_pairs."""
+    """The same check for objective="nie_plus_pie", from a base="both" pci.sample() call."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci, IndependentPartner())
     with torch.no_grad():
@@ -839,9 +762,7 @@ def test_included_side_matches_a_hand_rolled_nie_plus_pie_at_the_realized_masks(
 
 
 def test_included_side_matches_a_hand_rolled_nie_pie_bottleneck_at_the_realized_masks() -> None:
-    """Same check for objective="nie_pie_bottleneck": both halves of a
-    base="both" pci.sample() call feed nie_pie_bottleneck directly, matching
-    score_paired's own accumulation through _mean_over_pairs."""
+    """The same check for objective="nie_pie_bottleneck", from a base="both" pci.sample() call."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     paired = _paired(pci, IndependentPartner())
     with torch.no_grad():
@@ -860,9 +781,7 @@ def test_included_side_matches_a_hand_rolled_nie_pie_bottleneck_at_the_realized_
 
 
 def _true_pie(pci, candidates: list[str]) -> torch.Tensor:
-    """Independently-computed ground truth PIE: each candidate patched alone
-    (to the clean/factual value) on the alternative prompt, nothing else
-    touched. Not derived from score_paired or junta_step."""
+    """Each candidate's PIE, patched alone to its clean value on the alternative prompt."""
     values = []
     for candidate in candidates:
         masks = {c: torch.ones(1) if c == candidate else torch.zeros(1) for c in candidates}
@@ -872,8 +791,6 @@ def _true_pie(pci, candidates: list[str]) -> torch.Tensor:
 
 
 def test_junta_step_pie_training_recovers_the_top_candidate() -> None:
-    """objective="pie"'s training-recovery counterpart to
-    test_junta_step_training_recovers_the_top_candidate."""
     candidates = _four_heads()
     pci = build_toy_pci(candidates=candidates, candidate_k=1, seed=0, witnesses=[])
     true_top = int(_true_pie(pci, candidates).argmax())
@@ -891,10 +808,7 @@ def test_junta_step_pie_training_recovers_the_top_candidate() -> None:
 
 
 def test_junta_step_nie_plus_pie_moves_the_logits() -> None:
-    """Smoke test: objective="nie_plus_pie" (base="both") runs a real
-    forward/backward step without crashing and actually changes the trained
-    parameter -- the plumbing this objective needs (a tuple SampleResult
-    unpacked by _mean_over_pairs) is exercised end to end."""
+    """objective="nie_plus_pie" passes a (factual, alternative) tuple through _mean_over_pairs."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     before = pci.cand_sampler.logits.detach().clone()
@@ -906,8 +820,6 @@ def test_junta_step_nie_plus_pie_moves_the_logits() -> None:
 
 
 def test_junta_anneal_adaptive_accepts_pie_objective() -> None:
-    """Smoke test: the full ladder threads objective through to every
-    junta_step call without needing its own copy of the settling logic."""
     pci = build_toy_pci(candidates=_four_heads(), candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     pyro.set_rng_seed(0)
@@ -928,9 +840,6 @@ def test_junta_anneal_accepts_nie_plus_pie_objective() -> None:
 
 
 def test_junta_step_nie_pie_bottleneck_moves_the_logits() -> None:
-    """Smoke test: objective="nie_pie_bottleneck" (base="both") runs a real
-    forward/backward step without crashing and actually changes the trained
-    parameter."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     before = pci.cand_sampler.logits.detach().clone()
@@ -952,30 +861,22 @@ def test_junta_anneal_adaptive_accepts_nie_pie_bottleneck_objective() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Gradient accumulation (chunk_size), coverage-guaranteed prompt scheduling
-# (PairSchedule/prompts_per_step), and gradient clipping (clip_norm) --
-# ported from JuntaLearner's subset_chunk_size/_next_pairs/ClippedAdam, which
-# junta_step lacked until now.
+# Gradient accumulation (chunk_size), prompt scheduling (PairSchedule,
+# prompts_per_step) and gradient clipping (clip_norm).
 # ---------------------------------------------------------------------------
 
 
 def test_gradient_accumulation_math_matches_one_unchunked_backward() -> None:
-    """The arithmetic invariant junta_step's chunk_size relies on, checked
-    directly with plain autograd rather than through pci/pyro: chunking
-    changes how many pci.sample calls consume pyro's RNG stream (so which
-    worlds get drawn differs chunked vs not), which rules out asserting
-    bitwise-identical results end to end. What must hold regardless is that
-    summing (-chunk_scores.sum() / num_worlds).backward() over chunks of any
-    size gives the same gradient as one (-all_scores.sum() /
-    num_worlds).backward() over every score at once."""
+    """Summing (-chunk.sum() / num_worlds).backward() over chunks equals one unchunked backward.
+
+    Checked with plain autograd: chunking changes which worlds pyro draws, so
+    end-to-end results differ.
+    """
     torch.manual_seed(0)
     logits = torch.randn(10, requires_grad=True)
     num_worlds = 8
     world_idx = torch.randint(0, 10, (num_worlds,))
-    # Fixed per-world weight, independent of where a chunk boundary lands --
-    # real per-world scores carry no such position dependence either, so a
-    # weight that did would make this test's own chunking non-invariant
-    # rather than junta_step's.
+    # Per-world weight, independent of chunk boundaries, as real per-world scores are.
     weight = torch.arange(1, num_worlds + 1, dtype=torch.float32)
 
     def per_world_scores(idx: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
@@ -1056,8 +957,7 @@ def test_junta_step_clip_norm_bounds_the_applied_gradient() -> None:
 
 
 def test_junta_step_clip_norm_none_leaves_gradient_unclipped() -> None:
-    """Sanity check that the bound above is actually clip_norm doing work,
-    not every gradient already landing under the bound regardless."""
+    """Without clip_norm the gradient exceeds 0.001, so the bound above comes from clipping."""
     pci = build_toy_pci(candidates=HEADS, candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     pyro.set_rng_seed(0)
@@ -1087,10 +987,7 @@ def test_pair_schedule_rejects_a_count_larger_than_the_pool() -> None:
 
 
 def test_junta_anneal_adaptive_forwards_prompts_per_step_as_pair_indices() -> None:
-    """A caller giving prompts_per_step gets JuntaLearner's coverage-guaranteed
-    schedule instead of batch_size's i.i.d. draws -- smoke-tested end to end
-    rather than mocking junta_step, since the schedule's own unit tests above
-    already cover its coverage guarantee in isolation."""
+    """Smoke test; the PairSchedule tests above cover the coverage guarantee."""
     pci = build_toy_pci(candidates=_four_heads(), candidate_k=1, seed=0, witnesses=[])
     opt = torch.optim.Adam([pci.cand_sampler.logits], lr=0.3)
     pyro.set_rng_seed(0)

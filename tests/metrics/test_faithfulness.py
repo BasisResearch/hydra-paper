@@ -1,4 +1,4 @@
-"""Unit coverage for :mod:`hydra.metrics.faithfulness`."""
+"""Tests for :mod:`hydra.metrics.faithfulness`."""
 
 import pytest
 import torch

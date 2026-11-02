@@ -1,12 +1,9 @@
-"""``site_to_node``: the translation that lets a whole-module write be a candidate.
+"""``site_to_node``, which lets a whole-module write be a candidate.
 
-:func:`~hydra.graph.expand_heads` gives a head write a node whose ID *is* its
-full site name, so a head candidate reaches the graph unchanged. A whole-module
-write does not: its node is the bare module path while the site that patches it
-carries a ``:out`` hook. Until :func:`~hydra.graph.site_to_node` reconciled the
-two, an MLP write could serve as a witness (which PCI translates first) but
-not as a candidate, which is what kept ``candidate_pool="heads_and_mlp"`` out of
-reach for the tasks whose published circuits run through the MLPs.
+A head write's node ID is its full site name. A whole-module write's node is
+the bare module path, while its site carries a ``:out`` hook.
+:func:`~hydra.graph.site_to_node` maps one to the other, which
+``candidate_pool="heads_and_mlp"`` needs.
 """
 
 import pytest
@@ -46,7 +43,7 @@ def test_round_trip_holds_for_every_node(graph) -> None:
 
 
 def test_an_unknown_name_resolves_to_none(graph) -> None:
-    """``None`` rather than a raise: the caller reports every missing name at once."""
+    """``None``, so the caller can report every missing name at once."""
     assert site_to_node(graph, "not.a.module:out") is None
     assert site_to_node(graph, "gibberish") is None
 

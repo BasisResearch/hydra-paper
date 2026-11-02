@@ -103,8 +103,6 @@ def test_ground_truth_adds_one_recovery_panel_per_source():
 
 
 def test_every_panel_marks_the_stage_boundaries():
-    """A boundary the eye has to track across panels is a boundary that gets
-    misread, so each panel draws its own."""
     fig = plot_run(_trace(ends={4: "earned", 9: "ceiling"}))
     for ax in _visible(fig):
         marked = {line.get_xdata()[0] for line in ax.lines if len(set(line.get_xdata())) == 1}
@@ -121,7 +119,6 @@ def test_boundary_linestyle_encodes_the_reason():
 
 
 def test_every_boundary_says_why_it_ended_in_words():
-    """Linestyle alone makes the reader hold a key in their head."""
     labels = [t.get_text() for t in plot_run(_trace(ends={4: "earned", 9: "ceiling"})).axes[0].texts]
     assert any("earned" in text for text in labels)
     assert any("ceiling" in text for text in labels)
@@ -129,7 +126,7 @@ def test_every_boundary_says_why_it_ended_in_words():
 
 
 def test_small_panels_pair_up_two_to_a_row():
-    """A full-width strip reads at about 6:1 and flattens its own variation."""
+    """A full-width small panel would have an aspect ratio near 6:1."""
     fig = plot_run(_trace())
     width, height = fig.get_size_inches()
     trajectories, first_pair = fig.axes[0], fig.axes[1]
@@ -152,8 +149,7 @@ def test_a_hairline_divides_each_panel_from_the_one_above():
 
 
 def test_only_the_bottom_panel_keeps_its_x_axis():
-    """Panels share the axis, so repeating it draws four rules under one set of
-    numbers."""
+    """The panels share the x axis."""
     axes = plot_run(_trace()).axes
     assert not axes[0].spines["bottom"].get_visible()
     assert axes[-1].spines["bottom"].get_visible()
@@ -168,8 +164,7 @@ def test_summary_fields_choose_the_panels():
 
 
 def test_recovery_metrics_name_both_sides_of_every_comparison():
-    """A curve labelled "Pearson" leaves the reader guessing what was compared
-    with what, and whether the reference is signed or magnitude."""
+    """Labels say what is compared with what, and whether the reference is signed or magnitude."""
     metrics = recovery_metrics(_trace(), torch.randn(N_CANDIDATES), top_k=(2,))
     assert set(metrics) == {"selection logit", "measured effect"}
     assert set(metrics["selection logit"]) == {
@@ -183,8 +178,7 @@ def test_recovery_metrics_name_both_sides_of_every_comparison():
 
 
 def test_cumulative_objective_stays_undefined_until_a_candidate_is_drawn():
-    """A candidate nothing has measured has no estimate, and a zero there would
-    read as a measured absence of effect."""
+    """A zero there would read as a measured absence of effect."""
     trace = _trace()
     accumulated = cumulative_objective(trace)
     assert torch.equal(accumulated.isnan(), trace.draws.cumsum(0) == 0)
@@ -199,16 +193,14 @@ def test_cumulative_objective_weights_by_how_often_a_candidate_was_drawn():
 
 
 def test_deconfounded_effect_recovers_an_additive_design():
-    """Subsets score the sum of their members, so the fit has an exact answer up
-    to the ridge shrinkage."""
+    """Subsets score the sum of their members, so the fit is exact up to ridge shrinkage."""
     effect = torch.tensor([3.0, 2.0, 1.0, 0.0, 0.0, 0.0])
     solved = deconfounded_effect(_additive_trace(effect, k=3, n_steps=40, n_subsets=8), ridge=1e-6)
     assert torch.allclose(solved, effect - effect.mean(), atol=1e-3)
 
 
 def test_deconfounded_effect_ranks_a_wide_rung_that_averaging_cannot():
-    """The reason it exists: at k close to half the pool every candidate's own
-    average is mostly the others, and the ranking washes out."""
+    """At k near half the pool each candidate's average is mostly the other members, so averaging loses the ranking."""
     effect = torch.tensor([5.0, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0])
     trace = _additive_trace(effect, k=4, n_steps=60, n_subsets=8)
     top_three = set(deconfounded_effect(trace).topk(3).indices.tolist())
@@ -227,8 +219,7 @@ def test_perfect_and_inverted_rankings_bracket_the_metrics():
 
 
 def test_weighted_tau_sits_on_the_unit_interval():
-    """Rescaled from scipy's [-1, 1] so it reads beside the other agreement
-    curves, with 0.5 meaning no better than a coin."""
+    """Rescaled from scipy's [-1, 1]; 0.5 is chance."""
     torch.manual_seed(0)
     for _ in range(5):
         value = weighted_kendall_tau(torch.randn(30), torch.randn(30))
@@ -236,8 +227,6 @@ def test_weighted_tau_sits_on_the_unit_interval():
 
 
 def test_weighted_tau_punishes_a_swap_at_the_top_more_than_one_deep_down():
-    """The whole reason for the additive weighting: a method that misorders its
-    top two is worse than one that misorders ranks 15 and 16."""
     truth = torch.arange(20, 0, -1).float()
     near_top, deep = truth.clone(), truth.clone()
     near_top[[0, 1]] = truth[[1, 0]]
@@ -246,16 +235,14 @@ def test_weighted_tau_punishes_a_swap_at_the_top_more_than_one_deep_down():
 
 
 def test_coverage_counts_candidates_drawn_at_least_once():
-    """The context for every ranking metric: candidates nothing has drawn are
-    tied at their starting logit, so their order is whatever the sort does."""
+    """Undrawn candidates are tied at their starting logit, so ranking metrics order them arbitrarily."""
     trace = _trace()
     assert trace.coverage.tolist() == (trace.draws.cumsum(0) > 0).sum(1).tolist()
     assert trace.coverage[0] <= trace.coverage[-1]
 
 
 def test_metrics_score_the_whole_pool_at_every_step():
-    """Scoring only the measured candidates would change the population from
-    step to step and read as the estimates degrading."""
+    """Scoring only measured candidates would change the population between steps."""
     trace = _trace()
     truth = torch.randn(N_CANDIDATES)
     metrics = recovery_metrics(trace, truth, top_k=(2,))
@@ -277,8 +264,7 @@ def test_overlap_curve_stops_at_the_pool_size():
 
 
 def test_overlap_curve_shows_a_good_start_that_stalls():
-    """The reason for the curve: one operating point cannot tell a method that
-    finds its first few and then stops from one that keeps climbing."""
+    """One operating point cannot separate a method that finds its first few and stops from one that keeps climbing."""
     truth = torch.arange(10, 0, -1).float()
     stalls = truth.clone()
     stalls[2:] = torch.randperm(8).float()  # top 2 right, rest scrambled
@@ -318,9 +304,7 @@ def test_measured_effect_averages_at_k_one_and_solves_above_it():
 
 
 def test_measured_support_ranks_a_suppressor_the_logits_would_bury():
-    """The point of reading the support off the measurement: a candidate whose
-    effect is large and negative belongs in the junta, and an objective
-    maximizing signed effect trains its logit to the bottom."""
+    """A large negative effect belongs in the junta, but a signed-effect objective trains its logit to the bottom."""
     effect = torch.zeros(N_CANDIDATES)
     effect[1], effect[4] = 5.0, -4.0
     trace = _additive_trace(effect, k=2, n_steps=8, n_subsets=40)

@@ -1,34 +1,9 @@
-"""Shared rank-agnostic-attention contract, parametrized over every architecture.
+"""Rank-agnostic attention contract, parametrized over every supported architecture.
 
-``tests/interventions/test_gpt2.py`` and ``test_qwen3.py`` used to each carry a
-full copy of this suite (one against real pretrained GPT-2, one against a
-small hand-built Qwen3 config), with ~26 of their test bodies identical apart
-from which model, config, attention class and site names were plugged in.
-This module holds that shared contract once, parametrized by an :class:`Arch`
-fixture over all four supported architectures (GPT-2, Llama, Qwen2, Qwen3), so
-adding a fifth architecture means adding one ``Arch`` entry. Mirrors the
-``Arch``/``ARCHS`` pattern in
-``tests/graph/test_rank_agnostic.py`` and the ``Ingredients`` pattern in
-``tests/test_pci.py``.
-
-Every architecture runs on a small hand-built config (no network, no
-pretrained-weight download), the way ``test_qwen3.py`` always has. What stays
-behind in ``test_gpt2.py`` is only what a small config can't cover: matching
-the real pretrained checkpoint bit-for-bit, and GPT-2's cross-attention
-branch (the other three architectures are self-attention only). What stays in
-``test_qwen3.py`` is only its ``q_norm``/``k_norm`` weights, since Qwen3 is the
-sole architecture with a query/key norm.
-
-Four layers of coverage, one generic body per layer, arch-parametrized:
-  * ``make_rank_agnostic``: weight preservation, idempotency, forced eager
-    attention, no change to ordinary-input behavior, GQA head-count asymmetry
-    where it applies.
-  * ``RankAgnostic*Attention``: the reshape/transpose fixes, the world-dim
-    broadcast, and the KV-cache update path.
-  * The world-safe backbone ``forward`` patch: ``position_ids``, the causal
-    mask, and the returned ``last_hidden_state`` under an upstream world dim.
-  * ``as_pyro_model`` / ChiRho interventions at every granularity circuit
-    analysis needs: whole matrix, qkv/contiguous head slice, token position.
+Each architecture is one :class:`Arch` entry on a small hand-built config. Covers
+``make_rank_agnostic``, the ``RankAgnostic*Attention`` modules, the world-safe
+backbone forward, and interventions on whole, head and position sites.
+``test_gpt2.py`` and ``test_qwen3.py`` hold the architecture-specific tests.
 """
 
 from __future__ import annotations
@@ -89,18 +64,13 @@ from hydra.utils.wrapper import as_pyro_model
 class Arch:
     """One architecture's config, classes and site geometry.
 
-    Every generic test body below reads sites off the ``*_site``/``*_module``
-    properties, so the same body runs against GPT-2's fused
-    ``c_attn``/``c_proj`` and the separate ``q/k/v/o_proj`` the other three
-    architectures share.
+    Tests read sites off the ``*_site``/``*_module`` properties, which cover
+    GPT-2's fused ``c_attn``/``c_proj`` and the separate ``q/k/v/o_proj``.
 
-    :param qkv_fused: ``True`` for GPT-2 (one ``c_attn`` projection carries
-        q, k and v); ``False`` for the separate-projection architectures.
-    :param is_gqa: ``True`` when ``n_kv_heads < n_heads``; gates the
-        grouped-query head-count test, which is meaningless on GPT-2.
-    :param needs_position_embeddings: ``True`` for the RoPE architectures,
-        whose attention ``forward`` takes a ``position_embeddings`` argument
-        GPT-2's does not.
+    :param qkv_fused: ``True`` for GPT-2, whose ``c_attn`` carries q, k and v.
+    :param is_gqa: ``True`` when ``n_kv_heads < n_heads``.
+    :param needs_position_embeddings: ``True`` for the RoPE architectures, whose
+        attention ``forward`` takes ``position_embeddings``.
     """
 
     name: str
@@ -202,8 +172,8 @@ ARCHS = [
     Arch(
         name="gemma2",
         config_cls=Gemma2Config,
-        # sliding_window 4 against seq_len 6, so the sliding layers really do cut off
-        # early tokens; soft-cap values are Gemma-2 2B's
+        # sliding_window 4 against seq_len 6, so the sliding layers cut off early
+        # tokens; soft-cap values are Gemma-2 2B's
         config_kwargs=dict(
             _LLAMA_FAMILY_KW,
             query_pre_attn_scalar=4,
@@ -359,8 +329,7 @@ def _tensor(value: object) -> torch.Tensor:
 
 
 def _paired_attention(arch: Arch, config: object, layer_idx: int = 0) -> tuple[nn.Module, nn.Module]:
-    """A (stock, rank-agnostic) attention pair sharing identical weights,
-    forced to eager attention: what ``make_rank_agnostic`` does to one block."""
+    """A (stock, rank-agnostic) attention pair with shared weights and eager attention."""
     cfg = copy.deepcopy(config)
     cfg._attn_implementation = "eager"  # type: ignore[attr-defined]
     torch.manual_seed(0)
@@ -373,8 +342,7 @@ def _paired_attention(arch: Arch, config: object, layer_idx: int = 0) -> tuple[n
 
 
 def _rotary(arch: Arch, model: nn.Module, hidden: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:
-    """Position embeddings for a sequence, built world-free off a rank-3 proxy.
-    ``None`` for GPT-2, whose attention takes no ``position_embeddings``."""
+    """Position embeddings built off a rank-3 proxy of ``hidden``; ``None`` for GPT-2."""
     if not arch.needs_position_embeddings:
         return None
     backbone = getattr(model, arch.backbone_attr)
@@ -432,28 +400,21 @@ def test_registers_arch_identical_to_stock_attention(arch: Arch) -> None:
 
 
 def test_qk_norm_flag_is_scoped_to_qwen3() -> None:
-    """``RankAgnosticAttentionMixin.forward`` gates ``self.q_norm``/``self.k_norm``
-    behind ``_qk_norm``, ``False`` by default. Only ``Qwen3Attention`` carries
-    ``q_norm``/``k_norm`` modules at all, so if this flag were ever flipped on
-    for Llama or Qwen2 their ``forward`` would reach for an attribute that
-    does not exist. The equivalence tests above (``test_self_attention_matches_stock``
-    and friends) would already catch that indirectly, as a crash for Llama/Qwen2
-    or a silent divergence from stock for Qwen3. This test pins the class
-    attribute directly, as an explicit contract rather than a side effect of
-    those other tests happening to run for every architecture.
+    """``_qk_norm`` gates ``q_norm``/``k_norm`` in ``RankAgnosticAttentionMixin.forward``.
+
+    Only ``Qwen3Attention`` has those modules.
     """
     assert RankAgnosticLlamaAttention._qk_norm is False
     assert RankAgnosticQwen2Attention._qk_norm is False
     assert RankAgnosticQwen3Attention._qk_norm is True
-    # GPT-2 does not mix in RankAgnosticAttentionMixin at all: its forward is
-    # its own, with no _qk_norm branch to gate.
+    # GPT-2 does not use RankAgnosticAttentionMixin.
     assert not hasattr(RankAgnosticGPT2Attention, "_qk_norm")
 
 
 def test_idempotent_on_already_converted_model(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # Operate on a private copy: a bug here must not corrupt the shared module fixture.
+    # A copy, so a bug here cannot corrupt the module-scoped fixture.
     model = copy.deepcopy(rank_agnostic_model)
     with torch.no_grad():
         before = model(**enc).logits.clone()
@@ -486,8 +447,8 @@ def test_greedy_completion_matches_stock(arch: Arch, stock_model: nn.Module, ran
 
 
 # --------------------------------------------------------------------------- #
-# 2. RankAgnostic*Attention: self-attention, GQA expansion, KV-cache, and the
-#    world-dim broadcast the whole rewrite exists for.
+# 2. RankAgnostic*Attention: self-attention, GQA expansion, KV-cache and the
+#    world-dim broadcast.
 # --------------------------------------------------------------------------- #
 
 
@@ -514,9 +475,8 @@ def test_self_attention_with_mask_matches_stock(arch: Arch, stock_model: nn.Modu
 
 
 def test_self_attention_broadcasts_leading_world_dims(arch: Arch, stock_model: nn.Module) -> None:
-    # The core rank-agnostic claim: feeding [World, 1, 1, B, S, H] must equal
-    # running each world's rank-3 slice through the ordinary forward independently.
-    # For the GQA architectures this is also what exercises _repeat_kv.
+    # [World, 1, 1, B, S, H] input equals running each world's rank-3 slice
+    # separately. On the GQA architectures this also exercises _repeat_kv.
     _, ra = _paired_attention(arch, stock_model.config)
     torch.manual_seed(2)
     hidden = torch.randn(3, 1, 1, 2, 5, arch.hidden_size)
@@ -528,9 +488,7 @@ def test_self_attention_broadcasts_leading_world_dims(arch: Arch, stock_model: n
 
 
 def test_grouped_query_head_counts_are_asymmetric(arch: Arch, rank_agnostic_model: nn.Module) -> None:
-    # The GQA fact the head registry has to get right: q_proj and o_proj carry
-    # the query-head count, k_proj and v_proj the smaller key/value count.
-    # Meaningless on GPT-2, whose c_attn gives every head its own key/value pair.
+    # q_proj and o_proj have the query-head count; k_proj and v_proj the smaller kv count.
     if not arch.is_gqa:
         pytest.skip(f"{arch.name} is not grouped-query (n_kv_heads == n_heads)")
     assert arch.q_proj_module is not None and arch.v_proj_module is not None
@@ -557,9 +515,7 @@ def test_grouped_query_head_counts_are_asymmetric(arch: Arch, rank_agnostic_mode
 def test_kv_cache_stepwise_matches_full_recompute(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # Exercises past_key_values.update() inside the rank-agnostic attention's
-    # forward: decoding one token at a time with a growing KV cache must
-    # reproduce the same logits as a single full-sequence forward with no cache.
+    # Exercises past_key_values.update() inside the rank-agnostic attention forward.
     input_ids = enc["input_ids"]
     with torch.no_grad():
         full = rank_agnostic_model(input_ids=input_ids, use_cache=False).logits
@@ -580,9 +536,8 @@ def test_kv_cache_stepwise_matches_full_recompute(
 
 @pytest.mark.parametrize("use_cache", [False, True], ids=["no_cache", "with_cache"])
 def test_world_safe_forward_position_ids_direct(arch: Arch, rank_agnostic_model: nn.Module, use_cache: bool) -> None:
-    # Bypasses the pyro wrapper to isolate the position_ids fix: stock backbones
-    # read the sequence length off inputs_embeds.shape[1], which a world dim
-    # displaces, giving every token position 0's embedding.
+    # Bypasses the pyro wrapper. Stock backbones read the sequence length off
+    # inputs_embeds.shape[1], which is the batch axis under a world dim.
     backbone = getattr(rank_agnostic_model, arch.backbone_attr)
     torch.manual_seed(5)
     embeds = torch.randn(2, 5, arch.hidden_size)
@@ -598,7 +553,7 @@ def test_world_safe_forward_position_ids_direct(arch: Arch, rank_agnostic_model:
         with torch.no_grad():
             backbone(inputs_embeds=world_embeds, use_cache=use_cache)
         batched = captured["last_block"]
-        assert batched.shape == (2, 2, 5, arch.hidden_size)  # no fold: world dim intact
+        assert batched.shape == (2, 2, 5, arch.hidden_size)  # world dim not folded into batch
         for w in range(2):
             captured.clear()
             with torch.no_grad():
@@ -621,9 +576,8 @@ def test_world_safe_forward_is_idempotent(arch: Arch, rank_agnostic_model: nn.Mo
 def test_world_safety_regression_upstream_of_blocks(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # A BatchedWorldCounterfactual world dim on an UPSTREAM site (the token
-    # embeddings) reaches the backbone forward's position_ids and causal mask,
-    # both of which read fixed axes of inputs_embeds.
+    # A world dim on the token embeddings reaches the backbone's position_ids
+    # and causal mask, both of which read fixed axes of inputs_embeds.
     pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site, arch.norm_site])
     with poutine.trace() as tr0:
         pm(**enc)
@@ -641,7 +595,6 @@ def test_world_safety_regression_upstream_of_blocks(
             with poutine.trace() as trb:
                 pm(**enc)
         readout = _tensor(trb.trace.nodes[f"{arch.norm_site}:out"]["value"])
-        # No fold: the batch axis must stay 1 regardless of world count.
         assert readout.shape[-3] == 1, (
             f"batch axis folded to {readout.shape[-3]} against a world count of {n_tokens + 1}"
         )
@@ -661,12 +614,9 @@ def test_world_safety_regression_upstream_of_blocks(
 def test_last_hidden_state_matches_traced_norm_per_world(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # GPT-2's own hidden_states.view(output_shape) folds the world count into
-    # "batch" on the *returned* last_hidden_state (design issue #5 in
-    # hydra/models/gpt2.py), so make_rank_agnostic substitutes the traced norm
-    # output back in; the other three backbones return that output directly
-    # and need no substitution. Either way, the returned last_hidden_state and
-    # the traced norm site must agree exactly, per world, with no fold.
+    # GPT-2's hidden_states.view(output_shape) folds worlds into batch on the
+    # returned last_hidden_state, so make_rank_agnostic substitutes the traced
+    # norm output; the other backbones return it directly.
     backbone = getattr(rank_agnostic_model, arch.backbone_attr)
     pm = as_pyro_model(backbone, output_sites=[arch.embed_leaf, arch.norm_leaf])
     with poutine.trace() as tr0:
@@ -709,10 +659,8 @@ def test_world_safety_regression_lm_head_output(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
     # *ForCausalLM.forward slices hidden_states[:, slice_indices, :] before
-    # self.lm_head. slice_indices is an absolute-position index that drops
-    # ChiRho's index tracking under a world dim before lm_head ever runs,
-    # breaking gather on both the traced lm_head:out site and the returned
-    # .logits.
+    # lm_head. Under a world dim that slice drops ChiRho's index tracking and
+    # breaks gather on both lm_head:out and .logits.
     pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site, "lm_head"])
     with poutine.trace() as tr0:
         pm(**enc)
@@ -745,8 +693,7 @@ def test_world_safety_regression_lm_head_output(
             for w in range(n_tokens + 1)
         ]
 
-    # The traced lm_head:out site and the returned .logits read the exact same
-    # self.lm_head(...) call, so they must agree exactly per world.
+    # Both read the same self.lm_head(...) call.
     for w in range(n_tokens + 1):
         torch.testing.assert_close(traced_worlds[w], return_worlds[w])
 
@@ -763,16 +710,14 @@ def test_world_safety_regression_lm_head_output(
 def test_world_safe_lm_head_respects_logits_to_keep(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # At the default logits_to_keep=0 the stock slice is slice(0, None), a full
-    # slice that is harmless wherever it lands. At logits_to_keep=n it becomes
-    # slice(-n, None), which under a world dim addresses a world axis instead of
-    # the sequence axis and silently keeps every position. This is generate()'s path.
+    # logits_to_keep=n gives the stock slice(-n, None), which under a world dim
+    # indexes a world axis and keeps every position. generate() takes this path.
     pm = as_pyro_model(rank_agnostic_model, output_sites=[arch.embed_site])
     with poutine.trace() as tr0:
         pm(**enc)
     clean_embed = _tensor(tr0.trace.nodes[f"{arch.embed_site}:out"]["value"])
 
-    # Control: no world dim, so the stock slice is already correct.
+    # Control without a world dim.
     assert pm(**enc, logits_to_keep=1).logits.shape[-2] == 1
 
     acts = torch.stack([torch.zeros_like(clean_embed), clean_embed * 2.0])
@@ -794,9 +739,8 @@ def test_world_safe_lm_head_respects_logits_to_keep(
 def test_lm_head_hooks_are_removed_after_each_call(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # install_world_safe_lm_head_forward registers one hook on the backbone and
-    # one pre-hook on lm_head per call, and removes both in a finally. A leak
-    # would accumulate hooks across calls and pin each call's hidden states.
+    # install_world_safe_lm_head_forward registers a backbone hook and an lm_head
+    # pre-hook per call. A leak would pin each call's hidden states.
     model = rank_agnostic_model
     backbone = getattr(model, arch.backbone_attr)
     lm_head = cast(nn.Module, getattr(model, "lm_head"))
@@ -810,8 +754,7 @@ def test_lm_head_hooks_are_removed_after_each_call(
 def test_captured_hidden_state_is_collectable_after_call(
     arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]
 ) -> None:
-    # The per-call capture dict must not outlive the call: a dead weakref
-    # proves no reference lingers anywhere in the process.
+    # The per-call capture dict must not outlive the call.
     probe: dict[str, torch.Tensor] = {}
 
     def _probe(_module: object, _inputs: object, out: object) -> None:
@@ -832,13 +775,8 @@ def test_captured_hidden_state_is_collectable_after_call(
 
 
 def test_world_safe_causal_mask_allows_uniform_batch_padding() -> None:
-    # Every architecture's backbone forward now wraps create_causal_mask (and,
-    # where applicable, create_sliding_window_causal_mask) through this one
-    # shared function (see hydra/models/_world_safe.py). This test covers it
-    # once for every architecture.
-    #
-    # Every prompt shares the same attention_mask, so collapsing to one
-    # representative row for the causal-mask proxy loses nothing.
+    # Every backbone wraps its causal-mask builders with this function. With one
+    # attention_mask shared by every prompt, the wrapper passes on a single row.
     seen: dict[str, torch.Tensor] = {}
 
     def fake_orig(**kwargs: object) -> str:
@@ -853,8 +791,7 @@ def test_world_safe_causal_mask_allows_uniform_batch_padding() -> None:
 
 
 def test_world_safe_causal_mask_rejects_mismatched_batch_padding() -> None:
-    # Collapsing to prompt 0's mask and broadcasting it would silently give
-    # prompt 1 the wrong causal mask, so this must raise instead.
+    # Broadcasting prompt 0's mask would give prompt 1 the wrong causal mask.
     wrapped = world_safe_causal_mask_wrapper(lambda **kwargs: "mask")
     ie = torch.randn(2, 1, 1, 3, 4, 8)
     attention_mask = torch.ones(3, 4)
@@ -883,7 +820,7 @@ def test_wrapping_is_noop_across_mixed_sites(
     with torch.no_grad():
         plain_logits = rank_agnostic_model(**enc).logits
 
-    assert torch.equal(wrapped_logits, plain_logits)  # bit-for-bit, not merely close
+    assert torch.equal(wrapped_logits, plain_logits)  # bit-for-bit
 
     emitted = [s for s in tr.trace.nodes if s not in ("_INPUT", "_RETURN")]
     head_sites = [s for s in emitted if ":head" in s]
@@ -928,7 +865,7 @@ def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, 
     value, or ``None`` for a factual / masked-out world."""
     if use_case == "sweep":  # N values, no mask
         return {site: BatchedAction(torch.stack([v0, v1]), event_dim=event_dim)}, [None, v0, v1]
-    if use_case == "masked":  # scenario 2 masked out -> factual
+    if use_case == "masked":  # scenario 2 masked out, so factual
         return {site: BatchedAction(torch.stack([v0, v1]), mask=torch.tensor([True, False]), event_dim=event_dim)}, [
             None,
             v0,
@@ -936,7 +873,7 @@ def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, 
         ]
     if use_case == "scenarios":  # absence infers mask=False for scenario 2
         return batch_scenarios({site: v0}, {}), [None, v0, None]
-    # pci: sufficiency + necessity stacked on one axis
+    # pci: sufficiency and necessity stacked on one axis
     return {
         site: BatchedAction(torch.cat([v0[None], v1[None]]), mask=torch.tensor([True, True]), event_dim=event_dim)
     }, [None, v0, v1]
@@ -1121,11 +1058,11 @@ def test_position_only_patch_leaves_coarser_sites_untouched(
     torch.testing.assert_close(clean[f"{pos_site}:head2"], dirty[f"{pos_site}:head2"])  # head site unchanged
     assert not torch.allclose(
         _run(pm, enc, {f"{pos_site}:head2:posEND": repl}).logits, rank_agnostic_model(**enc).logits
-    )  # but output moved
+    )  # output changed
 
 
 def test_ioi_style_position_sweep(arch: Arch, rank_agnostic_model: nn.Module, enc: dict[str, torch.Tensor]) -> None:
-    # The IOI-shaped granularity (Wang et al., 2022): one head, one token position.
+    # IOI granularity (Wang et al., 2022): one head, one token position.
     end = enc["input_ids"].shape[1] - 1
     pos_site = f"{arch.pos_site_module}:in"
     site = f"{pos_site}:head2:posEND"

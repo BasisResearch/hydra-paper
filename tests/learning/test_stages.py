@@ -1,7 +1,6 @@
 """Stage transitions: the trigger, advance_stage, and the fit loop.
 
-The trigger is a pure function, so most of this runs on synthetic records and
-never touches a model. That is also how the thresholds get calibrated later.
+The trigger is a pure function, so most tests use synthetic records and no model.
 """
 
 import dataclasses
@@ -52,15 +51,14 @@ def test_not_earned_while_the_set_still_moves():
 
 
 def test_oscillation_cannot_pass_by_averaging_out():
-    """[1.0, 0.6, ...] and a flat 0.8 have the same mean, and only one of them
-    is settled. The dip guard is the whole reason this test exists."""
+    """[1.0, 0.6, ...] has the mean of a flat 0.8 and must still fail the dip guard."""
     n = 20
     oscillating = [1.0 if i % 2 else 0.6 for i in range(n)]
     assert stage_should_end(_run(oscillating, [2.0] * n), ceiling=CEILING) is None
 
 
 def test_shrinking_margin_blocks_a_settled_set():
-    """Stable overlap with a closing gap still means the set is about to flip."""
+    """A closing margin means the set may flip, however stable the overlap."""
     n = 15
     assert stage_should_end(_run([1.0] * n, [float(n - i) for i in range(n)]), ceiling=CEILING) is None
 
@@ -75,16 +73,16 @@ def test_empty_history_has_no_verdict():
 
 
 def test_a_stage_that_settles_on_its_last_step_reads_as_earned():
-    """Both verdicts are true on that step, and only one of them is worth
-    recording: "ceiling" says the budget ran out, which is not what happened."""
+    """Both verdicts hold on that step; "earned" wins."""
     n = CEILING
     assert stage_should_end(_run([1.0] * n, [float(i) for i in range(n)]), ceiling=CEILING) == "earned"
 
 
 def test_a_short_stage_can_still_earn_its_transition():
-    """The trigger reads a window proportional to the stage, so a stage of
-    MIN_STAGE_STEPS is short but still readable. Before this fix, its EMA
-    asked for more memory than the ceiling allowed, and every stage timed out."""
+    """The trigger's window scales with the stage.
+
+    Guards against an EMA longer than the ceiling, which made every short stage time out.
+    """
     records = _run([float("nan"), 1.0, 1.0], [0.0, 1.0, 2.0])
     assert stage_should_end(records, ceiling=MIN_STAGE_STEPS) == "earned"
 
@@ -95,8 +93,7 @@ def test_a_short_stage_still_refuses_an_unsettled_set():
 
 
 def test_an_over_long_ladder_is_thinned_to_what_the_budget_affords(make_pci):
-    """Four rungs over seven steps gave every rung a one-step ceiling, so each
-    ended on the step it began and no k was ever trained at."""
+    """Guards against four rungs over seven steps, where each rung's one-step ceiling trained no k."""
     learner = JuntaLearner(make_pci(k=8), lambda r: None, total_steps=7, k_ladder=[8, 4, 2, 1], prompts_per_step=2)
     assert learner.k_ladder == (8, 1)
     assert learner.stage_ceiling >= MIN_STAGE_STEPS
@@ -118,9 +115,7 @@ def test_advance_returns_none_at_the_end_of_the_ladder(make_pci):
 
 
 def test_advance_clears_the_overlap_reference(make_pci):
-    """Top-k sets of different size have no valid basis for comparison. The
-    first step of a new stage therefore records nan, avoiding a spurious
-    instability score."""
+    """Top-k sets of different size are not comparable, so a new stage's first overlap is nan."""
     learner = JuntaLearner(make_pci(k=4), lambda r: None, total_steps=100, k_ladder=[4, 2], prompts_per_step=2)
     learner._previous_support = [0, 1, 2, 3]
     learner.advance_stage()

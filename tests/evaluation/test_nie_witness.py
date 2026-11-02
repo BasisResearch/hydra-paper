@@ -1,8 +1,7 @@
-"""Smoke coverage for :mod:`hydra.evaluation.nie_witness`.
+"""Tests for :mod:`hydra.evaluation.nie_witness`.
 
-The parametrized case runs the whole pipeline on each task in turn, with every
-other task as a control, at a size chosen so the shapes are exercised and the
-numbers are meaningless.
+The parametrized smoke run covers the pipeline on each task, with the other
+tasks as controls, at a size that checks shapes only.
 """
 
 import pytest
@@ -73,9 +72,9 @@ def test_sliced_wasserstein_is_zero_on_a_cloud_against_itself():
 
 
 def test_sliced_wasserstein_reads_a_shift_and_ignores_the_order_of_the_positions():
-    # A rigid shift by t moves every projection by the same amount, so W1 along a
-    # unit direction is |t| times the cosine, and the mean over directions is
-    # what the estimate converges to. Shuffling positions leaves the clouds equal.
+    # A rigid shift by t moves every projection equally, so W1 along a unit
+    # direction is |t . direction|, averaged over directions. Shuffling positions
+    # leaves the clouds equal.
     cloud = torch.randn(2, 6, 4)
     directions = unit_directions(4, 64, seed=1)
     shift = torch.tensor([0.0, 0.0, 0.0, 3.0])
@@ -100,8 +99,7 @@ def test_unknown_task_is_rejected():
 
 
 def test_objective_defaults_to_nie():
-    """Every existing script builds a NieWitnessConfig without naming
-    ``objective``, so the default has to keep them scoring plain NIE."""
+    """Existing scripts omit ``objective`` and must keep scoring plain NIE."""
     assert NieWitnessConfig(task="ioi").objective == "nie"
 
 
@@ -209,7 +207,7 @@ def test_smoke_run_ranks_and_transfers(task, tmp_path):
             assert curve.f[-1] == pytest.approx(1.0, abs=1e-3)
     assert experiment._proportion_grid()[0][1] >= 1  # a share below one candidate still asks for one
 
-    # Naming no proportions walks every circuit size, which is what a real run does.
+    # With no proportions named, the grid is every circuit size, as in a real run.
     every = NieWitnessExperiment(NieWitnessConfig.smoke_test(task, root=tmp_path, faithfulness_proportions=None))
     assert [k for _, k in every._proportion_grid()] == list(range(1, len(experiment.candidates) + 1))
 
@@ -229,15 +227,12 @@ def test_smoke_run_ranks_and_transfers(task, tmp_path):
         assert result.figures["walk_" + control].exists()
         assert result.figures["faith_" + control].exists()
     assert set(result.junta_traces) == {(arm, seed) for arm, _, _ in config.junta_arms for seed in config.junta_seeds}
-    # the k=1 and reverted arms have to walk their own ladders, or they are the
-    # annealed arm under another name
+    # every arm, including k=1 and reverted, walks its own ladder
     pool = len(result.rankings["random order"].ordering)
     for arm, _, rungs in config.junta_arms:
         assert result.figures[f"junta_{_slug(arm)}_s{config.junta_seeds[0]}"].exists()
         visited = _dedupe(result.junta_traces[arm, config.junta_seeds[0]].k.tolist())
-        # FLAT_LADDER and RISING_LADDER are tags resolved against the pool, not
-        # rungs, so the test asks the experiment to resolve them, staying in
-        # sync with the real logic.
+        # FLAT_LADDER and RISING_LADDER are tags resolved against the pool.
         asked = experiment._ladder(rungs)
         assert all(1 <= k <= pool for k in asked), f"{arm} asked for {asked} out of a pool of {pool}"
         assert visited == fit_ladder_to_budget(asked, config.junta_steps), f"{arm} walked {visited}"
@@ -252,9 +247,7 @@ def test_smoke_run_ranks_and_transfers(task, tmp_path):
 @pytest.mark.gpt2
 @pytest.mark.slow
 def test_smoke_run_trains_and_ranks_on_nie_plus_pie(tmp_path):
-    """objective="nie_plus_pie" runs the same pipeline as the "nie" smoke test
-    (sweep/grid scoring and junta training both switch to the combined
-    objective, drawing base="both") and produces the same shapes."""
+    """The smoke pipeline with objective="nie_plus_pie", drawing base="both" for scoring and training."""
     config = NieWitnessConfig.smoke_test("ioi", root=tmp_path, objective="nie_plus_pie")
     experiment = NieWitnessExperiment(config)
     result = experiment.run()
@@ -271,9 +264,7 @@ def test_smoke_run_trains_and_ranks_on_nie_plus_pie(tmp_path):
 @pytest.mark.gpt2
 @pytest.mark.slow
 def test_smoke_run_trains_and_ranks_on_pie(tmp_path):
-    """objective="pie" runs the same pipeline as the "nie" smoke test, scoring
-    the pure indirect effect alone (sweep/grid scoring and junta training both
-    switch to drawing base="alternative") and produces the same shapes."""
+    """The smoke pipeline with objective="pie", drawing base="alternative" for scoring and training."""
     config = NieWitnessConfig.smoke_test("ioi", root=tmp_path, objective="pie")
     experiment = NieWitnessExperiment(config)
     result = experiment.run()
@@ -290,8 +281,7 @@ def test_smoke_run_trains_and_ranks_on_pie(tmp_path):
 @pytest.mark.gpt2
 @pytest.mark.slow
 def test_cache_resumes_a_run_and_redraw_needs_no_forward_pass(tmp_path):
-    # smoke mode deliberately reads and writes no cache, so the cache path needs
-    # a run with smoke off at the same size.
+    # smoke mode uses no cache, so this run turns smoke off at the same size.
     config = NieWitnessConfig.smoke_test("ioi", root=tmp_path, other_tasks=("induction",), smoke=False)
     first = NieWitnessExperiment(config).run()
     cache = first.run_dir / "cache"
@@ -327,10 +317,9 @@ def test_cache_resumes_a_run_and_redraw_needs_no_forward_pass(tmp_path):
     redrawn = NieWitnessExperiment(config).redraw()
     assert all(path.exists() for path in redrawn.figures.values())
 
-    # Editing the script after a run must not relabel its figures with a pool the
-    # numbers never used, so a redraw falls back to the configuration it saved.
-    # The per-task scripts name their run, which is what holds the directory
-    # still while the rest of the configuration moves.
+    # A redraw uses the saved configuration, so an edited script cannot relabel
+    # figures with a pool the numbers never used. A named run keeps its directory
+    # while the rest of the configuration changes.
     moved = NieWitnessConfig.smoke_test(
         "ioi",
         root=tmp_path,
@@ -373,8 +362,7 @@ def test_a_walk_that_removes_nothing_scores_zero_and_the_full_distance():
 
 
 def test_the_unpatched_rung_is_left_out_of_both_scores():
-    # k=0 removes nothing whoever ordered the pool, so including it would drag
-    # every ordering down by the same amount and shrink the spread.
+    # k=0 removes nothing under any ordering; including it would shrink the spread.
     curve = _walk((0, 1), margin=[0.0, 1.0])
     assert circuit_necessity_ratio(curve, _baseline()) == pytest.approx(1.0)
 
@@ -411,11 +399,9 @@ def test_an_unknown_walk_row_is_rejected():
 # ---------------------------------------------------------------------------
 # MLP writes in the pools
 #
-# The published circuits for arithmetic and greater-than run through the MLPs,
-# so those runs need an MLP write that is both patchable as a candidate and
-# holdable as a witness. Its graph node is the bare module path while the site
-# that patches it carries a ``:out`` hook, and reconciling the two is what
-# ``hydra.graph.site_to_node`` does; these pin the result at the pool level.
+# The published arithmetic and greater-than circuits run through the MLPs. An
+# MLP write's graph node is the bare module path and its site carries ``:out``;
+# ``hydra.graph.site_to_node`` maps one to the other.
 # ---------------------------------------------------------------------------
 
 
@@ -436,9 +422,9 @@ def test_heads_and_mlp_puts_one_mlp_write_per_layer_in_the_candidates(model_name
 @pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
 @pytest.mark.parametrize("pool", ["heads", "heads_and_mlp"])
 def test_the_witness_pool_follows_the_candidate_pool_by_default(model_name, pool, tmp_path):
-    """Patching an MLP write turned out to be too coarse to read as a circuit
-    component, so a heads-only run holds heads only. The two pools moving
-    together is the default; ``witness_pool`` is what separates them again.
+    """A patched MLP write is too coarse to read as a circuit component, so a heads-only run holds heads only.
+
+    ``witness_pool`` sets the witness pool separately.
     """
     config = NieWitnessConfig(
         task="arithmetic", model_name=model_name, candidate_pool=pool, root=tmp_path, name=f"probe_{pool}"
@@ -452,9 +438,7 @@ def test_the_witness_pool_follows_the_candidate_pool_by_default(model_name, pool
 
 @pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
 def test_witness_pool_can_hold_mlps_without_making_them_candidates(model_name, tmp_path):
-    """The arrangement every earlier run used, kept reachable: an MLP write can
-    mediate a candidate's effect and be held for it without being patched as a
-    candidate itself."""
+    """The layout of earlier runs: MLP writes are held as witnesses without being candidates."""
     config = NieWitnessConfig(
         task="arithmetic",
         model_name=model_name,
@@ -471,11 +455,9 @@ def test_witness_pool_can_hold_mlps_without_making_them_candidates(model_name, t
 
 @pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
 def test_adding_the_mlps_widens_the_annealing_ladder(model_name, tmp_path):
-    """The rungs are shares of the pool, so a pool that grows takes them with it.
+    """The rungs are shares of the pool, so a larger pool gets larger rungs.
 
-    Without this the MLP writes would join the pool while each candidate's
-    evidence thinned, since draws per candidate is steps x subsets x mean(rung)
-    over the pool.
+    Draws per candidate is steps x subsets x mean(rung) over the pool.
     """
     ladders = {}
     for pool in ("heads", "heads_and_mlp"):
@@ -493,16 +475,14 @@ def test_adding_the_mlps_widens_the_annealing_ladder(model_name, tmp_path):
 
 
 def test_the_derived_ladder_reproduces_the_one_gpt2_ran_with():
-    """144 candidates must give (72, 32, 16, 4), or deriving the ladder would
-    silently restate every heads-only GPT-2 result."""
+    """144 candidates must give (72, 32, 16, 4), the ladder of every heads-only GPT-2 result."""
     assert scaled_ladder(144) == (72, 32, 16, 4)
 
 
 @pytest.mark.gpt2
 @pytest.mark.slow
 def test_a_run_over_a_mixed_pool_harvests_and_ranks_the_mlp_writes(tmp_path):
-    """End to end: an MLP write survives into the candidate pool, gets harvested
-    for patching, and comes back with a rank like any other candidate."""
+    """An MLP candidate is harvested and ranked like any other."""
     config = NieWitnessConfig.smoke_test(
         "arithmetic", root=tmp_path, candidate_pool="heads_and_mlp", other_tasks=("ioi",)
     )
@@ -516,15 +496,11 @@ def test_a_run_over_a_mixed_pool_harvests_and_ranks_the_mlp_writes(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Site layouts for every registered architecture.
+# Site layouts for Llama and Qwen2.
 #
-# Llama and Qwen2 were wired into resolve_sites/TransformerSites alongside
-# GPT-2 and Qwen3, but every test above (and the fixtures the rest of this
-# module shares) only ever builds a Gpt2Sites or a Qwen3Sites. These exercise
-# LlamaSites/Qwen2Sites and resolve_sites's dispatch for both, so these tests
-# catch a mistake in _BLOCK_LAYOUT or _sites_for for either architecture, the
-# coverage hydra.utils.heads's own tests cannot give since they never go
-# through nie_witness.py at all.
+# The tests above build only Gpt2Sites and Qwen3Sites. These cover LlamaSites,
+# Qwen2Sites and resolve_sites's dispatch (_BLOCK_LAYOUT, _sites_for), which
+# hydra.utils.heads's tests never reach.
 # ---------------------------------------------------------------------------
 
 
@@ -557,11 +533,10 @@ def test_qwen2_sites_layout_matches_the_registered_qwen2_geometry():
     ids=["llama", "qwen2"],
 )
 def test_llama_and_qwen2_sites_navigate_a_real_small_model(sites_factory, model_cls_name, config_cls_name):
-    """``attention_projections``/``mlp_projections``/``token_embedding`` are
-    what a NieWitnessExperiment run actually calls; a site *string* can be
-    right while the navigation helpers that dereference it are wrong (a stale
-    ``block_prefix``, an ``attn_attr``/``mlp_attr`` typo). Only exercised
-    through ``hydra.utils.heads`` before this, never through these methods.
+    """A NieWitnessExperiment run calls these helpers.
+
+    A site string can be right while a helper is wrong (a stale ``block_prefix``,
+    an ``attn_attr``/``mlp_attr`` typo).
     """
     import transformers
 
@@ -591,11 +566,7 @@ def test_llama_and_qwen2_sites_navigate_a_real_small_model(sites_factory, model_
 
 
 def test_resolve_sites_dispatches_the_llama_architecture(monkeypatch):
-    """Llama has no small cached checkpoint the way gpt2/Qwen3 do here, so this
-    drives ``resolve_sites`` against a stand-in config: the point is to
-    exercise the registry-lookup and ``_BLOCK_LAYOUT``/``_sites_for`` plumbing
-    inside ``resolve_sites`` itself.
-    """
+    """No small Llama checkpoint is cached here, so ``resolve_sites`` reads a stand-in config."""
 
     class _FakeLlamaConfig:
         architectures = ["LlamaForCausalLM"]
@@ -616,11 +587,7 @@ def test_resolve_sites_dispatches_the_llama_architecture(monkeypatch):
 
 
 def test_resolve_sites_for_a_real_qwen2_checkpoint():
-    """A real ``AutoConfig.from_pretrained`` round trip for the architecture
-    ``test_resolve_sites_dispatches_the_llama_architecture`` above has to fake:
-    proof the dispatch also works off a checkpoint's real config, beyond the
-    hand-built stand-in above.
-    """
+    """The dispatch on a real ``AutoConfig.from_pretrained`` config."""
     sites = resolve_sites("Qwen/Qwen2.5-1.5B")
     assert sites.top_level_class == "Qwen2ForCausalLM"
     assert sites.layers == 28
@@ -640,12 +607,8 @@ def test_resolve_sites_rejects_an_unregistered_architecture(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Mixin composition: NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin)
-# is a diamond, since both _ScorerMixin and _EvaluatorMixin inherit
-# _WorldRunnerMixin. The MRO already linearizes cleanly today (no method is
-# defined in more than one of these classes, and the only __init__ in the
-# whole hierarchy lives on NieWitnessExperiment itself), but a future mixin
-# reshuffle could break that silently, so this guards it as a regression test.
+# Mixin composition. NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin)
+# is a diamond: _ScorerMixin and _EvaluatorMixin both inherit _WorldRunnerMixin.
 # ---------------------------------------------------------------------------
 
 
@@ -658,9 +621,7 @@ def test_mixin_diamond_linearizes_to_one_world_runner_mixin():
 
 
 def test_no_method_is_defined_in_more_than_one_mixin():
-    """A name present on two of these classes would have one silently shadow
-    the other through the MRO. Cheap to check for directly, since the fix
-    otherwise depends on noticing a specific behavior go missing."""
+    """A name on two of these classes would let one shadow the other through the MRO."""
     mixins = (_HarvestMixin, _ScorerMixin, _EvaluatorMixin, _WorldRunnerMixin)
     own_names: dict[type, set[str]] = {cls: {name for name in vars(cls) if not name.startswith("__")} for cls in mixins}
     for i, a in enumerate(mixins):
@@ -675,8 +636,7 @@ def test_no_method_is_defined_in_more_than_one_mixin():
 
 
 def test_the_wang_circuit_is_twenty_six_heads_in_seven_classes():
-    """Wang et al. (2022) report 26 heads for IOI in GPT-2 small. A head that
-    drifted in or out of this table would move the baseline silently."""
+    """Wang et al. (2022) report 26 heads for IOI in GPT-2 small."""
     assert len(WANG_IOI_CIRCUIT) == 7
     heads = [head for _, class_heads in WANG_IOI_CIRCUIT for head in class_heads]
     assert len(heads) == 26
@@ -698,16 +658,15 @@ def test_wang_ordering_puts_the_circuit_first_and_covers_the_pool():
 
 
 def test_wang_ordering_leads_with_the_name_movers():
-    """The primary path first: name movers write the IO token, so a small
-    circuit needs them before anything that merely feeds them."""
+    """Name movers write the IO token, so a small circuit needs them first."""
     sites = Gpt2Sites()
     ordering = wang_ordering(sites, sites.all_heads(), seed=0)
     assert set(ordering[:3]) == {sites.head(9, 6), sites.head(9, 9), sites.head(10, 0)}
     # The authors' released code annotates this list "# by importance".
     assert ordering[0] == sites.head(9, 9)
-    # Backup name movers only fire once the name movers are ablated, and the
-    # negative name movers rank last: patching them raises the margin, and
-    # top_signed puts a site that helps outside any circuit meant to be removed.
+    # Backup name movers fire only once the name movers are ablated. Negative name
+    # movers rank last: patching them raises the margin, and top_signed ranks a
+    # helping site outside the circuit.
     by_class = dict(WANG_IOI_CIRCUIT)
     backups = {sites.head(layer, head) for layer, head in by_class["backup name mover"]}
     negatives = {sites.head(layer, head) for layer, head in by_class["negative name mover"]}
@@ -716,8 +675,7 @@ def test_wang_ordering_leads_with_the_name_movers():
 
 
 def test_wang_ordering_shuffles_what_the_paper_does_not_name():
-    """Left in pool order the tail would sort by layer, lending the curve past
-    the circuit a shape the paper never claimed."""
+    """In pool order the tail would sort by layer, giving the curve past the circuit a shape the paper never claimed."""
     sites = Gpt2Sites()
     pool = sites.all_heads() + sites.all_mlps()
     tail = wang_ordering(sites, pool, seed=0)[26:]
@@ -750,10 +708,10 @@ def test_wang_ranking_is_only_built_for_gpt2_on_ioi(tmp_path):
 
 @pytest.mark.gpt2
 def test_eap_batching_changes_no_score(tmp_path):
-    """``_eap`` holds an autograd graph over every layer, so it runs the prompts
-    in chunks of ``score_chunk``. The objective sums over prompts and the hooks
-    accumulate gradients additively, so the chunking must be exact rather than
-    approximate: one undivided pass and several must agree.
+    """``_eap`` runs prompts in chunks of ``score_chunk``.
+
+    The objective sums over prompts and the hooks accumulate gradients
+    additively, so chunking must be exact.
     """
     scores = {}
     for chunk in (2, 64):  # 64 exceeds the smoke pool, so that pass is undivided
@@ -768,11 +726,10 @@ def test_eap_batching_changes_no_score(tmp_path):
 
 @pytest.mark.gpt2
 def test_score_prompt_batch_matches_an_unchunked_call(tmp_path):
-    """world_batch only bounds _run_sets' memory along the world axis; the
-    pair axis is score_prompt_batch's job, which objective="nie_plus_pie"
-    needs once base="both" (scoring both directions in one forward pass)
-    roughly doubles memory per pair. Chunking it must be exact, the same
-    guarantee world_batch already carries."""
+    """score_prompt_batch bounds memory on the pair axis, which base="both" roughly doubles.
+
+    Chunking it must be exact, as world_batch's chunking is on the world axis.
+    """
     scores = {}
     for pair_batch in (3, None):  # None leaves the pool (8 train pairs) whole, undivided
         config = NieWitnessConfig.smoke_test(
@@ -794,21 +751,19 @@ def test_score_prompt_batch_matches_an_unchunked_call(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# The scored target has to be the token the readout position actually predicts
+# The scored target is the token the readout position predicts
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("model_name", ["gpt2", "Qwen/Qwen3-1.7B-Base"])
 @pytest.mark.parametrize("task", ["arithmetic", "sva"])
 def test_the_scored_target_is_the_answers_first_token_in_context(model_name, task):
-    """The walk reads one position, ``lm_head:out:posEND``, so ``correct_tokenIDs``
-    has to hold the token the model emits *there*.
+    """The walk reads ``lm_head:out:posEND``, so ``correct_tokenIDs`` must hold the token emitted there.
 
-    Qwen spells ``" 94"`` as ``[" ", "9", "4"]``. Leaving the separator on the
-    answer scored ``" "``; moving to the first content token scored ``"9"`` one
-    position too late, whose rank there was 108, so top-1 was structurally 0%
-    however much was patched. Only the tasks that expose their raw answer string
-    can be checked this way, which is also where multi-token answers arise.
+    Qwen spells ``" 94"`` as ``[" ", "9", "4"]``. With the separator on the
+    answer it scored ``" "``. Scoring ``"9"`` was one position late (rank 108
+    there), so top-1 was 0% however much was patched. Only tasks that expose
+    their raw answer string can be checked.
     """
     from transformers import AutoTokenizer
 
@@ -839,9 +794,10 @@ def test_the_scored_target_is_the_answers_first_token_in_context(model_name, tas
 
 @pytest.mark.parametrize("model_name, fuses", [("gpt2", True), ("Qwen/Qwen3-1.7B-Base", False)])
 def test_the_separator_side_follows_the_tokenizer(model_name, fuses):
-    """GPT-2 fuses the space into the answer token, so the separator stays on the
-    answer; a trailing-space prompt is off-distribution for byte-level BPE and
-    costs it 2.6 to 4.4 nats. Qwen does not fuse, so the separator moves."""
+    """GPT-2 fuses the space into the answer token, so the separator stays on the answer.
+
+    A trailing-space prompt costs GPT-2 2.6 to 4.4 nats. Qwen does not fuse, so the separator moves.
+    """
     from transformers import AutoTokenizer
 
     from hydra.evaluation.nie_witness import _separator_fuses

@@ -1,8 +1,4 @@
-"""Tests for hydra.datasets.entity_tracking_dataset.
-
-Covers record extraction (entity tracking v1 and v2 sentence formats), single-token filter,
-and within-box pairing logic.
-"""
+"""Tests for entity tracking record extraction (v1 and v2), the single-token filter and within-box pairing."""
 
 from __future__ import annotations
 

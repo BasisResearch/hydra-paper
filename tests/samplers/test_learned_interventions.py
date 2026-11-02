@@ -1,13 +1,11 @@
 """Learning which head sites to patch, end to end through the wrapper.
 
-The companion to ``test_soft.py``'s four-node model: same workflow, but the sites
-are real per-head slices from :func:`~hydra.utils.wrapper.as_pyro_model` on a
-transformer stack.  One mask entry per head site blends that head's clean
-activation with its alternative, the loss reads the model output, and the
-gradient has to arrive back at the selection logits.
+The workflow of ``test_soft.py``'s four-node model, on per-head sites from
+:func:`~hydra.utils.wrapper.as_pyro_model` on a transformer stack. Each mask
+entry blends a head's clean activation with its alternative, and the loss on
+the model output must send a gradient back to the selection logits.
 
-``ToyGPT`` rather than GPT-2: no downloaded weights, and the registry already
-carries the head geometry.
+``ToyGPT`` needs no downloaded weights, and the registry carries its head geometry.
 """
 
 from typing import NamedTuple, cast
@@ -29,11 +27,10 @@ K = 3
 
 
 class Setup(NamedTuple):
-    """A wrapped ToyGPT and everything the tests patch with.
+    """A wrapped ToyGPT and the values the tests patch with.
 
-    ``clean`` holds each head site's activation on ``x`` and ``alternative`` the
-    same on a different input: the two values a mask entry blends between.
-    ``clean_out`` is the output on ``x`` with nothing patched.
+    ``clean`` and ``alternative`` hold each head site's activation on ``x`` and
+    on a second input. ``clean_out`` is the unpatched output on ``x``.
     """
 
     pm: HookedModel
@@ -86,7 +83,7 @@ def grad_of_loss(setup: Setup, alternative: dict[str, torch.Tensor], seed: int =
 
 
 def single_head_effects(setup: Setup) -> torch.Tensor:
-    """How much patching each head alone moves the output: the ground truth."""
+    """Squared output deviation from patching each head alone: the ground truth."""
     pm, sites, _, alternative, clean_out, x = setup
     with torch.no_grad():
         return torch.tensor([float((do(actions={s: alternative[s]})(pm)(x) - clean_out).pow(2).mean()) for s in sites])
@@ -106,8 +103,7 @@ def test_different_intervened_values_give_different_gradients(setup: Setup) -> N
 
 
 def test_a_no_op_intervention_gives_exactly_zero_gradient(setup: Setup) -> None:
-    # Patching each head with its own clean value makes the mask causally inert:
-    # no signal to learn from, and none may leak in from elsewhere.
+    # Patching each head with its own clean value makes the mask causally inert.
     clean = setup.clean
     assert (grad_of_loss(setup, dict(clean)) == 0).all()
 
@@ -159,7 +155,7 @@ def test_counterfactual_worlds_give_distinct_gradients(setup: Setup) -> None:
             out = pm(x)
         worlds = [gather(out, IndexSet(batched_interventions={w}), event_dim=3) for w in range(len(scales) + 1)]
 
-    # World 0 is factual.  gather leaves the world plates as size-1 axes.
+    # World 0 is factual. gather leaves the world plates as size-1 axes.
     torch.testing.assert_close(worlds[0].reshape(clean_out.shape), clean_out)
     grads: list[torch.Tensor] = []
     for world in worlds[1:]:

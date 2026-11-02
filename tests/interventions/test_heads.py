@@ -1,15 +1,7 @@
-"""Tests for per-head activation sites (hydra.utils.heads + wrapper split_heads).
+"""Per-head activation sites: ``hydra.utils.heads`` and the wrapper's ``split_heads``.
 
-Replaces the SliceIntervention / BatchedSliceAction test suite: head-level
-patching is now done with plain ``do()`` values or ChiRho ``BatchedAction`` on
-per-head site names, so the slice-specific action classes are gone.
-
-Three layers of coverage:
-  * registry / geometry unit tests (HeadSpec, resolve_head_spec, GQA, qkv);
-  * wrapper head-splitting behavior (enumeration, gating, split_heads forms);
-  * intervention semantics + downstream propagation, on TwoLayerModel (via an
-    explicit HeadSpec, mirroring the old slice tests: hidden=4 = 2 heads of
-    head_dim=2) and on ToyGPT (multi-layer, fused qkv, residual stream).
+Covers head geometry and the registry, which sites the wrapper splits, and
+``do()`` / ``BatchedAction`` patching of head sites on TwoLayerModel and ToyGPT.
 """
 
 import contextlib
@@ -87,7 +79,7 @@ def test_headspec_qkv_column_sites() -> None:
     spec = HeadSpec(n_heads=2, head_dim=4, layout="qkv")
     assert spec.width == 24  # 3 blocks x 2 heads x 4
     sites = dict(spec.column_sites("s"))
-    # head h of block q/k/v lives at block_offset + h*head_dim.
+    # Head h of block q/k/v starts at block_offset + h*head_dim.
     assert sites["s:head0:q"] == slice(0, 4)
     assert sites["s:head1:q"] == slice(4, 8)
     assert sites["s:head0:k"] == slice(8, 12)
@@ -108,7 +100,7 @@ def test_resolve_toy_attention_roles() -> None:
     # c_attn output is head-separable (qkv), its input is not.
     assert resolve_head_spec(attn, "c_attn", "out") == HeadSpec(4, 8, "qkv")
     assert resolve_head_spec(attn, "c_attn", "in") is None
-    # Unknown projection name → not separable.
+    # Unknown projection name.
     assert resolve_head_spec(attn, "mystery", "in") is None
 
 
@@ -183,7 +175,7 @@ def _sites(pm, x) -> set[str]:
 
 
 def test_head_sites_enumerated(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # c_proj:in → whole + 4 contiguous heads; c_attn:out → whole + 4x{q,k,v}.
+    # c_proj:in gives the whole site and 4 heads; c_attn:out gives the whole site and 4x{q,k,v}.
     pm = as_pyro_model(gpt, input_sites=["blocks.0.attn.c_proj"], output_sites=["blocks.0.attn.c_attn"])
     sites = _sites(pm, xg)
     assert "blocks.0.attn.c_proj:in" in sites
@@ -192,8 +184,7 @@ def test_head_sites_enumerated(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 def test_mlp_c_proj_is_gated(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # attn.c_proj splits; the identically-named mlp.c_proj has no attention
-    # ancestor in the registry and must NOT split.
+    # mlp.c_proj has no registered attention ancestor, so it does not split.
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj", "blocks.1.mlp.c_proj"])
     sites = _sites(pm, xg)
     assert any("attn.c_proj:in:head" in s for s in sites)
@@ -201,12 +192,12 @@ def test_mlp_c_proj_is_gated(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 def test_in_out_trap_c_proj_out_not_split(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    pm = as_pyro_model(gpt, output_sites=["blocks.0.attn.c_proj"])  # :out is mixed, not separable
+    pm = as_pyro_model(gpt, output_sites=["blocks.0.attn.c_proj"])  # :out mixes heads
     assert not any(":out:head" in s for s in _sites(pm, xg))
 
 
 def test_wrong_explicit_geometry_raises(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # HeadSpec width 4*16=64 != activation width 32 → raise on first forward.
+    # HeadSpec width 4*16=64 against activation width 32; raises on first forward.
     pm = as_pyro_model(
         gpt,
         input_sites=["blocks.0.attn.c_proj"],
@@ -255,8 +246,7 @@ def test_split_heads_wrong_side_explicit_key_raises_in_wrapper(gpt: ToyGPT, xg: 
 
 
 def test_overlapping_head_slices_raises() -> None:
-    # A HeadSpec subclass whose column_sites returns overlapping slices should
-    # raise at resolve time, not silently clobber the earlier patch.
+    # Overlapping slices would let a later head patch overwrite an earlier one.
     class _OverlappingSpec(HeadSpec):
         def column_sites(self, base_name, heads=None):
             return [(f"{base_name}:head0", slice(0, 3)), (f"{base_name}:head1", slice(2, 5))]
@@ -270,8 +260,7 @@ def test_overlapping_head_slices_raises() -> None:
 
 
 def test_multi_head_patch_single_clone() -> None:
-    # Patching N heads must produce exactly one clone of the full activation.
-    # This test patches wrapper.py's module-level _clone seam and counts the calls.
+    # Counts calls to wrapper._clone while patching two heads.
     torch.manual_seed(0)
     model = TwoLayerModel()
     x = torch.randn(2, 4)
@@ -301,7 +290,7 @@ def test_multi_head_patch_single_clone() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 3. Intervention semantics on TwoLayerModel (migrated from the slice suite)
+# 3. Intervention semantics on TwoLayerModel
 # --------------------------------------------------------------------------- #
 
 
@@ -321,12 +310,11 @@ def test_do_head0_patches_columns(model: TwoLayerModel, x: torch.Tensor) -> None
     expected_a = model.layer_a(x).clone()
     expected_a[:, :2] = replacement
     torch.testing.assert_close(out, model.layer_b(expected_a))
-    # head1 columns untouched.
     torch.testing.assert_close(expected_a[:, 2:], model.layer_a(x)[:, 2:])
 
 
 def test_do_head_on_input_site(model: TwoLayerModel, x: torch.Tensor) -> None:
-    # layer_b:in is the concatenated rep entering the projection: the o_proj:in analogue.
+    # layer_b:in plays the role of o_proj:in.
     replacement = torch.ones(2, 2)
     pm = as_pyro_model(model, input_sites=["layer_b"], split_heads={"layer_b:in": TWO_HEAD})
     with do(actions={"layer_b:in:head0": replacement}):
@@ -373,7 +361,7 @@ def test_bwc_head_mask_false_passes_through(model: TwoLayerModel, x: torch.Tenso
     expected_a = model.layer_a(x).clone()
     expected_a[:, :2] = rep
     torch.testing.assert_close(s1, model.layer_b(expected_a))
-    torch.testing.assert_close(s2, model(x))  # masked → factual
+    torch.testing.assert_close(s2, model(x))  # masked off, so factual
 
 
 def test_bwc_head_3d_activations(model: TwoLayerModel, x_3d: torch.Tensor) -> None:
@@ -405,8 +393,7 @@ def test_single_scenario_batched_matches_do(model: TwoLayerModel, x: torch.Tenso
 
 
 def test_two_head_sites_share_plate(model: TwoLayerModel, x: torch.Tensor) -> None:
-    # Patch head0 of layer_a AND head0 of layer_b; the layer_a patch must flow
-    # into layer_b (propagation) and both share one world axis.
+    # The layer_a patch flows into layer_b, and both patches share one world axis.
     rep_a1, rep_a2 = torch.ones(2, 2), -torch.ones(2, 2)
     rep_b1, rep_b2 = torch.full((2, 2), 2.0), torch.full((2, 2), -2.0)
     pm = as_pyro_model(
@@ -463,7 +450,7 @@ def test_two_head_sites_share_plate(model: TwoLayerModel, x: torch.Tensor) -> No
     ],
 )
 def test_head_and_whole_site_compose(make, base_site, kw, lead, whole_width, head_dim, patched, other) -> None:
-    # Whole-site patch is the background; the head patch overrides one slot on top.
+    # The head patch overrides one slot of the whole-site patch.
     model, x = make()
     pm = as_pyro_model(model, **kw)
     whole = torch.randn(*lead, whole_width)
@@ -472,9 +459,9 @@ def test_head_and_whole_site_compose(make, base_site, kw, lead, whole_width, hea
         pm(x)
     patched_val = tr.trace.nodes[f"{base_site}:head{patched}"]["value"]
     other_val = tr.trace.nodes[f"{base_site}:head{other}"]["value"]
-    torch.testing.assert_close(patched_val, fine)  # fine patch overrides its slot
+    torch.testing.assert_close(patched_val, fine)
     lo = other * head_dim
-    torch.testing.assert_close(other_val, whole[..., lo : lo + head_dim])  # background from whole
+    torch.testing.assert_close(other_val, whole[..., lo : lo + head_dim])
 
 
 # --------------------------------------------------------------------------- #
@@ -490,8 +477,6 @@ def _trace_values(pm, xg, actions=None):
 
 
 def test_head_patch_propagates_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # Patch block 1 head 2; assert upstream unchanged, surgical at the site,
-    # and downstream + final output changed.
     sites = ["blocks.0.attn.c_proj", "blocks.1.attn.c_proj", "blocks.2.attn.c_proj"]
     pm = as_pyro_model(gpt, input_sites=sites)
     base_out = pm(xg)
@@ -509,7 +494,7 @@ def test_head_patch_propagates_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None
         return f"blocks.1.attn.c_proj:in:head{h}"
 
     torch.testing.assert_close(base[up], patched[up])  # upstream unchanged
-    torch.testing.assert_close(patched[head(2)], repl)  # patched head slot replaced
+    torch.testing.assert_close(patched[head(2)], repl)
     for h in (0, 1, 3):  # other head slots untouched
         torch.testing.assert_close(base[head(h)], patched[head(h)])
     assert not torch.allclose(base[down], patched[down])  # downstream changed
@@ -525,8 +510,6 @@ def test_qkv_head_patch_changes_output(gpt: ToyGPT, xg: torch.Tensor) -> None:
 
 
 def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
-    # Under BWC on a head site, world 0 (factual) must match the un-intervened
-    # run at every downstream site, and a scenario must differ.
     pm = as_pyro_model(gpt, input_sites=["blocks.1.attn.c_proj", "blocks.2.attn.c_proj"])
     clean = _trace_values(pm, xg)
 
@@ -547,11 +530,8 @@ def test_bwc_factual_recovers_downstream(gpt: ToyGPT, xg: torch.Tensor) -> None:
 # 5. Batched intervention use cases: full product over models
 # --------------------------------------------------------------------------- #
 #
-# The four documented BatchedWorldCounterfactual patterns, each on a whole
-# matrix and a head slice, through a pre-hook and a post-hook, on both
-# TwoLayerModel and ToyGPT. The test checks each BWC world against an
-# independent single-world do() run, so nothing here hand-derives
-# model-specific arithmetic.
+# The four BatchedWorldCounterfactual patterns on whole and head sites, pre- and
+# post-hook, each world checked against a single-world do() run.
 
 _USE_CASES = ["sweep", "masked", "scenarios", "pci"]
 
@@ -561,7 +541,7 @@ def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, 
     world k's intervention value, or ``None`` for a factual / masked-out world."""
     if use_case == "sweep":  # N values, no mask
         return {site: BatchedAction(torch.stack([v0, v1]), event_dim=event_dim)}, [None, v0, v1]
-    if use_case == "masked":  # scenario 2 masked out -> factual
+    if use_case == "masked":  # scenario 2 masked out, so factual
         return {site: BatchedAction(torch.stack([v0, v1]), mask=torch.tensor([True, False]), event_dim=event_dim)}, [
             None,
             v0,
@@ -569,7 +549,7 @@ def _batched_case(use_case: str, site: str, v0: torch.Tensor, v1: torch.Tensor, 
         ]
     if use_case == "scenarios":  # absence infers mask=False for scenario 2
         return batch_scenarios({site: v0}, {}), [None, v0, None]
-    # pci: sufficiency + necessity stacked on one axis
+    # pci: sufficiency and necessity stacked on one axis
     return {
         site: BatchedAction(torch.cat([v0[None], v1[None]]), mask=torch.tensor([True, True]), event_dim=event_dim)
     }, [None, v0, v1]

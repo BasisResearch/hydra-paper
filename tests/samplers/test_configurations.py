@@ -51,8 +51,7 @@ def test_rejects_a_candidate_outside_the_pool(condition: str) -> None:
 
 
 def test_rejects_exclude_when_k_claims_the_whole_pool_without_the_candidate() -> None:
-    # k=4 over a 4-site pool: excluding "a" leaves only 3 sites, not enough
-    # to fill a set of 4.
+    # k=4 over a 4-site pool: excluding "a" leaves 3 sites.
     sampler = ConfigurationSampler(pool=POOL, k=4)
     with pytest.raises(ValueError, match="leaves no room to exclude"):
         sampler.sample(3, condition="exclude", candidate="a")
@@ -77,16 +76,14 @@ def test_exclude_never_contains_the_candidate() -> None:
 
 
 def test_k_equals_one_include_gives_a_pure_singleton_with_no_randomness() -> None:
-    # draw_size = k - 1 = 0: the whole draw is forced, no sampling needed.
+    # draw_size = k - 1 = 0, so the draw is forced.
     sampler = ConfigurationSampler(pool=POOL, k=1)
     draws = sampler.sample(5, condition="include", candidate="a")
     assert all(draw.active == frozenset({"a"}) for draw in draws)
 
 
 def test_draws_return_plain_frozensets_with_no_tensor_leakage() -> None:
-    """Every field on every returned draw is a plain Python frozenset[str],
-    never a torch.Tensor: nothing here can carry a gradient by construction,
-    independent of whether autograd happens to be enabled by a caller."""
+    """A frozenset[str] cannot carry a gradient whatever the caller's autograd state."""
     sampler = ConfigurationSampler(pool=POOL, k=2)
     for draw in sampler.sample(5):
         assert isinstance(draw, ConfigurationDraw)
@@ -95,9 +92,7 @@ def test_draws_return_plain_frozensets_with_no_tensor_leakage() -> None:
 
 
 def test_draws_are_reproducible_under_no_grad_and_inside_a_grad_enabled_block() -> None:
-    """The sampler never builds a computation graph in the first place, so
-    torch.enable_grad() around a call changes nothing about its output --
-    unlike CausalCandidateSampler, whose whole point is the opposite."""
+    """The sampler builds no computation graph, so torch.enable_grad() leaves its draws unchanged."""
     generator = torch.Generator().manual_seed(0)
     with torch.no_grad():
         no_grad_draws = ConfigurationSampler(pool=POOL, k=2).sample(10, generator=generator)
@@ -123,9 +118,8 @@ def test_different_generator_seeds_give_different_draws() -> None:
 
 def test_unconditioned_draws_hit_every_site_at_the_uniform_marginal_rate() -> None:
     """Each site's inclusion probability under Unif({S : |S|=k}) is k/|pool|
-    (Definition 14/Example 15's uniform Gamma). Checked over enough draws to
-    keep the margin clear of sampling noise, mirroring
-    test_zero_init_selects_candidates_approximately_uniformly's tolerance."""
+    (the uniform Gamma of Definition 14 and Example 15). At 4000 draws the
+    sampling noise is well under the 0.03 tolerance."""
     pool = [str(i) for i in range(10)]
     k = 3
     sampler = ConfigurationSampler(pool=pool, k=k)
@@ -137,8 +131,7 @@ def test_unconditioned_draws_hit_every_site_at_the_uniform_marginal_rate() -> No
 
 
 def test_conditioned_draws_hit_every_other_site_at_the_uniform_marginal_rate() -> None:
-    """Given i is forced in, every other site's inclusion probability is
-    (k-1)/(|pool|-1) (uniform over the remaining slots)."""
+    """With i forced in, each other site's inclusion probability is (k-1)/(|pool|-1)."""
     pool = [str(i) for i in range(10)]
     k = 3
     sampler = ConfigurationSampler(pool=pool, k=k)
@@ -151,8 +144,7 @@ def test_conditioned_draws_hit_every_other_site_at_the_uniform_marginal_rate() -
 
 
 def test_exact_enumeration_over_a_small_pool_and_cardinality() -> None:
-    """Pool of 4 at k=2 has exactly 6 possible subsets; every draw must land
-    on one of them and, given enough draws, all six should appear."""
+    """A pool of 4 at k=2 has 6 subsets; 400 draws should produce all of them."""
     sampler = ConfigurationSampler(pool=POOL, k=2)
     draws = sampler.sample(400, generator=torch.Generator().manual_seed(0))
     possible = {frozenset(pair) for pair in [("a", "b"), ("a", "c"), ("a", "d"), ("b", "c"), ("b", "d"), ("c", "d")]}
@@ -162,9 +154,8 @@ def test_exact_enumeration_over_a_small_pool_and_cardinality() -> None:
 
 
 def test_module_has_no_dependency_on_gradient_or_pyro_machinery() -> None:
-    """Structural guard mirroring hydra.estimands.mediation's equivalent:
-    this sampler backs only the Monte Carlo sweep, never the learned search,
-    so nothing here should be able to reach into that gradient path."""
+    """This sampler backs only the Monte Carlo sweep and must not reach the
+    learned search's gradient path. Mirrors the guard on hydra.estimands.mediation."""
     source = inspect.getsource(configurations)
     assert "pyro" not in source
     assert "requires_grad" not in source

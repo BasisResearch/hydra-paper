@@ -41,13 +41,10 @@ def test_result_is_sorted_and_deduplicated(x):
 
 
 def test_empty_string_name_matches_only_head_family_sites_not_everything(x):
-    """ "" is a substring of every node's id, so it name-matches the whole
-    graph indiscriminately. But that same universal match also makes it a
-    head-family match (every head-separable node contains "" as a
-    substring), which triggers the head-vs-whole-module preference and
-    silently drops every non-head-separable node. The result is only every
-    head-separable site, not "every site in the graph": layer_b/layer_c
-    (whole-module, no head geometry) never appear."""
+    """ "" is a substring of every node ID, so it is also a head-family match.
+
+    The head-vs-whole-module preference then drops every node without head
+    geometry, such as layer_b and layer_c."""
     graph = _sequential_head_graph(x)
     result = select_sites(graph, "")
     assert result == ["layer_a:out:head0", "layer_a:out:head1"]
@@ -73,9 +70,7 @@ def test_at_layer_number_with_no_match_returns_empty_not_an_error():
 
 
 def test_at_empty_list_matches_nothing_unlike_at_none(x):
-    """at=[] and at=None are not interchangeable: at=None means no at=
-    restriction at all, while at=[] is an active restriction naming no
-    layer or coordinate, so nothing can satisfy it."""
+    """at=None applies no restriction; at=[] is a restriction no node satisfies."""
     graph = _sequential_head_graph(x)
     assert select_sites(graph, "layer_a:out", at=None) == ["layer_a:out:head0", "layer_a:out:head1"]
     assert select_sites(graph, "layer_a:out", at=[]) == []
@@ -95,16 +90,13 @@ def test_positions_restricts_to_matching_label_after_expand_positions():
 
 
 def test_positions_with_no_matching_refinement_returns_empty_not_an_error(x):
-    """positions= reveals refinement that already happened; it does not call
-    expand_positions itself."""
+    """positions= filters on refinement already done; it does not call expand_positions."""
     graph = _sequential_head_graph(x)
     assert select_sites(graph, "layer_a:out", positions=["END"]) == []
 
 
 def test_positions_empty_list_matches_nothing():
-    """positions=[] is an active, unsatisfiable filter, not "no filter":
-    no node's position label can be a member of an empty set, so every node
-    is rejected. positions=None applies no such filter."""
+    """No position label is in an empty set. positions=None applies no filter."""
     torch.manual_seed(0)
     model = ToyGPT(embed_dim=8, num_heads=2, num_layers=1)
     x = torch.randn(1, 3, 8)
@@ -130,9 +122,8 @@ def test_bare_projection_name_prefers_head_family_over_whole_module():
 
 
 def test_mixed_head_and_whole_module_names_both_resolve_correctly():
-    """A head-matched name in the same call as a whole-module-only name must
-    not suppress the whole-module name's legitimate match. The head-vs-
-    whole-module preference applies per matched name, not to the whole query."""
+    """The head-vs-whole-module preference applies per matched name, so a head
+    name does not suppress a whole-module name in the same call."""
     torch.manual_seed(0)
     model = ToyGPT(embed_dim=8, num_heads=2, num_layers=1)
     x = torch.randn(1, 3, 8)
@@ -213,10 +204,8 @@ def test_at_layer_number_works_on_llama_path_convention():
 
 
 def test_at_layer_number_respects_gqa_fewer_kv_heads():
-    """A bare layer number means "every head in this layer". For k_proj/
-    v_proj under GQA that must still be the smaller kv head count, not the
-    query head count, the same distinction test_at_coordinate_gqa_fewer_kv_heads_than_query
-    already locks in for the exact-coordinate path."""
+    """A bare layer number means every head in that layer, which for k_proj/v_proj
+    under GQA is the smaller kv head count."""
     model, token_ids = _llama_gqa_model_and_input()
     graph = build_causal_graph(model, token_ids, expand_heads=True)
     assert len(select_sites(graph, "q_proj", at=[0])) == 4
@@ -245,10 +234,7 @@ def test_at_coordinate_against_non_head_separable_name_raises():
 
 
 def test_at_mixes_layer_breadth_and_exact_coordinates_in_one_call():
-    """A bare layer number and an exact coordinate can appear in the same
-    `at` list: everything in the given layers, plus exactly the given
-    coordinates elsewhere. That is the whole point of unifying layers/heads
-    into one parameter instead of two mutually exclusive ones."""
+    """`at` selects everything in its bare layers plus exactly its coordinates elsewhere."""
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids, expand_heads=True)
     result = select_sites(graph, "c_proj", at=[0, (1, 1)])
@@ -268,10 +254,9 @@ def test_at_coordinate_respects_positions_filter():
 
 
 def test_at_coordinate_and_positions_together_raises_when_never_expanded():
-    """A coordinate in `at` carries claim-of-existence semantics even when
-    the miss is caused by positions= naming a label that was never refined --
-    this raises, unlike a bare layer number, where an unmatched positions=
-    label just returns an empty result."""
+    """A coordinate in `at` must exist, even when positions= names a label never refined.
+
+    With a bare layer number, an unmatched positions= label returns an empty result."""
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids, expand_heads=True)
     with pytest.raises(ValueError, match=r"\(0, 0\)"):
@@ -279,11 +264,10 @@ def test_at_coordinate_and_positions_together_raises_when_never_expanded():
 
 
 def test_bare_name_still_prefers_head_family_after_full_position_expansion():
-    """Regression: expand_positions strips kind="head" from every node it
-    refines. Once no kind="head" node remains for a name, the head-vs-whole-
-    module preference guard must still work. It cannot silently go blind
-    and let an unrelated whole-module site (e.g. mlp.c_proj) leak into a
-    bare, unnarrowed call."""
+    """Regression: expand_positions strips kind="head" from every node it refines.
+
+    The head-vs-whole-module preference must still hold, so a whole-module site
+    such as mlp.c_proj must not appear in a bare call."""
     model, token_ids = _gpt2_model_and_input()
     graph = build_causal_graph(model, token_ids, expand_heads=True)
     graph = expand_positions(
@@ -300,8 +284,7 @@ def test_bare_name_still_prefers_head_family_after_full_position_expansion():
 
 
 def test_every_result_round_trips_through_parse_site_name():
-    """Every name select_sites returns must be a real pyro site the naming
-    grammar recognizes."""
+    """Every returned name must be a pyro site the naming grammar recognizes."""
     from hydra.utils.heads import parse_site_name
 
     model, token_ids = _gpt2_model_and_input()

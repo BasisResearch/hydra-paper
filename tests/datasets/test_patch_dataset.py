@@ -33,17 +33,11 @@ class _FakeTokenizer:
 
 
 def test_end_positions_finds_the_last_real_token_regardless_of_bos_pad_collision() -> None:
-    """``_end_positions`` must find the last non-pad token whether or not BOS
-    happens to share the tokenizer's pad id.
+    """``_end_positions`` must find the last non-pad token whether or not BOS shares the pad id.
 
-    IOI used to compute this with its own ``get_end_idxs``, which picked
-    between the first and second pad match using an ``int(prepend_bos)``
-    offset. That only works for a tokenizer where BOS and pad are the same id
-    (GPT-2: ``bos == eos == pad``, row 2 below); for one where they differ
-    (Llama, Gemma) and a row still carries real trailing padding (row 1), the
-    offset skips one pad position too many. The shared implementation instead
-    reads off which positions are not the pad id and takes the last one,
-    which is correct either way and needs no ``prepend_bos`` argument at all.
+    Guards against IOI's old ``get_end_idxs``, whose ``int(prepend_bos)`` offset
+    works only when BOS is the pad id (GPT-2, row 2). With distinct ids (Llama,
+    Gemma) and trailing padding (row 1), it skipped one pad too many.
     """
     pad_id = 0
     bos_id = 99  # distinct from pad_id: the Llama/Gemma case
@@ -66,14 +60,10 @@ def test_end_positions_falls_back_to_last_column_when_a_row_is_all_real() -> Non
 
 
 def test_end_positions_handles_bos_pad_collision_together_with_real_trailing_padding() -> None:
-    """The hazard the docstring names but the collision test above does not
-    reach: a row that is *both* BOS-prepended under a tokenizer where BOS
-    shares the pad id (GPT-2) *and* shorter than the batch's widest row, so it
-    carries real trailing padding too. The pad id then appears at both ends of
-    the same row, which is exactly the ambiguity a naive "first/second pad
-    match" scheme (IOI's old ``get_end_idxs``) could not resolve without a
-    ``prepend_bos`` offset. Reading off the last non-pad position needs no
-    such offset and must still land on the last real token in the middle.
+    """A row with BOS equal to the pad id (GPT-2) that is also shorter than the widest row.
+
+    The pad id is at both ends of the row, and ``end`` must still be the last
+    real token in the middle.
     """
     pad_id = 0
     toks = torch.tensor(
@@ -162,8 +152,7 @@ def test_getitem_returns_patch_dataset(name, factory, tokenizer):
 # The BOS-pad collision, across all 5 factories.
 #
 # GPT-2's tokenizer has bos == eos == pad, so prepend_bos=True puts the pad id
-# at column 0 of every row: the collision half of the hazard, for every
-# factory regardless of whether its own batch happens to be ragged.
+# at column 0 of every row, for every factory.
 # ---------------------------------------------------------------------------
 
 BOS_FACTORIES = [
@@ -177,10 +166,9 @@ BOS_FACTORIES = [
 
 @pytest.mark.parametrize("name,factory", BOS_FACTORIES)
 def test_end_position_correct_under_bos_pad_collision(name, factory, tokenizer):
-    """Every row starts with the pad id under prepend_bos=True on GPT-2's
-    tokenizer; ``end`` must still land on each row's own last real token,
-    found by re-tokenizing its sentence alone (batch size 1, so nothing pads
-    it) and comparing against that solo length.
+    """Every row starts with the pad id, and ``end`` must still be the row's last real token.
+
+    The expected position comes from tokenizing the sentence alone, with no padding.
     """
     assert tokenizer.bos_token_id == tokenizer.pad_token_id, "this test needs the GPT-2 bos==eos==pad collision"
     clean, _ = factory(tokenizer)
@@ -192,20 +180,11 @@ def test_end_position_correct_under_bos_pad_collision(name, factory, tokenizer):
         assert clean.word_idx["end"][i].item() == expected_end, f"{name} row {i}"
 
 
-# The combined hazard (BOS/pad collision *and* real trailing padding in the
-# same row, so the pad id sits at both ends) also needs a ragged batch.
-# Checked empirically across 30 seeds at n=12: IOI's public factory fills
-# every prompt in a batch from one randomly-chosen template (see
-# make_ioi_dataset's docstring), and greater_than/induction each draw from a
-# single fixed template, so all three always tokenize to one uniform width
-# and prepend_bos alone can never make any of them ragged (IOI *can* be made
-# ragged, as tests/utils/test_dataset.py's test_indices_survive_a_mixed_length_padded_batch
-# does, but only by building IOIDataset directly over two different templates,
-# bypassing make_ioi_dataset). SVA's and arithmetic's do vary in length, and
-# this seed is confirmed ragged for both. Where naturally-ragged coverage is
-# unreachable for a factory, the `_FakeTokenizer`-based unit test above
-# (which fabricates a ragged row directly) covers the shared implementation
-# instead.
+# The pad id at both ends of one row also needs a ragged batch. Only SVA and
+# arithmetic give one: IOI's factory uses one template per batch, and
+# greater_than and induction each have a single template, so their rows share
+# a width. This seed is ragged for both. The `_FakeTokenizer` test above
+# covers the other factories' shared implementation.
 RAGGED_BOS_FACTORIES = [
     ("sva", lambda tok: make_sva_dataset("simple", n=12, tokenizer=tok, prepend_bos=True, seed=0)),
     ("arithmetic", lambda tok: make_arithmetic_dataset("addition", n=12, tokenizer=tok, prepend_bos=True, seed=0)),

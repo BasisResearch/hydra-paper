@@ -1,8 +1,7 @@
-"""A seed fixes a whole run, and fixes nothing outside it.
+"""A seed fixes a whole run and leaves the ambient RNG alone.
 
-Without this the subsets came off pyro's ambient RNG, so two runs of one config
-differed and no A/B could be paired: comparing two ladders measured the gap
-between them plus the gap between two draws.
+Guards against drawing subsets from pyro's ambient RNG, which made two runs of
+one config differ and A/B comparisons unpaired.
 """
 
 import torch
@@ -14,8 +13,7 @@ STEPS = 4
 
 
 def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torch.Tensor:
-    # base="factual" (the default) is used throughout this module, so a bare
-    # SampleResult always arrives here.
+    # base defaults to "factual", so a bare SampleResult arrives.
     assert isinstance(result, SampleResult)
     return result.target_logits[..., 0].mean(dim=-1)
 
@@ -54,16 +52,13 @@ def test_different_seeds_draw_different_runs(make_pci, device) -> None:
 
 
 def test_each_step_draws_its_own_subsets(make_pci, device) -> None:
-    """The stream carries forward across steps. Rewinding it to the seed every
-    step would train the run on one draw repeated."""
+    """Guards against rewinding the stream to the seed each step, which trains on one draw repeated."""
     masks, _ = _run(make_pci, seed=0, device=device)
     assert not any(torch.equal(masks[i], masks[i + 1]) for i in range(STEPS - 1))
 
 
 def test_each_step_scores_its_own_prompts(make_pci, device) -> None:
-    """Fixing the subset stream must not pin the prompt schedule with it. Only
-    a whole pass is guaranteed disjoint, since a fresh permutation can repeat
-    the combination the previous pass ended on."""
+    """Only a whole pass is disjoint: a fresh permutation can repeat the combination the last pass ended on."""
     learner = _learner(make_pci, seed=0, device=device)
     a_pass = learner.pci.llm_sampler.n_pairs // learner.prompts_per_step
     seen = [frozenset(learner._next_pairs()) for _ in range(a_pass)]
@@ -71,8 +66,6 @@ def test_each_step_scores_its_own_prompts(make_pci, device) -> None:
 
 
 def test_a_run_neither_disturbs_the_ambient_rng_nor_reads_it(make_pci, device) -> None:
-    """Two runs with one seed straddling unrelated draws still match, and the
-    unrelated draws are unmoved by the run between them."""
     torch.manual_seed(1234)
     before = torch.rand(3)
     first, _ = _run(make_pci, seed=0, device=device)

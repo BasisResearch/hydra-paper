@@ -1,5 +1,4 @@
-"""Shared scaffolding for hydra.samplers unit tests; the leading underscore keeps
-pytest from collecting this module as a test module itself."""
+"""Shared helpers for the hydra.samplers tests; the underscore keeps pytest from collecting the module."""
 
 from collections.abc import Sequence
 
@@ -35,14 +34,13 @@ def make_query(
     n_pairs: int | None = None,
     target_tokens: Sequence[Sequence[str]] | None = None,
 ) -> Query:
-    """Pair each IOI clean sentence with the alternative sentence at the same index.
-    ``n_pairs`` defaults to the full dataset. ``sentences``/``toks`` already
-    exclude the answer token (``IOIDataset`` strips it at construction), so
-    nothing here strips it again. ``target_tokens`` defaults to one
-    placeholder target per pair: these tests exercise candidate/witness
-    mask machinery, not target-token resolution, so the label's content
-    doesn't matter, only that it lines up with ``build_llm_sampler``'s
-    ``target_ids`` row for row."""
+    """Pair each IOI clean sentence with the alternative at the same index.
+
+    ``n_pairs`` defaults to the full dataset. ``IOIDataset`` sentences already
+    exclude the answer token. ``target_tokens`` defaults to one placeholder per
+    pair: its content is unused, but its rows must line up with
+    ``build_llm_sampler``'s ``target_ids``.
+    """
     clean, alternative = datasets
     n_pairs = alternative.toks.shape[0] if n_pairs is None else n_pairs
     if target_tokens is None:
@@ -57,7 +55,7 @@ def make_query(
 
 
 def build_llm_sampler(model, tokenizer, datasets, query: Query, logits_site: str) -> LLMSampler:
-    """LLMSampler over query's prompt pairs, harvested and ready."""
+    """A harvested LLMSampler over ``query``'s prompt pairs."""
     clean, alternative = datasets
     n_pairs = len(query.i_s)
     toks_s = clean.toks[:n_pairs]
@@ -73,16 +71,12 @@ def build_llm_sampler(model, tokenizer, datasets, query: Query, logits_site: str
 
 
 def site_value(result: SampleResult, site: str, world: int, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
-    """``site``'s realized activation in ``result``'s world ``world`` (0-indexed,
-    matching ``result.logits``'s world axis). Requires ``sample(..., trace=True)``.
+    """``site``'s activation in world ``world`` of ``result``, 0-indexed as in
+    ``result.logits``. Requires ``sample(..., trace=True)``.
 
-    ``shape`` is the site's own harvested shape (``d[site].shape``/``D[site].shape``:
-    the two agree, since a candidate's and a witness's action share the
-    site's own harvested shape). ``gather()``'s raw output still carries chirho's
-    indexing machinery as extra leading singleton dims (the same reason
-    ``LLMSampler.sample`` reshapes its own gathered ``logits`` before
-    returning them), so this reshapes ``gather()``'s raw output to ``shape``
-    before returning it.
+    ``shape`` is the site's harvested shape (``d[site].shape``, equal to
+    ``D[site].shape``). The output is reshaped to it because ``gather()``
+    leaves chirho's extra leading singleton dims.
     """
     if result.trace is None or result.bwc is None:
         raise RuntimeError("sample(..., trace=True) is required to read a site's value back")

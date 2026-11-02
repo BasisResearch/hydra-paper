@@ -1,4 +1,4 @@
-"""JuntaLearner construction. Step 1 has no step() and draws nothing."""
+"""JuntaLearner construction, support, and a single step."""
 
 import pytest
 import torch
@@ -17,23 +17,20 @@ def _learner(pci, **kwargs) -> JuntaLearner:
 
 
 def test_construction_draws_nothing(make_pci, monkeypatch):
-    """Sampling belongs to step(). Anything that forward-passes here would make
-    building a learner cost a forward pass."""
     pci = make_pci(k=4)
     monkeypatch.setattr(pci, "sample", lambda *a, **kw: pytest.fail("construction sampled"))
     _learner(pci)
 
 
 def test_stage_count_follows_the_realized_ladder(make_pci):
-    """Anything derived from S has to use the deduped ladder. Reading S from
-    the request instead miscalibrates the stage ceiling and the EMA alpha."""
+    """S must come from the deduped ladder; the requested one miscalibrates the stage ceiling and EMA alpha."""
     learner = _learner(make_pci(k=4), k_final=3)
     assert learner.n_stages == len(learner.k_ladder)
     assert learner.n_stages < derive_n_stages(200)
 
 
 def test_logits_are_pcis_own_parameter(make_pci):
-    """Training a copy would run, converge, and change nothing in the sampler."""
+    """Training a copy would leave the sampler unchanged."""
     pci = make_pci(k=4)
     assert _learner(pci).logits is pci.cand_sampler.logits
 
@@ -71,10 +68,7 @@ def test_support_rejects_a_size_the_pool_cannot_fill(make_pci):
 
 
 def test_step_hands_base_both_a_factual_alternative_pair(make_pci):
-    """base="both" (e.g. an NIE+PIE objective) hands the objective the
-    (factual, alternative) pair pci.sample returns for that base, instead of
-    the single SampleResult "factual" gives. The step still trains the logits
-    either way."""
+    """With base="both" (e.g. an NIE+PIE objective) the objective gets pci.sample's (factual, alternative) pair."""
     pci = make_pci(k=4)
 
     def objective(results: tuple) -> torch.Tensor:

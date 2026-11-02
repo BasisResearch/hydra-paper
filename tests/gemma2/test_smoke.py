@@ -1,8 +1,7 @@
 """Smoke tests for the real Gemma-2 2B checkpoint, one of the models MIB evaluates.
 
-The tiny-config contract in ``tests/interventions/test_rank_agnostic_contract.py``
-runs Gemma-2's soft-capped, partly sliding-window attention; this checks the
-patch on the real weights (8 query heads sharing 4 key/value heads, head_dim 256).
+Checks the rank-agnostic patch on the real weights: soft-capped, partly
+sliding-window attention with 8 query heads sharing 4 key/value heads, head_dim 256.
 
 Gated: needs a HuggingFace token with Gemma access on first run (~5GB), then
 reads from the cache. Deselect with ``-m "not gemma2"``; excluded from ``make test``.

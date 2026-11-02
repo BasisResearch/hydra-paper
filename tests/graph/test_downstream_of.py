@@ -1,15 +1,10 @@
 """``downstream_of`` truth tables, at module, head and token-position granularity.
 
-The reachability answer is what callers prune interventions on, so a wrong
-"not downstream" silently drops a real edge from a circuit.  These tests pin
-the answer for named site pairs rather than for whole-graph invariants, and
-:func:`test_not_downstream_is_never_contradicted` grounds every negative entry
-by running the intervention on the rank-agnostic GPT-2 and checking nothing
-moved.  Positive entries are deliberately not required to be exact:
-:func:`test_downstream_claims_are_conservative` pins a case where the graph
-over-approximates on purpose.
+:func:`test_not_downstream_is_never_contradicted` checks every negative entry
+by running the intervention on the rank-agnostic GPT-2. Positive entries may
+over-approximate; :func:`test_downstream_claims_are_conservative` pins one case.
 
-Sites are shaped like the ones ``docs/source/pci_prototype.ipynb`` uses:
+Sites follow ``docs/source/pci_prototype.ipynb``:
 ``<attn>.c_proj:in:head{h}:posEND`` for a single head at the final token, and
 ``lm_head:out:pos{tag}`` for that token's logits.
 """
@@ -112,8 +107,8 @@ def test_position_granularity_truth_table(position_graph: nx.DiGraph, source: st
 def test_downstream_of_several_sources_is_their_union(position_graph: nx.DiGraph) -> None:
     a, b = f"{SITE}:head0:posMID", f"{SITE}:head1:posEND"
     assert downstream_of(position_graph, [a, b]) == downstream_of(position_graph, a) | downstream_of(position_graph, b)
-    # The wider-reaching source subsumes the narrower one here, so the union is
-    # a strict superset of either alone by design.
+    # The wider-reaching source subsumes the narrower one, so the union is a
+    # strict superset of either alone.
     assert downstream_of(position_graph, [a, b]) > downstream_of(position_graph, b)
 
 
@@ -148,10 +143,9 @@ def _measure(source: str, target: str) -> bool:
     ("source", "target"), [(source, target) for source, target, expected in POSITION_CASES if not expected]
 )
 def test_not_downstream_is_never_contradicted(source: str, target: str) -> None:
-    """The guarantee callers prune on: "not downstream" must mean no effect.
+    """Callers prune on "not downstream", so it must mean no effect.
 
-    This is the direction that has to be exact.  The converse is deliberately
-    not asserted; see :func:`test_downstream_claims_are_conservative`.
+    The converse is not asserted; see :func:`test_downstream_claims_are_conservative`.
     """
     assert _measure(source, target) is False, (
         f"graph says {target} is NOT downstream of {source}, but the intervention moved it"
@@ -161,11 +155,9 @@ def test_not_downstream_is_never_contradicted(source: str, target: str) -> None:
 def test_downstream_claims_are_conservative() -> None:
     """ "Downstream" may over-approximate at position granularity, and does here.
 
-    ``expand_positions`` lets a token reach every later token, which is the
-    weakest assumption a causal mask permits.  Real mixing happens only inside
-    attention: a ``q`` projection is position-wise, so token MID cannot reach
-    ``q`` at token END even though the graph allows it.  Encoding where mixing
-    occurs would tighten this; over-approximating keeps pruning safe meanwhile.
+    ``expand_positions`` lets a token reach every later token. A ``q``
+    projection is position-wise, so token MID cannot reach ``q`` at token END,
+    although the graph says it can. Over-approximation keeps pruning safe.
     """
     graph = expand_positions(build_causal_graph(_model(), _token_ids(), expand_heads=True), POSITIONS)
     source, target = f"{SITE}:head1:posMID", f"{L2}.c_attn:out:head0:q:posEND"

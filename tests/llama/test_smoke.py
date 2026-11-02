@@ -1,13 +1,7 @@
-"""Smoke tests for the real Llama 3.1 8B checkpoint.
-
-Exercises PCI construction, LLMSampler harvest/sample, and JuntaLearner
-against the pretrained model on IOI. These are the Llama counterparts of the
-``@pytest.mark.gpt2``-marked tests elsewhere in the suite: they catch
-real-world issues (tokenizer behavior, actual weight shapes, memory) that a
-randomly-initialized small model cannot.
+"""Smoke tests for PCI, LLMSampler and JuntaLearner on the real Llama 3.1 8B, on IOI.
 
 Downloads ~16GB on first run, then reads from the local HuggingFace cache.
-Deselect with ``-m "not llama"`` in memory- or network-constrained environments.
+Deselect with ``-m "not llama"``.
 """
 
 import pytest
@@ -20,9 +14,8 @@ from hydra.utils.heads import ARCH_REGISTRY
 
 pytestmark = [pytest.mark.llama, pytest.mark.xdist_group(name="llama")]
 
-# Varying lengths so a position-dependent bug in the world-safe position_ids
-# patch (see hydra/models/llama.py's _install_world_safe_forward) wouldn't
-# hide behind a single short prompt.
+# Varying lengths, so a position-dependent bug in the world-safe position_ids
+# patch cannot hide behind one short prompt.
 _LOGIT_MATCH_PROMPTS = [
     "The capital of France is",
     "Water boils at a temperature of",
@@ -36,16 +29,11 @@ _LOGIT_MATCH_PROMPTS = [
 
 
 def test_rank_agnostic_patch_logits_match_stock(stock_llama, llama_tokenizer):
-    """``make_rank_agnostic`` must be a no-op on ordinary (non-counterfactual)
-    input: same logits before and after, for several prompts of different
-    lengths.
+    """``make_rank_agnostic`` leaves logits unchanged on ordinary input, across prompt lengths.
 
-    Must run before any test that builds ``llama_pci`` — that fixture patches
-    this same session-scoped ``stock_llama`` in place (no deepcopy: an 8B
-    model doesn't fit twice on a 24GB card), so capturing "stock" logits
-    afterward would compare a patched model against itself. This file has no
-    ``pytest-randomly`` (see ``pyproject.toml``), so definition order is
-    deterministic; keep this the first test below.
+    Keep this the first test in the file. ``llama_pci`` patches the shared
+    ``stock_llama`` in place, so a later run would compare a patched model with
+    itself. The suite has no ``pytest-randomly``, so definition order holds.
     """
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = stock_llama.to(device)
@@ -69,15 +57,13 @@ def test_rank_agnostic_patch_logits_match_stock(stock_llama, llama_tokenizer):
 
 
 def test_rank_agnostic_patch_swaps_every_attention_module(llama_pci):
-    """PCI applies make_rank_agnostic on construction. Verify every attention
-    module in the model is now rank-agnostic."""
+    """PCI applies make_rank_agnostic on construction."""
     model = llama_pci.llm_sampler.pm._model
     attns = [m for m in model.modules() if isinstance(m, RankAgnosticLlamaAttention)]
     assert len(attns) == model.config.num_hidden_layers
 
 
 def test_rank_agnostic_patch_preserves_weights(llama_pci, stock_llama):
-    """The rank-agnostic patch must not change any weight values."""
     ra_sd = llama_pci.llm_sampler.pm._model.state_dict()
     stock_sd = stock_llama.state_dict()
     # PCI may have moved the model to GPU; compare on CPU
@@ -153,37 +139,18 @@ def test_llm_sampler_sample_produces_different_logits_per_world(llama_pci):
 
 
 def test_llm_sampler_batched_worlds_match_independent_single_world_runs(llama_pci):
-    """The core rank-agnostic/world-safe claim, on the real 8B checkpoint
-    end-to-end: a batched n-world forward under do() interventions must
-    produce, for each world, exactly what running that world alone (n=1, no
-    world dim) produces. GPT-2's real checkpoint gets an equivalent check
-    (``test_cross_attention_broadcasts_leading_world_dims``,
-    ``test_world_safe_forward_correctness_unchanged`` in ``test_gpt2.py``);
-    this is Llama's, driven through ``LLMSampler`` instead of a hand-built
-    attention call, so it also covers the backbone's position_ids/causal-mask
-    world-safety fixes, not just attention's.
+    """Each world of a batched forward under do() predicts what that world run alone does.
 
-    Two worlds, one short prompt pool: activation memory scales with
-    worlds x batch x seq (weight memory, the ~15GB bulk, does not), so this
-    stays far from any OOM risk while still proving the claim.
+    Run through ``LLMSampler``, so it also covers the backbone's position_ids and
+    causal-mask fixes. Two worlds keep activation memory small.
 
-    Batched-vs-separate execution is a different comparison than "the same
-    call twice" (which *is* exactly reproducible --
-    ``test_pci_seed_reproducibility`` above already covers that): a diagnostic
-    run found raw logits diverge diffusely by up to ~0.016 (float16
-    non-associativity across a differently-shaped batch, compounding over 32
-    layers), yet argmax and top-5 predictions matched on every one of the 5
-    IOI pairs in both worlds. So the meaningful claim -- batching worlds
-    together doesn't change what the model predicts -- is checked directly,
-    with a generous raw-logit bound as a sanity backstop wide enough to
-    absorb that noise but still catch a real regression (e.g. a position_ids
-    or causal-mask bug), which would be expected to move predictions, not
-    just nudge logit magnitudes.
+    In float16 a differently shaped batch moves raw logits by up to ~0.016 over
+    32 layers, while argmax and top-5 match. So predictions are compared
+    exactly, and raw logits within 3e-2, which a position_ids or causal-mask
+    bug would exceed.
     """
     n_worlds = 2
-    # sample()'s mask dicts must cover the whole candidate pool (POOL_SIZE,
-    # see tests/llama/conftest.py), not just the ones this test activates --
-    # check_mask_coverage rejects a partial dict.
+    # check_mask_coverage rejects mask dicts that miss any pool candidate.
     active_candidates = llama_pci.candidates[:n_worlds]
     device = llama_pci.device
     batched_masks = {c: torch.zeros(n_worlds, device=device) for c in llama_pci.candidates}
@@ -215,10 +182,10 @@ def _target_logit(target_logits: torch.Tensor) -> torch.Tensor:
 
 
 def test_junta_learner_step_runs_without_error(llama_pci):
-    """Smoke test: the full JuntaLearner pipeline (sample, objective, backward,
-    optimizer step) completes on the real 8B model without crashing. With only
-    N=5 IOI pairs and late-layer heads in float16, the NIE signal may be zero,
-    so we check the pipeline ran rather than asserting a nonzero gradient."""
+    """Sample, objective, backward and optimizer step complete on the 8B model.
+
+    With N=5 IOI pairs and late-layer heads in float16 the NIE signal may be
+    zero, so no nonzero gradient is asserted."""
     baseline = llama_pci.llm_sampler.clean()["target_logits"]
     learner = JuntaLearner(
         llama_pci,

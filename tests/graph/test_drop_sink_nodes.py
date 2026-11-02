@@ -36,7 +36,7 @@ def test_original_graph_is_not_mutated() -> None:
 
 
 def _small_gpt2_graph() -> nx.DiGraph:
-    """A tiny, randomly-initialized (no network) rank-agnostic GPT-2 graph."""
+    """A tiny randomly initialized rank-agnostic GPT-2 graph."""
     torch.manual_seed(0)
     config = GPT2Config(n_layer=2, n_head=2, n_embd=8, vocab_size=50, bos_token_id=0, eos_token_id=1)
     model = GPT2LMHeadModel(config).eval()

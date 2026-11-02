@@ -1,11 +1,10 @@
 """The measurement stage: a last rung at k=1 that measures instead of training.
 
-Two objectives drive these runs. One scores a world by a fixed weight per
-active candidate, so a single-candidate world measures its candidate's weight
-exactly and the stage has a known answer. The other adds fresh noise to a
-constant, so the stage measures nothing and the guard has something to catch.
-Both read the candidate indicators, which carry the straight-through gradient
-the training rungs need.
+``_weighted`` scores a world by a fixed weight per active candidate, so a
+single-candidate world measures that weight exactly. ``_noisy`` adds fresh noise
+to a constant, so the stage measures nothing and the guard should revert it.
+Both read the candidate indicators, which carry the training rungs'
+straight-through gradient.
 """
 
 import dataclasses
@@ -28,7 +27,7 @@ from hydra.utils.io import SampleResult
 STEPS = 8
 SUBSETS = 4
 LADDER = [4, 1]
-MIN_DRAWS = 4  # over 8 steps and 2 rungs the last rung is guaranteed 4: the stage's minimum
+MIN_DRAWS = 4  # the last of 2 rungs over 8 steps is guaranteed 4 steps
 
 
 def _indicators(result: SampleResult | tuple[SampleResult, SampleResult], names: list[str]) -> torch.Tensor:
@@ -93,7 +92,7 @@ def _stage_rows(trace: JuntaTrace) -> torch.Tensor:
 
 
 def test_a_ladder_ending_above_one_runs_as_if_nothing_was_asked(make_pci):
-    """The request is inert there, and the run has to be the ordinary run, draw for draw."""
+    """The run must match the ordinary run draw for draw."""
     pcis = make_pci(k=4), make_pci(k=4)
     off = _learner(pcis[0], _weighted(_weights(pcis[0]), pcis[0].candidates), measurement=None, k_ladder=[4, 2])
     on = _learner(
@@ -108,7 +107,7 @@ def test_a_ladder_ending_above_one_runs_as_if_nothing_was_asked(make_pci):
 
 
 def test_the_rungs_before_the_stage_are_the_ordinary_rungs(make_pci):
-    """The stage starts where the last rung starts; up to there the two runs share every record."""
+    """Up to the last rung the two runs share every record."""
     pcis = make_pci(k=4), make_pci(k=4)
     off = _learner(pcis[0], _weighted(_weights(pcis[0]), pcis[0].candidates), measurement=None)
     on = _learner(pcis[1], _weighted(_weights(pcis[1]), pcis[1].candidates), measurement=MeasurementStage())
@@ -194,8 +193,10 @@ def test_the_guard_reverts_a_stage_that_measured_noise(make_pci):
 
 
 def test_the_guard_fails_closed_when_the_ratio_is_undefined(make_pci):
-    """One subset per step covers one candidate, so no spread exists; nan must revert, since
-    nan compares false against every threshold."""
+    """One subset per step covers one candidate, so the spread is undefined.
+
+    nan compares false against every threshold, so the guard must treat it as a failure.
+    """
     pci = make_pci(k=4)
     learner = _learner(
         pci,

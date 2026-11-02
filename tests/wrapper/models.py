@@ -1,8 +1,7 @@
 import torch
 import torch.nn as nn
 
-# Toy GPT-2-shaped models (and their registry entry) live in the package so the
-# docs notebooks can import them too; re-exported here for the test suite.
+# The toy models live in the package for the docs notebooks; re-exported here.
 from hydra.models.toy import ToyAttention, ToyGPT, ToyGPTBlock, ToyMLP  # noqa: F401
 
 
@@ -17,11 +16,7 @@ class TwoLayerModel(nn.Module):
 
 
 class ReusedCellModel(nn.Module):
-    """A single module object invoked twice in one forward pass.
-
-    Stands in for weight-tied *module* objects and recurrent/loop reuse: hooking
-    ``cell`` makes it emit the same sample-site name twice per pass.
-    """
+    """One module called twice per forward, so hooking ``cell`` emits one site name twice."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -32,11 +27,9 @@ class ReusedCellModel(nn.Module):
 
 
 class FakeUnsafeModel(nn.Module):
-    """Two hooked layers with a data-dependent op between them.
+    """Two layers with an ``.item()`` between them, which fails under ``FakeTensorMode``.
 
-    ``.item()`` has no value under ``FakeTensorMode``, so the probe fails after
-    ``layer_a``. ``layer_b`` is never reached and its ``event_dim`` is not cached.
-    ``layer_a`` fires before the unsafe op, so its cache entry is populated.
+    The probe caches ``layer_a``'s ``event_dim`` and never reaches ``layer_b``.
     """
 
     def __init__(self) -> None:

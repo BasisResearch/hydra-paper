@@ -17,9 +17,9 @@ class SequentialModel(nn.Module):
 
 
 class IdentityChainModel(nn.Module):
-    """layer_a -> dropout1 -> dropout2 -> layer_b, with both dropouts as
-    literal no-ops (eval mode): their outputs are the same tensor object,
-    grad_fn included, as layer_a's output.
+    """layer_a -> dropout1 -> dropout2 -> layer_b.
+
+    In eval mode both dropouts return layer_a's output tensor object, grad_fn included.
     """
 
     def __init__(self) -> None:
@@ -42,10 +42,9 @@ class _InPlaceReLU(nn.Module):
 
 
 class InPlaceReluModel(nn.Module):
-    """relu is a leaf whose forward mutates and returns its input tensor
-    object in-place, but performs a real computation (a new grad_fn). It
-    must not be mistaken for an identity pass-through despite `output is
-    input` holding true.
+    """relu mutates and returns its input tensor in place, with a new grad_fn.
+
+    It must not be taken for an identity pass-through although `output is input` holds.
     """
 
     def __init__(self) -> None:
@@ -61,10 +60,10 @@ class InPlaceReluModel(nn.Module):
 
 
 class GatedBranchModel(nn.Module):
-    """Mirrors Llama/Gemma2's gated MLP: down_proj(gate_proj(x) * up_proj(x)).
+    """Llama/Gemma2's gated MLP: down_proj(gate_proj(x) * up_proj(x)).
 
-    gate_proj and up_proj both consume x directly and independently; neither
-    depends on the other's output, even though Python calls gate_proj first.
+    gate_proj and up_proj each consume x. Neither depends on the other, although
+    Python calls gate_proj first.
     """
 
     def __init__(self) -> None:
@@ -78,10 +77,9 @@ class GatedBranchModel(nn.Module):
 
 
 class NeverFiredLeafModel(nn.Module):
-    """layer_a -> layer_b, with `unused` registered but never called in
-    forward(): a leaf whose hook never fires (mirrors GPT-2's attn_dropout
-    under the default sdpa attention path, which reads only its dropout
-    probability as a float and never calls the module).
+    """layer_a -> layer_b, with `unused` registered but never called.
+
+    GPT-2's attn_dropout behaves the same way under sdpa attention.
     """
 
     def __init__(self) -> None:
@@ -101,13 +99,11 @@ class _NoGradLeaf(nn.Module):
 
 
 class UntracedLeafModel(nn.Module):
-    """layer_a -> no_grad_leaf (fired but @torch.no_grad(), output unused
-    downstream) -> layer_b (consumes layer_a's output directly, not
-    no_grad_leaf's). Mirrors Llama/Gemma2's rotary_emb: a leaf whose own
-    forward is decorated @torch.no_grad() but whose input is a real,
-    traced tensor: its ancestors should still be found precisely via
-    that input, while its descendants (nothing downstream actually
-    consumes its output here) can only be approximated by firing order.
+    """layer_a feeds no_grad_leaf and layer_b; no_grad_leaf's output is unused.
+
+    Like Llama/Gemma2's rotary_emb, no_grad_leaf's forward is @torch.no_grad()
+    but its input is traced. Its ancestors are found exactly through that input;
+    its descendants can only be approximated by firing order.
     """
 
     def __init__(self) -> None:
@@ -129,10 +125,10 @@ class _NoGradLeafKeyword(nn.Module):
 
 
 class UntracedLeafKeywordModel(nn.Module):
-    """Same shape as UntracedLeafModel, but the untraced leaf's real input is
-    passed by keyword rather than positionally: forward hooks only see
-    positional args in `inputs` unless registered with with_kwargs=True, so a
-    keyword-only call must not silently lose the leaf's ancestors.
+    """UntracedLeafModel with the untraced leaf's input passed by keyword.
+
+    Forward hooks see only positional args unless registered with
+    with_kwargs=True, and the leaf must still get its ancestors.
     """
 
     def __init__(self) -> None:
@@ -154,10 +150,9 @@ class _DisconnectedLeaf(nn.Module):
 
 
 class DisconnectedLeafModel(nn.Module):
-    """layer_a -> layer_b, plus `disconnected`: a leaf that fires on a
-    fresh tensor with no grad history at all (not derived from layer_a),
-    so it has no discoverable ancestors through any mechanism. Zero
-    ancestors is the correct answer here.
+    """layer_a -> layer_b, plus `disconnected`, a leaf fired on a fresh tensor with no grad history.
+
+    Its correct ancestor set is empty.
     """
 
     def __init__(self) -> None:
@@ -178,9 +173,7 @@ class _UnsupportedOutputLeaf(nn.Module):
 
 
 class UnsupportedLeafOutputModel(nn.Module):
-    """A leaf whose forward returns a type build_causal_graph can't extract
-    a tensor from. Locks in _extract_primary_tensor's TypeError path.
-    """
+    """A leaf returning a type with no extractable tensor, for _extract_primary_tensor's TypeError."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -192,10 +185,9 @@ class UnsupportedLeafOutputModel(nn.Module):
 
 
 class NoTensorOutputModel(nn.Module):
-    """The top-level forward returns something with no tensor anywhere in
-    it. Locks in build_causal_graph's own "no tensor found" TypeError,
-    distinct from _extract_primary_tensor's per-leaf version (layer_a still
-    fires normally; it's just not part of the returned value).
+    """The top-level forward returns no tensor, for build_causal_graph's "no tensor found" TypeError.
+
+    layer_a still fires, so the per-leaf _extract_primary_tensor check passes.
     """
 
     def __init__(self) -> None:
@@ -208,7 +200,7 @@ class NoTensorOutputModel(nn.Module):
 
 
 class ConvFirstLeafModel(nn.Module):
-    """First leaf is a Conv1D. Locks in _infer_example_input's Conv1D branch."""
+    """First leaf is a Conv1D, for _infer_example_input's Conv1D branch."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -219,10 +211,7 @@ class ConvFirstLeafModel(nn.Module):
 
 
 class UnrecognizedFirstLeafModel(nn.Module):
-    """First leaf is neither nn.Embedding, nn.Linear, Conv1D, nor
-    nn.LayerNorm. Locks in _infer_example_input's ValueError when no
-    dummy input can be inferred.
-    """
+    """First leaf is none of nn.Embedding, nn.Linear, Conv1D or nn.LayerNorm, so _infer_example_input raises."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -233,10 +222,9 @@ class UnrecognizedFirstLeafModel(nn.Module):
 
 
 class UnvalidatedWidthModel(nn.Module):
-    """A leaf that is neither nn.Linear nor Conv1D. Locks in
-    _module_width's designed skip-not-raise behavior: explicit head geometry
-    on a site whose module type it doesn't recognize is trusted as given,
-    not checked against the module's real shape.
+    """A leaf that is neither nn.Linear nor Conv1D.
+
+    _module_width does not recognize it, so explicit head geometry on it is trusted unchecked.
     """
 
     def __init__(self) -> None:

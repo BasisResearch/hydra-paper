@@ -21,8 +21,8 @@ def _leaf_and_nonleaf_graph() -> nx.DiGraph:
 
 
 def _candidate_chain_graph() -> nx.DiGraph:
-    # c1 -> c2 -> w1 ; c2 -> w2. c2 is both a candidate and a legitimate
-    # descendant of c1; candidate_witnesses must NOT drop it.
+    # c1 -> c2 -> w1 ; c2 -> w2. c2 is a candidate and a descendant of c1;
+    # candidate_witnesses must keep it.
     return nx.DiGraph([("c1", "c2"), ("c2", "w1"), ("c2", "w2")])
 
 

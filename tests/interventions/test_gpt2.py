@@ -1,31 +1,12 @@
-"""Tests for what is GPT-2-specific, beyond the shared rank-agnostic
-attention contract in ``test_rank_agnostic_contract.py``.
+"""GPT-2-specific rank-agnostic attention tests on the pretrained ``gpt2`` checkpoint.
 
-Runs against the real pretrained ``gpt2`` checkpoint (downloads on first run,
-then reads from the local HuggingFace cache; see
-``docs/source/gpt2_interventions.ipynb``). Marked ``gpt2`` (deselect with
-``-m "not gpt2"``) and pinned to one xdist group (see ``--dist=loadgroup`` in
-``pyproject.toml``) so the ~500MB model loads once per session.
+The shared contract is in ``test_rank_agnostic_contract.py``. This file covers:
 
-Everything that doesn't need real weights (weight preservation, idempotency,
-the reshape/transpose fixes, the world-safe backbone forward, batched
-interventions at every granularity) lives once in
-``test_rank_agnostic_contract.py``, parametrized over GPT-2, Llama, Qwen2 and
-Qwen3 on small hand-built configs. What's left here is only what a toy config
-can't cover, or what is unique to GPT-2 among the four:
+* matching the pretrained checkpoint: weights, logits and greedy generation;
+* cross-attention, which only ``GPT2Attention`` has;
+* the lifetime of the ``ln_f`` capture hook in GPT-2's world-safe forward.
 
-* Matching the real pretrained checkpoint bit-for-bit: weight preservation,
-  ordinary-input logits, and greedy generation, all against ``stock_gpt2``.
-* Cross-attention: ``GPT2Attention`` has a cross-attention branch (used by
-  encoder-decoder models built on GPT-2) that none of the other three
-  architectures has, since they are self-attention only.
-* The ``ln_f`` capture hook's lifetime: GPT-2's world-safe forward keeps one
-  hook on ``ln_f`` permanently registered across calls (see
-  ``hydra/models/gpt2.py``'s ``_install_world_safe_forward`` docstring for why
-  a per-call hook there silently zeroes candidate-mask gradients). The other
-  three architectures need no such hook (their backbone forward returns
-  ``self.norm``'s output directly, with no view-based reshape to fix), so this
-  lifetime contract has no shared analogue.
+Marked ``gpt2`` and pinned to one xdist group so the model loads once per session.
 """
 
 from __future__ import annotations
@@ -52,10 +33,7 @@ PROMPTS = [
     "My code doesn't work and I have no idea why, but",
 ]
 
-# --------------------------------------------------------------------------- #
-# ``tokenizer``/``stock_gpt2``/``rank_agnostic_gpt2`` come from tests/conftest.py,
-# shared (and loaded once per session) with every other gpt2-marked module.
-# --------------------------------------------------------------------------- #
+# ``stock_gpt2``/``rank_agnostic_gpt2`` come from tests/conftest.py.
 
 
 @pytest.fixture
@@ -77,9 +55,7 @@ def _tensor(value: object) -> torch.Tensor:
 def _paired_attention(
     config, *, is_cross_attention: bool = False, layer_idx: int = 0
 ) -> tuple[GPT2Attention, RankAgnosticGPT2Attention]:
-    """A (stock, rank-agnostic) ``GPT2Attention`` pair sharing identical weights,
-    forced to eager attention: mirrors what ``make_rank_agnostic`` does to one
-    real transformer block's attention module."""
+    """A (stock, rank-agnostic) ``GPT2Attention`` pair with shared weights and eager attention."""
     cfg = copy.deepcopy(config)
     cfg._attn_implementation = "eager"
     torch.manual_seed(0)
@@ -92,10 +68,7 @@ def _paired_attention(
 
 
 # --------------------------------------------------------------------------- #
-# 1. Matching the real pretrained checkpoint. The shared contract suite covers
-#    the same three claims on a small hand-built config; these pin them
-#    against actual GPT-2 weights, which no other architecture here has a
-#    fixture for.
+# 1. Matching the pretrained checkpoint.
 # --------------------------------------------------------------------------- #
 
 
@@ -135,8 +108,7 @@ def test_greedy_completion_matches_stock(
 
 
 # --------------------------------------------------------------------------- #
-# 2. Cross-attention: no analogue in Llama/Qwen2/Qwen3, which are
-#    self-attention only.
+# 2. Cross-attention.
 # --------------------------------------------------------------------------- #
 
 
@@ -144,7 +116,7 @@ def test_cross_attention_matches_stock(stock_gpt2: GPT2LMHeadModel) -> None:
     stock, ra = _paired_attention(stock_gpt2.config, is_cross_attention=True)
     torch.manual_seed(3)
     decoder_hidden = torch.randn(2, 4, stock.embed_dim)  # query length 4
-    encoder_hidden = torch.randn(2, 7, stock.embed_dim)  # kv length 7 (deliberately different)
+    encoder_hidden = torch.randn(2, 7, stock.embed_dim)  # kv length 7, unlike the query
     stock_out, _ = stock(decoder_hidden, encoder_hidden_states=encoder_hidden)
     ra_out, _ = ra(decoder_hidden, encoder_hidden_states=encoder_hidden)
     torch.testing.assert_close(ra_out, stock_out)
@@ -162,19 +134,14 @@ def test_cross_attention_broadcasts_leading_world_dims(stock_gpt2: GPT2LMHeadMod
 
 
 # --------------------------------------------------------------------------- #
-# 3. The ln_f capture hook: permanently registered, captured value cleared
-#    per call. Unique to GPT-2's design issue #5 fix (hydra/models/gpt2.py).
+# 3. The ln_f capture hook: registered once, captured value cleared per call.
 # --------------------------------------------------------------------------- #
 
 
 def test_ln_f_hook_captured_value_cleared_after_forward(rank_agnostic_gpt2: GPT2LMHeadModel, enc) -> None:
-    """The ln_f capture hook stays registered for the model's lifetime:
-    per-call registration silently breaks candidate-mask gradient flow
-    through a do()-nested, BatchedWorldCounterfactual-wrapped forward pass
-    (see hydra/models/gpt2.py's _install_world_safe_forward docstring for
-    the full invariant). The memory property this fix actually needs (no
-    stale activation tensor pinned between calls) comes from clearing the
-    *captured value*, not the hook, after each read.
+    """The hook stays registered, since per-call registration breaks candidate-mask
+    gradients (see ``_install_world_safe_forward``). Clearing its captured value
+    keeps it from pinning an activation between calls.
     """
     gpt2 = rank_agnostic_gpt2.transformer
     assert gpt2._hydra_world_safe is True, "model must be world-safe to run this test"
@@ -182,39 +149,25 @@ def test_ln_f_hook_captured_value_cleared_after_forward(rank_agnostic_gpt2: GPT2
     with torch.no_grad():
         _ = gpt2(**enc)
 
-    # The hook stays installed: that's the current, deliberate design.
     hooks = gpt2.ln_f._forward_hooks
     assert len(hooks) == 1
 
-    # But the closure's own captured dict must be empty again after the call:
-    # the hook popped its entry once read, so nothing lingers between calls.
+    # The hook pops its entry once read.
     (hook_fn,) = hooks.values()
     captured = hook_fn.__closure__[0].cell_contents
     assert captured == {}
 
-    # A second call confirms this holds across calls.
     with torch.no_grad():
         _ = gpt2(**enc)
     assert captured == {}
 
 
 def test_ln_f_hook_captured_tensor_is_collectable_after_call(rank_agnostic_gpt2: GPT2LMHeadModel, enc) -> None:
-    """Once a forward call's own captured-then-popped ln_f_out tensor has no
-    other references (the persistent hook's dict no longer holds it: see
-    test_ln_f_hook_captured_value_cleared_after_forward), it must be
-    garbage-collectable. A weakref proves this: a dead weakref means garbage
-    collection found no surviving reference anywhere in the process.
+    """The ln_f output the hook captured is freed once the caller drops it.
 
-    On this rank-3 (no world dim) input, ``result.last_hidden_state`` is a
-    *different* Python object from the tensor the ln_f hook captured.
-    ``GPT2Model.forward`` runs it through ``.view(output_shape)`` after
-    ``ln_f``, and the world-safe substitution that would make them the same
-    object only fires when a world dim is present (``ndim > 3``). So
-    weakref-ing ``result.last_hidden_state`` would not test this hook's
-    behavior at all. A probe hook registered alongside the real one captures
-    the exact same object the real hook receives (forward hooks on one
-    module all see the same output, since neither hook replaces it), giving
-    a weakref on the tensor the fix actually needs to release.
+    On a rank-3 input, ``last_hidden_state`` is a ``.view`` of that output and a
+    different object, so a probe hook on ``ln_f`` grabs the object the real hook
+    saw, and the test holds weakrefs to it.
     """
     gpt2 = rank_agnostic_gpt2.transformer
     assert gpt2._hydra_world_safe is True
@@ -249,21 +202,17 @@ def test_ln_f_hook_captured_tensor_is_collectable_after_call(rank_agnostic_gpt2:
 
 
 def test_world_safe_forward_correctness_unchanged(rank_agnostic_gpt2: GPT2LMHeadModel, enc) -> None:
-    """World-safe forward must still correctly substitute ln_f's output as
-    last_hidden_state under a world dim, with the ln_f hook permanently
-    registered and its captured value cleared per call."""
+    """Under a world dim, the world-safe forward still returns ln_f's output as ``last_hidden_state``."""
     gpt2_model = rank_agnostic_gpt2.transformer
     pm = as_pyro_model(gpt2_model, output_sites=["wte", "ln_f"])
 
-    # Clean run (rank-3 input, no world dims).
+    # Rank-3 input, no world dims.
     with poutine.trace() as tr0, torch.no_grad():
         _ = pm(**enc)
 
     clean_wte = _tensor(tr0.trace.nodes["wte:out"]["value"])
     n_tokens = clean_wte.shape[1]
 
-    # Under a world dim (BatchedWorldCounterfactual), the world-safe forward must
-    # still correctly substitute ln_f's output as last_hidden_state.
     acts = clean_wte.unsqueeze(0).repeat(n_tokens, 1, 1, 1).clone()
     for i in range(n_tokens):
         acts[i, :, i, :] = 0.0
@@ -273,12 +222,10 @@ def test_world_safe_forward_correctness_unchanged(rank_agnostic_gpt2: GPT2LMHead
             with poutine.trace() as trb:
                 result_world = pm(**enc)
         readout = _tensor(trb.trace.nodes["ln_f:out"]["value"])
-        # Batch axis must stay 1 (world dims prepended, not folded into batch).
+        # World dims are prepended, so the batch axis stays 1.
         assert readout.shape[-3] == 1
         return_readout = _tensor(result_world.last_hidden_state)
         assert return_readout.shape[-3] == 1
 
-        # Both the traced ln_f:out and the returned last_hidden_state must
-        # come from the same capture (the hook fires once per forward call),
-        # so they must agree exactly.
+        # Both come from the one capture per forward call.
         torch.testing.assert_close(readout, return_readout)

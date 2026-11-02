@@ -42,9 +42,8 @@ def sites():
 
 @pytest.fixture(scope="session")
 def query(datasets, sites):
-    """``base`` is a candidate, not a witness: swapping the whole layer-0
-    residual stream is the prompt-context intervention itself, a causal
-    suspect in its own right.
+    """``base``, the whole layer-0 residual stream, is a candidate: swapping it
+    is the prompt-context intervention itself.
     """
     return make_query(datasets, candidates=[sites["base"], sites["primary"], sites["backup"]])
 

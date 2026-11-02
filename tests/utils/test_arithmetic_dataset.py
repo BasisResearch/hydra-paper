@@ -239,11 +239,10 @@ def test_answer_digits_none_admits_other_widths(tokenizer):
 
 
 def test_space_in_prompt_moves_the_separator(tokenizer):
-    """The separator belongs to whichever side the tokenizer spells it on.
+    """The separator goes to the side the tokenizer spells it on.
 
-    GPT-2 fuses it into the answer token, so it stays in the answer. A
-    digit-splitting tokenizer makes it a token of its own, which belongs to the
-    prompt; MIB's arithmetic prompts end in ``"A: "`` for the same reason.
+    GPT-2 fuses it into the answer token. A digit-splitting tokenizer makes it
+    its own token, which belongs to the prompt, as in MIB's ``"A: "`` prompts.
     """
     kwargs = dict(operation="addition", counterfactual="random", n=5, tokenizer=tokenizer, answer_digits=2, seed=0)
     attached, _ = make_arithmetic_dataset(**kwargs)
@@ -284,9 +283,7 @@ def test_first_content_token_on_a_split_answer():
 
 
 def test_filter_single_token_that_empties_the_pool_raises():
-    """A digit-splitting tokenizer keeps no record, and the message has to say
-    what to do about it, catching the problem before an empty dataset fails
-    later."""
+    """A digit-splitting tokenizer keeps no record, and the error must say what to do."""
 
     class SplittingTokenizer:
         pad_token = "<pad>"
@@ -303,8 +300,7 @@ def test_filter_single_token_that_empties_the_pool_raises():
 
 
 def test_pairs_whose_two_sides_share_an_answer_are_dropped(tokenizer):
-    """Such a record defines no contrast, so its two token IDs would be equal
-    and every margin built on it would be zero by construction."""
+    """Such a record's two token IDs are equal, so every margin on it is zero."""
     clean, alternative = make_arithmetic_dataset(
         "addition", "random", n=400, tokenizer=tokenizer, answer_digits=2, seed=0
     )
@@ -315,8 +311,7 @@ def test_pairs_whose_two_sides_share_an_answer_are_dropped(tokenizer):
 
 
 def test_two_digit_filter_is_symmetric_across_the_pair(tokenizer):
-    """Both sides have to match: the contrast scores P(answer) against P(foil),
-    and a foil of a different width carries a different probability for its
-    length rather than for being wrong."""
+    """Both sides must match: the contrast scores P(answer) against P(foil), and a
+    foil of another width differs in probability for its length alone."""
     clean, _ = make_arithmetic_dataset("addition", "random", n=200, tokenizer=tokenizer, answer_digits=2, seed=0)
     assert {len(r["patch_answer"].strip()) for r in clean.records} == {2}

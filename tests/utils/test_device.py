@@ -1,9 +1,4 @@
-"""Tests for hydra/utils/device.py's default_device().
-
-torch.cuda/torch.backends.mps aren't necessarily available on the machine
-running these tests, so the branch logic is checked with monkeypatched
-stand-ins rather than requiring specific hardware.
-"""
+"""Tests for ``default_device()``, with CUDA and MPS availability monkeypatched."""
 
 import pytest
 import torch

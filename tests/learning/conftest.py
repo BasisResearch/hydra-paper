@@ -1,20 +1,15 @@
 """Fixtures for hydra.learning tests.
 
-The PCI behind ``make_pci`` is parametrized over four backends, the first two
-the same split as tests/test_pci.py:
+``make_pci`` is parametrized over four backends:
 
-- ``toygpt``: :class:`~hydra.models.toy.ToyLM`, weight-free and tokenizer
-  compatible. No download, runs every time.
-- ``gpt2``: real pretrained GPT-2 on a small IOI pool, marked ``gpt2`` and
-  pinned to that xdist group so it shares the session-scoped checkpoint.
-- ``qwen3``: a small randomly-initialized ``Qwen3ForCausalLM`` over the same
-  toy prompts, so the learner runs against grouped-query attention and
-  ``o_proj:in`` head sites. No download.
-- ``llama``: a small randomly-initialized ``LlamaForCausalLM`` over the same
-  toy prompts, same GQA shape as Qwen3 but without ``q_norm``/``k_norm``.
-  No download.
+- ``toygpt``: weight-free :class:`~hydra.models.toy.ToyLM`.
+- ``gpt2``: pretrained GPT-2 on a small IOI pool, marked ``gpt2`` and pinned
+  to that xdist group to share the session-scoped checkpoint.
+- ``qwen3``: a small random ``Qwen3ForCausalLM`` on the toy prompts, with
+  grouped-query attention and ``o_proj:in`` head sites.
+- ``llama``: like ``qwen3``, without ``q_norm``/``k_norm``.
 
-All three give an 8-candidate pool (2 layers by 4 heads), enough for a ladder
+Each gives an 8-candidate pool (2 layers by 4 heads), enough for a ladder
 with more than one rung.
 """
 
@@ -33,7 +28,7 @@ from hydra.pci import PCI
 NAMES = ["alice", "bob", "carol", "dave", "erin", "frank", "gina", "hank"]
 N_LAYERS, N_HEADS = 2, 4
 POOL_SIZE = N_LAYERS * N_HEADS
-GPT2_LAYERS = (9, 10)  # deep enough to sit downstream of most of the stack
+GPT2_LAYERS = (9, 10)  # downstream of most of the stack
 
 
 class Ingredients(NamedTuple):
@@ -58,8 +53,7 @@ def _prompt_pairs(n: int = 6) -> tuple[list[str], list[str]]:
 def _toygpt_ingredients() -> Ingredients:
     i_s, i_n = _prompt_pairs()
     tokenizer = ToyTokenizer(i_s + i_n)
-    # ToyLM's init draws from the ambient RNG, which carries between tests
-    # in one process; seed so a run's candidate ordering is reproducible.
+    # ToyLM's init draws from the ambient RNG, which carries between tests.
     torch.manual_seed(0)
     return Ingredients(
         model=ToyLM(vocab_size=tokenizer.vocab_size),
@@ -76,12 +70,7 @@ def _toygpt_ingredients() -> Ingredients:
 
 
 def _qwen3_ingredients() -> Ingredients:
-    """Real Qwen3 attention over the toy corpus, with a matching toy vocabulary.
-
-    Two layers of four query heads over two key/value heads, so the candidate
-    pool is the same size as the other two backends while the head sites come
-    from ``o_proj:in`` under grouped-query attention.
-    """
+    """Random Qwen3 over the toy vocabulary: 2 layers of 4 query heads and 2 key/value heads."""
     i_s, i_n = _prompt_pairs()
     tokenizer = ToyTokenizer(i_s + i_n)
     torch.manual_seed(0)
@@ -112,12 +101,7 @@ def _qwen3_ingredients() -> Ingredients:
 
 
 def _llama_ingredients() -> Ingredients:
-    """Real Llama attention over the toy corpus, with a matching toy vocabulary.
-
-    Same GQA shape as Qwen3 (4 query heads, 2 key/value heads) but without
-    ``q_norm``/``k_norm``.  Exercises the Llama rank-agnostic patch through
-    the full JuntaLearner pipeline.
-    """
+    """Random Llama over the toy vocabulary, the Qwen3 shape without ``q_norm``/``k_norm``."""
     i_s, i_n = _prompt_pairs()
     tokenizer = ToyTokenizer(i_s + i_n)
     torch.manual_seed(0)
@@ -149,15 +133,11 @@ def _llama_ingredients() -> Ingredients:
 
 @pytest.fixture(scope="module")
 def gpt2_ingredients(request: pytest.FixtureRequest) -> Ingredients:
-    """Built once per module and reused by every ``make_pci`` call in it.
+    """Built once per module; ``getfixturevalue`` loads GPT-2 only when a gpt2 param runs.
 
-    ``request.getfixturevalue`` fetches tests/conftest.py's session-shared
-    stock model/tokenizer on demand, so a run that only asks for the toygpt
-    param never forces a real GPT-2 load. ``model`` is a private deepcopy:
-    :class:`~hydra.pci.PCI` patches it in place, and the shared ``stock_gpt2``
-    must stay unpatched for every other gpt2-marked module. Sharing one
-    already-patched copy across this module's PCIs is safe: the patch is
-    idempotent and every sampling hook is installed and removed per call.
+    ``model`` is a deepcopy because :class:`~hydra.pci.PCI` patches it in place
+    and the shared ``stock_gpt2`` must stay unpatched. This module's PCIs can
+    share the copy: the patch is idempotent and sampling hooks are removed per call.
     """
     tokenizer = request.getfixturevalue("gpt2_tokenizer")
     model = copy.deepcopy(request.getfixturevalue("stock_gpt2"))
@@ -200,11 +180,10 @@ def ingredients(model_kind: str, request: pytest.FixtureRequest) -> Ingredients:
 
 @pytest.fixture
 def make_pci(ingredients: Ingredients) -> Callable[..., PCI]:
-    """Builds a PCI over the 8-candidate pool at a chosen ``k``. ``k`` is fixed
-    at PCI construction, so the learner's first rung has to match it.
-    ``witnesses=()`` is the default because most of these tests want the
-    learner alone in the picture; pass ``witnesses=None`` for the full
-    reachable pool."""
+    """Builds a PCI over the 8-candidate pool at ``k``, which the learner's first rung must match.
+
+    ``witnesses`` defaults to ``()``; pass ``None`` for the full reachable pool.
+    """
 
     def build(
         k: int = 1,
@@ -214,8 +193,7 @@ def make_pci(ingredients: Ingredients) -> Callable[..., PCI]:
         witness_mode: Literal["drop", "keep"] | None = None,
         **kwargs,
     ) -> PCI:
-        # witnesses=() takes PCI's no-witness branch, which requires both
-        # witness arguments to stay None.
+        # PCI's no-witness branch requires both witness arguments to be None.
         if witnesses is None or len(witnesses) > 0:
             witness_k = 0 if witness_k is None else witness_k
             witness_mode = witness_mode or "drop"

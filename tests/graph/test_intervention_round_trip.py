@@ -1,17 +1,12 @@
-"""Every graph node is a usable Pyro site and a usable ``do()`` target.
+"""Every graph node is a usable Pyro site and ``do()`` target, with no name translation.
 
-``hydra.graph``'s reason for naming nodes the way it does is that a node ID
-needs no translation before it reaches ``as_pyro_model`` / ``do()``.  Elsewhere
-that claim is checked only on ``node_to_site``'s string output; here it is
-checked against a real wrapped model, exhaustively, for every node of every
-kind the expander produces:
+Checked on a wrapped model for every node of every kind the expander produces:
 
 * regular nodes on both hook sides (``path:in`` / ``path:out``),
 * contiguous head slices (``attn.c_proj:in:head{h}``),
 * fused qkv head slices (``attn.c_attn:out:head{h}:{q,k,v}``).
 
-Run against ToyGPT and the rank-agnostic GPT-2, so a change that breaks the
-naming contract for one architecture but not the other still fails.
+Runs on ToyGPT and the rank-agnostic GPT-2.
 """
 
 import networkx as nx
@@ -82,11 +77,10 @@ def test_every_graph_node_names_a_real_site(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_every_graph_node_is_a_working_do_target(name: str) -> None:
-    """Zero-ablating each node in turn must run without error and move the output.
+    """Zero-ablating each node in turn must run and move the output.
 
-    A node that silently accepted the intervention without changing anything
-    would mean the site name resolved to something the forward pass never
-    consumes: exactly the failure mode a stale or mis-sided name produces.
+    A stale or mis-sided name resolves to something the forward pass never
+    consumes, so the output would not move.
     """
     pm, call_kwargs, graph = _wrap(MODELS[name])
     with poutine.trace() as tr:
@@ -106,9 +100,7 @@ def test_every_graph_node_is_a_working_do_target(name: str) -> None:
 def test_intervention_stays_inside_the_graph_descendants(name: str) -> None:
     """An intervention must not move a node the graph says is upstream of it.
 
-    Checked on an attention output-head slice, the wiring ``expand_heads``
-    treats specially: ``c_attn:out:head0:q`` is produced *by* ``c_attn``, so
-    ``c_attn`` itself must not be reachable from it.
+    ``c_attn`` produces ``c_attn:out:head0:q``, so it must not be reachable from it.
     """
     pm, call_kwargs, graph = _wrap(MODELS[name])
     prefix = "blocks.0.attn" if name == "toygpt" else "transformer.h.0.attn"

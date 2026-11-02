@@ -1,13 +1,12 @@
 """Tests for relaxed top-k subset sampling.
 
-Two halves.  The first covers the primitives and the sites they emit.  The second
-drives the workflow the sampler exists for (learnable intervention structure)
-on a four-node model with no transformer in it: the mask picks which nodes to
-patch, the loss reads the outcome, and the gradient has to reach the selection
-logits carrying information about what went in.
+The first half covers the primitives and the sites they emit. The second learns
+which nodes to patch on a four-node model with no transformer: the mask picks
+the nodes, the loss reads the outcome, and the gradient must reach the
+selection logits.
 
-``y = sum_i WEIGHTS_i * n_i``, every node clean at 0, so patching node ``i`` with
-1.0 moves ``y`` by exactly ``WEIGHTS_i`` and the assertions have closed forms.
+``y = sum_i WEIGHTS_i * n_i`` with every node clean at 0, so patching node ``i``
+with 1.0 changes ``y`` by exactly ``WEIGHTS_i``.
 """
 
 import itertools
@@ -26,7 +25,6 @@ from hydra.samplers.soft import relaxed_topk, relaxed_topk_prefix, soft_topk, so
 
 
 def value_at(trace: Any, name: str) -> torch.Tensor:
-    """The value a trace site holds."""
     return cast(torch.Tensor, trace.nodes[name]["value"])
 
 
@@ -46,7 +44,7 @@ def test_relaxed_topk_sums_to_k(n_candidates: int, k: int, tau: float) -> None:
 
 
 def test_relaxed_topk_peaks_match_hard_topk() -> None:
-    # What straight-through assumes.  Holds at tau >= 0.3; hydra.samplers.soft
+    # Straight-through assumes this. It holds at tau >= 0.3; hydra.samplers.soft
     # documents why it degrades at both extremes.
     torch.manual_seed(0)
     scores = torch.distributions.Gumbel(0.0, 1.0).sample((2000, 12))
@@ -108,8 +106,8 @@ def test_scores_site_is_logits_plus_noise() -> None:
 
 
 def test_batched_logits_inside_a_plate() -> None:
-    # How to draw several masks per step: expand the logits under a plate.
-    # Repeat calls would collide on site names.
+    # Several masks per step come from expanding the logits under a plate;
+    # repeat calls would collide on site names.
     pyro.set_rng_seed(0)
     logits = torch.randn(8)
     with poutine.trace() as tr:
@@ -127,7 +125,7 @@ def test_conditioning_the_noise_reproduces_the_draw() -> None:
     noise = torch.distributions.Gumbel(0.0, 1.0).sample((8,))
     draws = [poutine.condition(lambda: soft_topk("s", logits, 3), data={"s_noise": noise})() for _ in range(2)]
     torch.testing.assert_close(draws[0], draws[1])
-    # ...and it is the draw the noise implies, not merely self-consistent.
+    # It is also the draw the noise implies.
     assert draws[0].nonzero().squeeze(-1).tolist() == sorted((logits + noise).topk(3).indices.tolist())
 
 
@@ -138,9 +136,8 @@ def test_do_on_the_mask_site_replaces_the_returned_value() -> None:
 
 
 def test_do_on_the_relaxed_site_reroutes_the_gradient() -> None:
-    # The levels chain, so intervening on {name}_relaxed swaps out the gradient
-    # the mask carries: it leads to the replacement, not the logits.  The forward
-    # value stays k-hot.
+    # The levels chain, so do() on {name}_relaxed sends the mask's gradient to
+    # the replacement. The forward value stays k-hot.
     logits = torch.zeros(4, requires_grad=True)
     replacement = torch.tensor([0.0, 1.0, 1.0, 1.0], requires_grad=True)
     with do(actions={"s_relaxed": replacement}):
@@ -153,15 +150,15 @@ def test_do_on_the_relaxed_site_reroutes_the_gradient() -> None:
 
 
 def test_do_on_the_scores_site_pins_a_candidate() -> None:
-    # What {name}_scores is for: force a candidate in or out whatever its logit.
+    # {name}_scores forces a candidate in or out whatever its logit.
     with do(actions={"s_scores": torch.tensor([-8.0, 0.0, 0.0, 8.0])}):
         mask = soft_topk("s", torch.zeros(4), 2)
     assert mask[3] == 1.0 and mask[0] == 0.0
 
 
 def test_pinning_needs_a_finite_offset_below_the_suppression() -> None:
-    # Past the ~15.9 penalty a win incurs, one entry wins every round and eats
-    # the whole subset.  +-inf makes softmax compute inf - inf.  Both fail silently.
+    # Past the ~15.9 penalty a win incurs, one entry wins every round and takes
+    # the whole subset. +-inf makes softmax compute inf - inf. Neither raises.
     torch.manual_seed(0)
     scores = torch.randn(500, 6)
 
@@ -214,7 +211,7 @@ def test_k_zero_selects_nothing() -> None:
 
 
 def test_under_no_grad() -> None:
-    # The evaluation path: still an exact k-hot draw, just no graph behind it.
+    # The evaluation path: an exact k-hot draw with no graph.
     with torch.no_grad():
         mask = soft_topk("s", torch.randn(6), 2)
     assert not mask.requires_grad
@@ -231,14 +228,11 @@ K = 2
 
 
 def four_node_model() -> torch.Tensor:
-    """Four independent nodes feeding one outcome, every node clean at 0.0.
+    """``y = sum_i WEIGHTS_i * n_i`` over four independent nodes, each clean at 0.0.
 
-    ``y = sum_i WEIGHTS_i * n_i``, so patching node ``i`` with ``v`` moves ``y``
-    by exactly ``WEIGHTS_i * v``.
-
-    Accumulates one node at a time rather than stacking, which keeps it
-    rank-agnostic: under a counterfactual handler each node value carries leading
-    world dimensions, and ``torch.stack`` would insert the node axis before them.
+    Accumulates node by node: under a counterfactual handler each node value
+    carries leading world dims, and ``torch.stack`` would put the node axis
+    before them.
     """
     outcome = torch.zeros(())
     for weight, name in zip(WEIGHTS.tolist(), NODES):
@@ -249,8 +243,7 @@ def four_node_model() -> torch.Tensor:
 def best_subset(objective) -> set[int]:
     """The k-subset maximising ``objective(y)``, by enumeration.
 
-    WEIGHTS are signed, so subset quality is not the ranking of the individual
-    effects: {0, 1} cancels (3 - 2 = 1) while {0, 2} reinforces (3 + 1 = 4).
+    WEIGHTS are signed: {0, 1} gives 3 - 2 = 1 and {0, 2} gives 3 + 1 = 4.
     """
     return max(
         (set(s) for s in itertools.combinations(range(len(WEIGHTS)), K)),
@@ -289,8 +282,7 @@ def test_gradient_reaches_the_logits_through_the_intervention() -> None:
 
 
 def test_different_intervened_values_give_different_gradients() -> None:
-    # A stronger alternative value must produce a different gradient than a
-    # weaker one, even when the mask selects the same node.
+    # The mask selects the same nodes for both values.
     def grad_for(alternative: torch.Tensor) -> torch.Tensor:
         logits = torch.zeros(4, requires_grad=True)
         run(logits, alternative, seed=0).pow(2).backward()
@@ -305,8 +297,7 @@ def test_different_intervened_values_give_different_gradients() -> None:
 
 
 def test_a_no_op_intervention_gives_exactly_zero_gradient() -> None:
-    # Patching with the clean value makes the mask causally inert: no signal to
-    # learn from, and none may leak in from elsewhere.
+    # Patching with the clean value makes the mask causally inert.
     logits = torch.zeros(4, requires_grad=True)
     run(logits, torch.zeros(4)).pow(2).backward()
     assert logits.grad is not None and (logits.grad == 0).all()
@@ -325,8 +316,7 @@ def test_the_gradient_ranks_nodes_by_their_causal_effect() -> None:
 
 
 def test_sgd_recovers_the_best_subset() -> None:
-    # y^2 interacts across nodes, so the answer is not the top-K individual
-    # effects; enumeration supplies the truth.
+    # y^2 interacts across nodes, so the best subset comes from enumeration.
     logits = torch.zeros(4, requires_grad=True)
     opt = torch.optim.Adam([logits], lr=0.1)
     for step in range(150):
@@ -340,9 +330,8 @@ def test_sgd_recovers_the_best_subset() -> None:
 
 
 def test_counterfactual_worlds_share_one_noise_draw() -> None:
-    # BWC leaves an un-intervened sample site un-expanded, so every world shares
-    # one subset and differs only through the intervention.  Otherwise the worlds
-    # would be independent samples, not counterfactuals.
+    # BWC leaves an un-intervened sample site unexpanded, so every world shares
+    # one subset and the worlds differ only through the intervention.
     logits = torch.zeros(4)
     with BatchedWorldCounterfactual(), poutine.trace() as tr:
         mask = soft_topk("sel", logits, K)
@@ -405,8 +394,7 @@ def test_varying_k_selects_exactly_k_entries_per_row() -> None:
 def test_varying_k_is_nested_under_a_shared_noise_draw() -> None:
     """Gumbel top-k orders once, so a smaller k is a prefix of a larger one."""
     logits = torch.randn(9).expand(4, 9)
-    # one perturbation shared by every row, so all four rows order identically
-    # and differ only in how far down that order their own k reaches
+    # One perturbation for every row, so the rows share one order and differ only in k.
     noise = torch.distributions.Gumbel(torch.zeros(9), torch.ones(9)).sample().expand(4, 9)
     with poutine.condition(data={"v_noise": noise}):
         mask = soft_topk_varying("v", logits, torch.tensor([1, 3, 5, 7]))

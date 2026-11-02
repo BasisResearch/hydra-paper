@@ -1,34 +1,24 @@
-"""Graph construction against the rank-agnostic models in ``hydra/models/``.
+"""Graph construction on the rank-agnostic models in ``hydra/models/``.
 
-``make_rank_agnostic`` rewrites a model in ways that could each plausibly
-perturb :func:`~hydra.graph.build_causal_graph`, since the graph is built by
-tracing one real forward pass:
+``make_rank_agnostic`` makes three changes the traced graph could see:
 
-* every attention module is replaced by a ``RankAgnostic*`` subclass, and the
-  head registry keys on ``type(module).__name__``;
-* ``_attn_implementation`` is forced to ``"eager"``, which changes which leaf
-  submodules actually fire (GPT-2's ``attn_dropout`` runs under eager but not
-  sdpa) and, for the Llama-family models, is what makes ``create_causal_mask``
-  emit a mask at all;
-* the backbone's and the causal-LM's ``forward`` are wrapped in Python closures
-  that install their own forward hooks.
+* each attention module becomes a ``RankAgnostic*`` subclass, and the head
+  registry keys on ``type(module).__name__``;
+* ``_attn_implementation`` becomes ``"eager"``, which changes which leaves fire
+  (GPT-2's ``attn_dropout`` runs under eager only) and makes the Llama-family
+  ``create_causal_mask`` emit a mask;
+* the backbone's and the causal-LM's ``forward`` are wrapped in closures that
+  install forward hooks.
 
-The load-bearing claim these tests protect is that none of that is visible to
-the graph: the rank-agnostic model yields the same nodes, the same edges and
-the same head geometry as the stock one, so a graph built from either is a
-valid intervention plan for the other.  The last two tests close the loop that
-motivates the modules: a graph node ID is used directly as a ``do()`` target,
-and the graph's reachability claims are checked against what the intervention
-actually moves.
+The rank-agnostic model must give the same nodes, edges and head geometry as
+the stock one. The last two tests use a graph node ID as a ``do()`` target and
+check the graph's reachability against what the intervention moves.
 
-Every case runs on a small randomly-initialized config rather than a pretrained
-checkpoint, so they need no network and carry no download marker.
+All models are small random configs, so no test needs the network.
 
-GPT-2 and Qwen3 differ in the one place the head registry has to get right.
-GPT-2 fuses q, k and v into ``c_attn`` and gives every head its own key/value
-pair.  Qwen3 is grouped-query: four separate projections, with ``q_proj`` and
-``o_proj`` carrying the full query-head count while ``k_proj`` and ``v_proj``
-carry fewer.  ``ARCH.head_nodes`` pins that asymmetry per architecture.
+GPT-2 fuses q, k and v into ``c_attn``, with a key/value pair per head. Qwen3 is
+grouped-query: ``q_proj`` and ``o_proj`` carry every query head, ``k_proj`` and
+``v_proj`` fewer. ``ARCH.head_nodes`` pins this per architecture.
 """
 
 import gc
@@ -73,7 +63,7 @@ VOCAB = 50
 
 @dataclass(frozen=True)
 class Arch:
-    """One architecture's names and geometry, so every test below reads generic.
+    """One architecture's names and geometry.
 
     :param stock_attn: Class name of the stock attention module, the key its
         :class:`~hydra.utils.heads.ArchSpec` is registered under.
@@ -214,18 +204,20 @@ def _token_ids() -> torch.Tensor:
 
 
 def test_rank_agnostic_attention_is_registered(arch: Arch) -> None:
-    """The registry keys on class name, so the swapped-in subclass needs its own
-    entry: without it, every attention projection would silently resolve to no
-    head geometry and expand_heads would produce zero head nodes.
+    """The registry keys on class name, so the subclass needs its own entry.
+
+    Without it every attention projection gets no head geometry and expand_heads
+    produces no head nodes.
     """
     assert arch.agnostic_attn.__name__ in ARCH_REGISTRY
     assert ARCH_REGISTRY[arch.agnostic_attn.__name__] is ARCH_REGISTRY[arch.stock_attn]
 
 
 def test_rank_agnostic_logits_match_stock(arch: Arch) -> None:
-    """Patching rewrites axis arguments only, so ordinary rank-3 input is
-    untouched.  This is also what catches a model left on SDPA: the eager kernel
-    the patch installs would then get no causal mask and attend forward in time.
+    """Patching rewrites only axis arguments, so rank-3 input is unchanged.
+
+    A model left on SDPA fails here: the patched eager kernel gets no causal
+    mask and attends forward in time.
     """
     ids = _token_ids()
     with torch.no_grad():
@@ -235,9 +227,7 @@ def test_rank_agnostic_logits_match_stock(arch: Arch) -> None:
 
 
 def test_rank_agnostic_forces_eager_attention(arch: Arch) -> None:
-    """The eager kernel is the only one that broadcasts leading world dims, and
-    for the Llama-family masks it is also what makes a causal mask exist.
-    """
+    """Only the eager kernel broadcasts leading world dims, and it makes the Llama-family causal mask."""
     model = _model(arch, True)
     for module in model.modules():
         config = getattr(module, "config", None)
@@ -246,7 +236,6 @@ def test_rank_agnostic_forces_eager_attention(arch: Arch) -> None:
 
 
 def test_rank_agnostic_graph_is_identical_to_stock(arch: Arch) -> None:
-    """The whole point: converting the model must not change its causal graph."""
     ids = _token_ids()
     stock = build_causal_graph(_model(arch, False), ids, expand_heads=True)
     agnostic = build_causal_graph(_model(arch, True), ids, expand_heads=True)
@@ -257,7 +246,7 @@ def test_rank_agnostic_graph_is_identical_to_stock(arch: Arch) -> None:
 
 
 def test_rank_agnostic_attention_swap_preserves_head_geometry(arch: Arch) -> None:
-    """Head specs come off the parent attention module, whose class changed."""
+    """Head specs come from the parent attention module, whose class changed."""
     model = _model(arch, True)
     assert isinstance(arch.attn_of(model), arch.agnostic_attn)
     graph = build_causal_graph(model, _token_ids(), expand_heads=True)
@@ -274,10 +263,7 @@ def test_rank_agnostic_attention_swap_preserves_head_geometry(arch: Arch) -> Non
 
 
 def test_rank_agnostic_graph_does_not_keep_the_model_alive(arch: Arch) -> None:
-    """The world-safe forward patches close over the model and register hooks on
-    it, which is exactly the shape that could reintroduce a strong reference
-    from the returned graph back into the model.
-    """
+    """The forward patches close over the model and hook it, which could leave the graph a reference to it."""
     model = _model(arch, True)
     ref = weakref.ref(model)
     build_causal_graph(model, _token_ids())
@@ -287,9 +273,7 @@ def test_rank_agnostic_graph_does_not_keep_the_model_alive(arch: Arch) -> None:
 
 
 def test_rank_agnostic_omitted_example_input_matches_explicit(arch: Arch) -> None:
-    """The inferred-dummy path must survive the wrapped forward: the first leaf
-    of either model is an nn.Embedding, so the dummy is random token ids.
-    """
+    """The first leaf of either model is an nn.Embedding, so the inferred dummy is random token ids."""
     model = _model(arch, True)
     explicit = build_causal_graph(model, _token_ids(), expand_heads=True)
     inferred = build_causal_graph(model, expand_heads=True)
@@ -297,10 +281,9 @@ def test_rank_agnostic_omitted_example_input_matches_explicit(arch: Arch) -> Non
 
 
 def test_graph_head_node_is_a_valid_do_target(arch: Arch) -> None:
-    """A node ID from the graph is used verbatim as a pyro site and a do() key,
-    with no translation step.  Results are read straight off the returned
-    ``.logits``, which the world-safe backbone and lm-head patches make
-    possible.
+    """A graph node ID is used verbatim as a pyro site and a do() key.
+
+    Results are read off the returned ``.logits``.
     """
     model = _model(arch, True)
     ids = _token_ids()
@@ -329,11 +312,10 @@ def test_graph_head_node_is_a_valid_do_target(arch: Arch) -> None:
 
 
 def test_intervention_reaches_only_graph_descendants(arch: Arch) -> None:
-    """The graph's reachability claims are what downstream circuit analysis
-    prunes on, so they have to match what an intervention actually moves.  This
-    also pins the :in/:out head wiring on a real model: the query projection
-    runs *before* the output projection, so it must not be reachable from an
-    output-projection input head.
+    """The graph's reachability must match what an intervention moves.
+
+    The query projection runs before the output projection, so it must not be
+    reachable from an output-projection input head.
     """
     model = _model(arch, True)
     ids = _token_ids()

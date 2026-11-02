@@ -1,15 +1,6 @@
-"""Tests for what is Qwen3-specific, beyond the shared rank-agnostic
-attention contract in ``test_rank_agnostic_contract.py``.
+"""Qwen3-specific rank-agnostic attention tests: the ``q_norm``/``k_norm`` weights.
 
-Everything else that used to live here (weight preservation, idempotency,
-forced eager attention, the reshape/transpose fixes, GQA head-count asymmetry,
-the world-safe backbone forward, batched interventions at every granularity)
-is covered once, generically, by ``test_rank_agnostic_contract.py``,
-parametrized over GPT-2, Llama, Qwen2 and Qwen3 on small hand-built configs
-(the same kind of config this module always used, so nothing here changed
-speed-wise). Qwen3 has exactly one property none of the other three share:
-``q_norm``/``k_norm`` on the query and key projections, which is what
-distinguishes ``Qwen3Attention`` from ``LlamaAttention``/``Qwen2Attention``.
+The shared contract for all four models is in ``test_rank_agnostic_contract.py``.
 """
 
 from __future__ import annotations
@@ -34,8 +25,7 @@ CONFIG: dict[str, Any] = dict(
 
 
 def test_preserves_the_qk_norm_weights() -> None:
-    # q_norm/k_norm are what separate Qwen3 attention from Llama's, and the
-    # swap rebuilds the module from config before loading the state dict.
+    # The swap rebuilds the module from config before loading the state dict.
     torch.manual_seed(0)
     model = Qwen3ForCausalLM(Qwen3Config(**CONFIG))
     model.eval()

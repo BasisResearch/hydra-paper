@@ -42,24 +42,22 @@ def _two_candidate_graph() -> nx.DiGraph:
 
 
 def _candidate_chain_graph() -> nx.DiGraph:
-    # c1 -> c2 -> w1 ; c2 -> w2. c2 is itself a candidate, but a legitimate
-    # witness whenever it is not the one actively selected in that world.
+    # c1 -> c2 -> w1; c2 -> w2. c2 is a candidate, and a valid witness in
+    # worlds where it is not active.
     return nx.DiGraph([("c1", "c2"), ("c2", "w1"), ("c2", "w2")])
 
 
 def _nonleaf_with_two_witnesses_and_a_leaf_candidate_graph() -> nx.DiGraph:
-    # c1 -> w1, w2 ; c2 is an isolated leaf with no descendants at all. The
-    # pool as a whole is valid, but the specific selection {c2} has zero
-    # eligible witnesses.
+    # c1 -> w1, w2; c2 is an isolated leaf. The pool is valid, but the
+    # selection {c2} has no eligible witness.
     graph = nx.DiGraph([("c1", "w1"), ("c1", "w2")])
     graph.add_node("c2")
     return graph
 
 
 def _fully_self_contained_chain_graph() -> nx.DiGraph:
-    # c1 -> c2 -> c3, with c3 terminal (no external witness at all). Every
-    # candidate is only ever reachable from other candidates, so the
-    # selection where all three are active self-excludes everything.
+    # c1 -> c2 -> c3 with c3 terminal. Every candidate is reachable only from
+    # other candidates, so selecting all three self-excludes everything.
     return nx.DiGraph([("c1", "c2"), ("c2", "c3")])
 
 
@@ -192,13 +190,10 @@ def test_eligibility_restricts_witnesses_to_the_selected_branch() -> None:
 
 
 def test_different_worlds_in_one_batched_call_get_different_witness_pools() -> None:
-    """Different active candidates per world must produce witness pools that
-    differ in membership, not merely in size, within a single, batched
-    .sample() call, with no cross-row leakage. This is stronger than
-    test_eligibility_restricts_witnesses_to_the_selected_branch, which only
-    compares across separate calls.
+    """In one batched call, worlds with disjoint active candidates get disjoint
+    witness pools, with no cross-row leakage.
 
-    k=0, mode="drop" keeps this deterministic: eligible IS the final witness mask.
+    k=0, mode="drop" makes eligible the final witness mask, so the test is deterministic.
     """
     graph = _two_candidate_graph()  # c1 -> w1, w2 ; c2 -> w3, w4, w5
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=0, mode="drop")
@@ -215,9 +210,6 @@ def test_different_worlds_in_one_batched_call_get_different_witness_pools() -> N
     torch.testing.assert_close(world1, torch.tensor([0.0, 0.0, 1.0, 1.0, 1.0]))  # {w3, w4, w5}
     torch.testing.assert_close(world2, torch.tensor([1.0, 1.0, 1.0, 1.0, 1.0]))  # both
 
-    # The point of this test: world 0 and world 1's pools are disjoint, not
-    # merely different-shaped. A different set of witnesses altogether, not
-    # the same handful with different weights.
     assert not (world0.bool() & world1.bool()).any(), "worlds 0 and 1 share a witness despite disjoint candidates"
 
 
@@ -247,9 +239,8 @@ def test_at_least_one_witness_always_survives(
 
 
 def test_at_least_one_witness_survives_even_when_k_drop_equals_the_whole_pool() -> None:
-    # k=3, mode="drop" against the entire witness pool would drop everything without
-    # the rescue: soft_topk's top-k selects every eligible entry (and, to
-    # fill the quota, some ineligible -inf ones too, which doesn't matter).
+    # Without the rescue, k=3 over the whole pool would drop every eligible
+    # witness; soft_topk fills the rest of the quota with ineligible -inf entries.
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=3, mode="drop")
     result = sampler.sample({"c": torch.tensor([1.0])})
@@ -277,21 +268,17 @@ def _mixed_scenario_graph() -> nx.DiGraph:
 
 
 def test_batched_sample_matches_an_independent_per_row_computation() -> None:
-    # Batches three different worlds (a normal drop, a rescue, and a
-    # zero-eligible row) into one .sample() call under one shared k,
-    # and checks each row against its exact hand-computed answer. Proves
-    # there's no cross-row leakage: the batched result must equal what
-    # running each row through eligibility/drop/rescue independently would.
-    # Noise is zeroed so scores = -biased exactly and the outcome is fully
-    # deterministic, not merely free of a crash.
+    # One call under one k batches a normal drop, a rescue and a zero-eligible
+    # row; each row must equal its hand-computed answer, so rows do not leak.
+    # Zero noise makes scores = -biased exactly.
     sampler = WitnessSampler(graph=_mixed_scenario_graph(), candidate_names=["c1", "c2", "c3"], k=1, mode="drop")
     with torch.no_grad():
         sampler.logits.copy_(torch.tensor([0.1, 0.2, 0.3]))  # w1 lowest, w3 highest
 
     candidate_mask = {
-        # only c1 (world 0): eligible={w1,w2,w3}, k=1 < 3 -> normal drop of the lowest logit (w1)
-        # only c2 (world 1): eligible={w1}, k=1 >= 1 -> rescue (w1 always survives)
-        # only c3 (world 2): eligible={} -> all zero
+        # world 0, only c1: eligible={w1,w2,w3} and k=1 < 3, so the lowest logit (w1) drops
+        # world 1, only c2: eligible={w1} and k=1 >= 1, so the rescue keeps w1
+        # world 2, only c3: eligible={}, so all zero
         "c1": torch.tensor([1.0, 0.0, 0.0]),
         "c2": torch.tensor([0.0, 1.0, 0.0]),
         "c3": torch.tensor([0.0, 0.0, 1.0]),
@@ -432,11 +419,10 @@ def test_a_candidate_is_eligible_as_a_witness_only_when_not_itself_active(
 
 
 def test_force_exclude_blocks_a_witness_even_when_it_is_not_the_active_candidate() -> None:
-    """c2 is downstream of c1, so it's an ordinary eligible witness whenever
-    c1 (not c2) is active -- self_active alone doesn't touch it, since c2
-    itself never switches on here. A caller scoring "row c2" needs c2 pinned
-    out of its own witness set regardless: force_exclude does that without
-    otherwise changing what's reachable."""
+    """c2 is downstream of c1, so it is eligible whenever c1 is active, and
+    self-exclusion never fires because c2 stays off. A caller scoring row c2
+    needs c2 out of its own witness set; force_exclude does that and leaves
+    other eligibility unchanged."""
     sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=0, mode="drop")
     candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}
 
@@ -445,7 +431,7 @@ def test_force_exclude_blocks_a_witness_even_when_it_is_not_the_active_candidate
 
     force_exclude = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}
     with_exclude = sampler.sample(candidate_mask, force_exclude=force_exclude)
-    assert with_exclude["c2"].item() == 0.0  # blocked by identity, not by activity
+    assert with_exclude["c2"].item() == 0.0  # blocked by force_exclude
     assert with_exclude["w1"].item() == 1.0  # everything else's eligibility is untouched
     assert with_exclude["w2"].item() == 1.0
 
@@ -471,7 +457,7 @@ def test_force_exclude_requires_full_candidate_coverage() -> None:
 def test_drop_selection_never_selects_an_ineligible_witness() -> None:
     graph = _two_candidate_graph()  # c1 -> w1, w2 ; c2 -> w3, w4, w5
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
-    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}  # only c1 -> w1,w2 eligible; w3,w4,w5 not
+    candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([0.0])}  # only c1 active: w1, w2 eligible
     ineligible_indices = [sampler.witness_names.index(w) for w in ("w3", "w4", "w5")]
     for seed in range(500):
         pyro.set_rng_seed(seed)
@@ -488,7 +474,7 @@ def test_sample_produces_an_all_zero_mask_not_nan_when_the_active_selection_has_
         k=1,
         mode="drop",
     )
-    candidate_mask = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}  # only c2 active -> zero eligible
+    candidate_mask = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}  # only c2 active: none eligible
     result = sampler.sample(candidate_mask)
     for tensor in result.values():
         assert not torch.isnan(tensor).any()
@@ -496,15 +482,11 @@ def test_sample_produces_an_all_zero_mask_not_nan_when_the_active_selection_has_
 
 
 def test_sample_returns_an_all_zero_mask_when_every_reachable_node_is_self_excluded() -> None:
-    # Construction only requires some selection in the pool to have an
-    # eligible witness, not every selection. Here every candidate is only
-    # reachable from other candidates, so the one selection where all three
-    # are active self-excludes everything reachable. That degenerate draw
-    # must cleanly produce "no witnesses this round".
+    # Construction needs only some selection to have an eligible witness.
+    # Selecting all three candidates here self-excludes everything reachable.
     sampler = WitnessSampler(
         graph=_fully_self_contained_chain_graph(), candidate_names=["c1", "c2", "c3"], k=0, mode="drop"
     )
-    # all three active -> self-excludes everything reachable
     candidate_mask = {"c1": torch.tensor([1.0]), "c2": torch.tensor([1.0]), "c3": torch.tensor([1.0])}
     result = sampler.sample(candidate_mask)
     for tensor in result.values():
@@ -513,11 +495,9 @@ def test_sample_returns_an_all_zero_mask_when_every_reachable_node_is_self_exclu
 
 
 def test_sample_indexes_the_candidate_axis_under_an_enclosing_plate() -> None:
-    # Mirrors CausalCandidateSampler's own test for the same property: the
-    # candidate axis is always last, so an outer plate's leading batch dims
-    # must survive untouched. candidate_mask is 3D here to simulate what it
-    # would look like coming from a CausalCandidateSampler.sample() called
-    # under the same outer plate.
+    # As in CausalCandidateSampler's test: the candidate axis is last, so an
+    # outer plate's leading dims must survive. candidate_mask has the shape
+    # CausalCandidateSampler.sample() gives under the same plate.
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
     candidate_mask = {"c": torch.ones(3, 5)}  # (outer=3, draws=5)
@@ -547,10 +527,9 @@ def _run_worlds(
     witness_masks: dict[str, torch.Tensor],
     num_samples: int,
 ) -> torch.Tensor:
-    """Intervene on every candidate and witness site, gated by their own masks.
+    """Intervene on every candidate and witness site, gated by their masks.
 
-    Candidates and witnesses get distinct action values (``ACT_CANDIDATE`` vs
-    ``ACT_WITNESS``) so a world's output pins down which sites actually fired.
+    ``ACT_CANDIDATE`` and ``ACT_WITNESS`` differ, so a world's output shows which sites fired.
 
     :return: ``(num_samples + 1,)``: index 0 is the factual world, 1.. are
         the scenarios.
@@ -576,13 +555,9 @@ def _run_worlds(
 
 
 def test_witness_mask_drives_a_batched_intervention_and_gradient_reaches_witness_and_candidate_logits() -> None:
-    """The whole point of a *learnable* witness sampler: a loss on the intervened
-    model output must reach both ``WitnessSampler.logits`` and, through
-    eligibility, the upstream ``CausalCandidateSampler.logits`` that produced
-    ``candidate_mask``.
-
-    Mirrors ``test_candidates.py``'s ``test_mask_drives_a_batched_intervention_and_gradient_reaches_logits``,
-    extended to chain a real candidate sampler into the witness sampler.
+    """The loss must reach ``WitnessSampler.logits`` and, through eligibility, the
+    upstream ``CausalCandidateSampler.logits``. Extends ``test_candidates.py``'s
+    ``test_mask_drives_a_batched_intervention_and_gradient_reaches_logits``.
     """
     num_samples = 6
     graph = _two_candidate_graph()  # c1 -> w1, w2 ; c2 -> w3, w4, w5
@@ -596,8 +571,7 @@ def test_witness_mask_drives_a_batched_intervention_and_gradient_reaches_witness
 
     worlds = _run_worlds(candidate_masks, witness_masks, num_samples)
 
-    # The interventions have to actually land, or the gradients below would be
-    # flowing through a no-op and the test would pass for the wrong reason.
+    # Without a real intervention the gradient checks below would pass through a no-op.
     assert not torch.allclose(worlds[1:], worlds[0].expand(num_samples))
 
     (witness_grad,) = torch.autograd.grad(worlds[1:].sum(), witness_sampler.logits, retain_graph=True)
@@ -609,10 +583,7 @@ def test_witness_mask_drives_a_batched_intervention_and_gradient_reaches_witness
 
 
 def test_witness_float_mask_matches_a_bool_mask_on_the_forward_pass() -> None:
-    """Handing chirho the float witness mask changes nothing observable.
-
-    Mirrors ``test_candidates.py``'s ``test_float_mask_matches_a_bool_mask_on_the_forward_pass``.
-    """
+    """The witness version of ``test_candidates.py``'s ``test_float_mask_matches_a_bool_mask_on_the_forward_pass``."""
     num_samples = 6
     graph = _two_candidate_graph()
     pyro.set_rng_seed(0)
@@ -637,10 +608,8 @@ def test_witness_float_mask_matches_a_bool_mask_on_the_forward_pass() -> None:
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_sample_stays_on_device(device: str) -> None:
-    """.to(device) must move self.logits and the graph-derived registered
-    buffers (downstream_indicator, is_self), and every returned mask must land
-    on that same device: a buffer that stayed a plain (non-registered) tensor
-    attribute would silently keep the wrong device here."""
+    """downstream_indicator and is_self must be registered buffers; a plain tensor
+    attribute would not move with .to(device)."""
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(
         graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop"
@@ -657,10 +626,8 @@ def test_sample_stays_on_device(device: str) -> None:
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_sample_gradient_reaches_upstream_candidate_logits_on_device(device: str) -> None:
-    """Same claim as test_sample_gradient_reaches_upstream_candidate_logits, with
-    both samplers and the candidate mask moved to `device`: the eligibility
-    computation (candidate_mask @ downstream_indicator, etc.) must not silently
-    fall back to CPU tensors partway through."""
+    """The eligibility matmuls (candidate_mask @ downstream_indicator) must not
+    fall back to CPU partway."""
     pyro.set_rng_seed(0)
     graph = _two_candidate_graph()
     causal_sampler = CausalCandidateSampler(candidate_names=["c1", "c2"], k=1).to(device)
@@ -683,15 +650,14 @@ def test_sample_gradient_reaches_upstream_candidate_logits_on_device(device: str
 
 
 def test_downstream_indicator_and_is_self_are_bool_dtype() -> None:
-    """Buffers should use torch.bool to reduce storage."""
+    """torch.bool buffers save storage."""
     sampler = WitnessSampler(graph=_two_candidate_graph(), candidate_names=["c1", "c2"], k=1, mode="drop")
     assert sampler.downstream_indicator.dtype == torch.bool
     assert sampler.is_self.dtype == torch.bool
 
 
 def test_sample_output_equal_before_and_after_bool_dtype_change() -> None:
-    """Values must be torch.equal before/after the dtype change, since bools
-    {False, True} cast losslessly to/from {0., 1.}."""
+    """bools cast losslessly to and from {0., 1.}, so float buffers give equal masks."""
     graph = _two_candidate_graph()
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="drop")
 
@@ -700,16 +666,14 @@ def test_sample_output_equal_before_and_after_bool_dtype_change() -> None:
         "c2": torch.tensor([0.0, 1.0, 1.0]),
     }
 
-    # Save original bool buffers for comparison baseline.
     downstream_indicator_bool = sampler.downstream_indicator.clone()
     is_self_bool = sampler.is_self.clone()
 
-    # Run with bool buffers (current implementation).
     pyro.set_rng_seed(42)
     result_bool = sampler.sample(candidate_mask)
     witness_mask_bool = torch.stack([result_bool[w] for w in sampler.witness_names], dim=-1)
 
-    # float32 baseline, converted from the bool buffers, for comparison.
+    # float32 baseline from the same buffers.
     downstream_indicator_float = downstream_indicator_bool.float()
     is_self_float = is_self_bool.float()
     sampler.register_buffer("downstream_indicator", downstream_indicator_float, persistent=False)
@@ -723,20 +687,13 @@ def test_sample_output_equal_before_and_after_bool_dtype_change() -> None:
     sampler.register_buffer("downstream_indicator", downstream_indicator_bool, persistent=False)
     sampler.register_buffer("is_self", is_self_bool, persistent=False)
 
-    # Verify outputs are bitwise identical: the dtype change must not alter
-    # which witness gets which value, nor the numeric precision.
     assert torch.equal(witness_mask_bool, witness_mask_float)
 
 
 def test_sample_gradient_equal_before_and_after_bool_dtype_change() -> None:
-    """Companion to test_sample_output_equal_before_and_after_bool_dtype_change:
-    the bool buffers are cast to the candidate mask's own dtype
-    (``.to(stacked.dtype)``) before the matmuls that consume them, so
-    gradient flow through candidate_mask/logits must be bit-identical to a
-    float32 buffer used directly: the dtype change is retention-only,
-    never a numerics or autograd-path change. Two independently-constructed
-    samplers (not one sampler with its buffer swapped mid-test) so each
-    gets its own graph and gradients don't accumulate across the two calls.
+    """The bool buffers are cast to the mask's dtype (``.to(stacked.dtype)``) before
+    the matmuls, so gradients must equal those of float32 buffers. Two samplers
+    keep the two graphs and their gradients apart.
     """
     graph = _two_candidate_graph()
 
@@ -776,17 +733,14 @@ def test_sample_gradient_equal_before_and_after_bool_dtype_change() -> None:
 
 
 def test_witness_mask_clone_prevents_full_storage_retention() -> None:
-    """A single retained witness-mask reference should not keep the full
-    witness_mask (..., N, W) tensor's storage alive. Test that dropping all
-    references except one element's clone actually frees the parent storage."""
+    """Each returned mask is a clone, so keeping one does not keep the full
+    (..., N, W) witness_mask storage alive."""
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
     candidate_mask = {"c": torch.ones(5)}
 
     result = sampler.sample(candidate_mask)
 
-    # Each result[name] is a clone, so it must own only the narrow storage for
-    # that single witness mask, not the full (5, 3) witness_mask's storage.
     w1_result = result["w1"]
     assert w1_result.shape == (5,)
 
@@ -796,7 +750,6 @@ def test_witness_mask_clone_prevents_full_storage_retention() -> None:
 
 
 def test_witness_mask_values_remain_differentiable_after_clone() -> None:
-    """Verify that .clone() preserves the autograd graph so gradients still flow."""
     pyro.set_rng_seed(0)
     sampler = WitnessSampler(graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=1, mode="drop")
     candidate_mask = {"c": torch.ones(4)}
@@ -825,9 +778,8 @@ def test_keep_mode_only_activates_eligible_witnesses() -> None:
     assert only_c1["w1"].item() == 1.0
     assert only_c1["w2"].item() == 0.0
 
-    # Both candidates active: both w1 and w2 are eligible, but k=1 must still cap
-    # the kept count at 1. That is what mode="keep" is specifically built to do
-    # differently from mode="drop" at k=0, which would keep both.
+    # With both candidates active w1 and w2 are eligible, and k=1 caps the kept
+    # count at 1. mode="drop" at k=0 would keep both.
     pyro.set_rng_seed(0)
     both_active = sampler.sample({"c1": torch.tensor([1.0]), "c2": torch.tensor([1.0])})
     kept = both_active["w1"].item() + both_active["w2"].item()
@@ -837,17 +789,15 @@ def test_keep_mode_only_activates_eligible_witnesses() -> None:
 def test_keep_mode_never_activates_a_self_active_candidate() -> None:
     sampler = WitnessSampler(graph=_candidate_chain_graph(), candidate_names=["c1", "c2"], k=3, mode="keep")
     result = sampler.sample({"c1": torch.tensor([1.0]), "c2": torch.tensor([1.0])})
-    # c2 is a candidate AND a witness_names entry; both active this world. Self-exclusion
-    # must still zero it out even though mode="keep" would otherwise select every eligible site.
+    # c2 is a candidate and a witness, active here. Self-exclusion zeroes it
+    # although k=3 would keep every eligible site.
     assert result["c2"].item() == 0.0
 
 
 def test_keep_mode_degrades_gracefully_when_eligible_count_is_below_k() -> None:
-    """Unlike mode="drop", mode="keep" needs no rescue: k=5 against a world with
-    only 3 eligible witnesses (the other 2 belong to the inactive candidate)
-    just activates those 3, leaving no empty or invalid mask. k=5 is still within
-    construction's 0 <= k <= len(witness_names) bound: the 5-node pool is the
-    union of both candidates' reach, only one of which is active this world."""
+    """k=5 in a world with 3 eligible witnesses activates those 3, so mode="keep"
+    needs no rescue. k=5 passes construction because the 5-node pool is the
+    union of both candidates' reach."""
     sampler = WitnessSampler(graph=_two_candidate_graph(), candidate_names=["c1", "c2"], k=5, mode="keep")
     result = sampler.sample({"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])})
     stacked = torch.stack(list(result.values()), dim=-1)
@@ -857,8 +807,7 @@ def test_keep_mode_degrades_gracefully_when_eligible_count_is_below_k() -> None:
 
 
 def test_keep_mode_block_excludes_named_nodes() -> None:
-    # block removes w2 from the pool entirely (unlike ineligibility, which only
-    # zeroes its mask). It never appears in witness_names or the sample() result.
+    # block removes w2 from the pool; ineligibility would only zero its mask.
     sampler = WitnessSampler(
         graph=_single_candidate_three_witnesses_graph(), candidate_names=["c"], k=2, mode="keep", block=["w2"]
     )
@@ -879,9 +828,8 @@ def test_do_on_the_keep_scores_site_pins_which_witness_is_kept() -> None:
 
 
 def test_keep_mode_gives_consistent_witness_count_across_candidates_with_different_reach() -> None:
-    """The motivating case: c1 reaches 2 witnesses, c2 reaches 3; mode="drop"
-    with one shared k would leave a DIFFERENT number active per candidate;
-    mode="keep" keeps it constant."""
+    """c1 reaches 2 witnesses and c2 reaches 3, so mode="drop" with one k would
+    leave a different count active per candidate."""
     pyro.set_rng_seed(0)
     graph = _two_candidate_graph()  # c1 -> w1, w2 ; c2 -> w3, w4, w5
     sampler = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="keep")
@@ -916,7 +864,7 @@ def test_keep_mode_produces_an_all_zero_mask_not_nan_when_the_active_selection_h
         k=1,
         mode="keep",
     )
-    candidate_mask = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}  # only c2 active -> zero eligible
+    candidate_mask = {"c1": torch.tensor([0.0]), "c2": torch.tensor([1.0])}  # only c2 active: none eligible
     result = sampler.sample(candidate_mask)
     for tensor in result.values():
         assert not torch.isnan(tensor).any()
@@ -931,14 +879,12 @@ def test_keep_mode_at_k_equals_zero_activates_nothing() -> None:
 
 
 class TestConditionalWitnessSampler:
-    """Preferences built from the active candidates rather than one fixed vector.
+    """Witness preferences computed from the active candidates.
 
-    The plain sampler averages over every candidate combination it will see.
-    This one reads a compatibility between each active candidate and each
-    witness, which is what "a witness relative to this candidate set" needs.
-
-    ``_two_candidate_graph`` gives c1 and c2 disjoint reach, so a preference
-    that moves with the active candidate is visible directly.
+    The plain sampler learns one preference vector over every candidate
+    combination. This one scores a compatibility between each active candidate
+    and each witness. ``_two_candidate_graph`` gives c1 and c2 disjoint reach,
+    so a preference that changes with the active candidate shows directly.
     """
 
     @staticmethod
@@ -967,7 +913,6 @@ class TestConditionalWitnessSampler:
             self._sampler(rank=0)
 
     def test_two_candidate_sets_get_different_preferences(self) -> None:
-        """The capacity the class exists to add."""
         sampler = self._sampler()
         self._spread(sampler)
         rows = sampler._logits_for(torch.tensor([[1.0, 0.0], [0.0, 1.0]]))
@@ -979,8 +924,6 @@ class TestConditionalWitnessSampler:
         assert torch.allclose(sampler._logits_for(torch.zeros(1, 2))[0], sampler.logits)
 
     def test_a_candidate_that_cannot_reach_a_witness_does_not_move_it(self) -> None:
-        """A witness's preference is built only from candidates whose ablation
-        it could witness."""
         sampler = self._sampler()
         self._spread(sampler)
         row = sampler._logits_for(torch.tensor([[0.0, 1.0]]))[0].detach()
@@ -990,7 +933,7 @@ class TestConditionalWitnessSampler:
                 assert row[j].item() == pytest.approx(sampler.logits[j].item())
 
     def test_masks_still_obey_eligibility(self) -> None:
-        """The embeddings decide preference, never which sites are allowed."""
+        """The embeddings set preference only; eligibility decides which sites are allowed."""
         sampler = self._sampler(k=5)  # the whole pool, so eligibility is the only filter
         self._spread(sampler, scale=3.0)
         masks = sampler.sample({"c1": torch.tensor([1.0, 0.0]), "c2": torch.tensor([0.0, 1.0])})
@@ -1021,8 +964,7 @@ class TestConditionalWitnessSampler:
         assert all(any(p is q for q in params) for p in expected)
 
     def test_parameter_count_is_linear_not_quadratic(self) -> None:
-        """Parameter count scales linearly with pool size, not quadratically:
-        the payoff of a low-rank compatibility."""
+        """A rank-4 compatibility needs 4 * (candidates + witnesses) parameters."""
         sampler = self._sampler(rank=4)
         learned = sum(p.numel() for p in (sampler.candidate_embedding, sampler.witness_embedding))
         assert learned == 4 * (len(sampler.candidate_names) + len(sampler.witness_names))
@@ -1035,9 +977,7 @@ class TestConditionalWitnessSampler:
 def _uneven_depth_graph() -> nx.DiGraph:
     """``shallow`` reaches four sites, ``deep`` reaches one.
 
-    The asymmetry an absolute ``k`` cannot handle: a single ``k`` pins all of
-    ``deep``'s reach and a quarter of ``shallow``'s, so the two candidates are
-    never measured under the same condition.
+    A single absolute ``k`` pins all of ``deep``'s reach and a quarter of ``shallow``'s.
     """
     return nx.DiGraph([("shallow", "w1"), ("w1", "w2"), ("w2", "w3"), ("w3", "w4"), ("deep", "w4")])
 
@@ -1088,18 +1028,15 @@ def test_fraction_zero_pins_nothing() -> None:
 
 
 def test_a_share_is_the_same_proportion_at_both_depths() -> None:
-    """What an absolute k cannot do: half of four and half of one, not one of each."""
+    """Half of four and half of one; an absolute k would pin one of each."""
     sampler = _fraction_sampler((0.5,))
     assert torch.equal(_held_counts(sampler, "shallow", 6), torch.full((6,), 2.0))
     assert torch.equal(_held_counts(sampler, "deep", 6), torch.ones(6))
 
 
 def test_a_positive_share_never_rounds_away_to_nothing() -> None:
-    """A world reaching one site pins it at any positive share.
-
-    round(0.1 * 1) is 0, and letting that stand would put every deep candidate
-    back in the unpinned regime at all but the top rung.
-    """
+    """round(0.1 * 1) is 0, which would leave every deep candidate unpinned at
+    all but the top rung."""
     assert torch.equal(_held_counts(_fraction_sampler((0.1,)), "deep", 5), torch.ones(5))
     assert torch.equal(_held_counts(_fraction_sampler((0.0,)), "deep", 5), torch.zeros(5))
 
@@ -1112,11 +1049,9 @@ def test_each_world_draws_its_own_rung() -> None:
 
 
 def test_the_rung_draw_does_not_depend_on_which_candidates_are_active() -> None:
-    """The point of a drawn share: pin-count independent of the candidate set.
-
-    Absolute eligibility is a descendant of the candidate draw, so a score
-    cannot integrate over it. The rung is not, so the same rung sequence appears
-    whichever candidate is switched on.
+    """Absolute eligibility is a descendant of the candidate draw, so a score
+    cannot integrate over it. The rung is not, so the same rungs appear
+    whichever candidate is on.
     """
     sampler = _fraction_sampler((0.0, 0.5, 1.0))
     rungs = []

@@ -1,8 +1,4 @@
-"""Fixtures for Llama 3.1 8B smoke tests.
-
-Session-scoped fixtures load the real pretrained checkpoint once per worker.
-Mirrors the pattern in ``tests/conftest.py`` for GPT-2 and
-``tests/samplers/conftest.py`` for the sampler integration tests.
+"""Fixtures for Llama 3.1 8B smoke tests, loaded once per worker.
 
 Every test module in this directory should carry::
 
@@ -35,9 +31,10 @@ def _llama_device() -> str:
 
 @pytest.fixture(scope="module")
 def llama_pci(llama_tokenizer, stock_llama, llama_ioi_datasets):
-    """A PCI instance over the real Llama 3.1 8B on IOI, with a pool of late-layer
-    heads. No deepcopy: the 8B model is too large to duplicate on a 24GB card.
-    PCI's rank-agnostic patch is idempotent, so sharing the session fixture is safe.
+    """PCI over the real Llama 3.1 8B on IOI, with a pool of late-layer heads.
+
+    No deepcopy: the 8B model does not fit twice on a 24GB card. PCI's
+    rank-agnostic patch is idempotent, so sharing the session fixture is safe.
     """
     model = stock_llama
     clean, alternative = llama_ioi_datasets

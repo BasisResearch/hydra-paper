@@ -30,10 +30,7 @@ def test_query_constructs_with_valid_fields() -> None:
 
 
 def test_query_normalizes_sequence_fields_to_tuples() -> None:
-    """frozen=True promises immutability; storing whatever sequence type the
-    caller passed (typically a mutable list) would leave that promise, and
-    hashability, entirely up to the caller's own choice, not the dataclass's
-    guarantee."""
+    """Storing the caller's list would leave a frozen Query mutable and unhashable."""
     query = Query(**_valid_query_kwargs())
     assert isinstance(query.i_s, tuple)
     assert isinstance(query.i_n, tuple)
@@ -98,9 +95,7 @@ def test_query_rejects_empty_target_tokens_row() -> None:
 
 
 def test_query_rejects_a_flat_target_tokens_sequence() -> None:
-    """A bare str is itself iterable (as its own characters), so passing a
-    flat Sequence[str] where a per-pair Sequence[Sequence[str]] is expected
-    must raise clearly, not silently split each row into characters."""
+    """A str is iterable, so a flat Sequence[str] would be split into characters."""
     kwargs = _valid_query_kwargs()
     kwargs["target_tokens"] = ["tok0", "tok1"]
     with pytest.raises(ValueError, match="flat sequence of strings"):
@@ -108,10 +103,9 @@ def test_query_rejects_a_flat_target_tokens_sequence() -> None:
 
 
 def test_query_allows_overlapping_candidates_and_witnesses() -> None:
-    """A site can be downstream of another candidate (and so a legitimate
-    witness) while also being a candidate in its own right. Which role it
-    plays in a given world is a per-row mask choice, not something Query
-    resolves, so the pools are allowed to overlap."""
+    """A candidate downstream of another candidate is also a valid witness.
+
+    The per-row masks pick its role in each world."""
     kwargs = _valid_query_kwargs()
     shared_site = kwargs["candidates"][0]
     kwargs["witnesses"] = [shared_site, "blocks.1.mlp.c_proj:out"]
@@ -144,11 +138,8 @@ def test_sample_result_constructs_with_valid_fields() -> None:
 
 
 def test_sample_result_equality_is_by_identity_and_does_not_raise() -> None:
-    """The dataclass-generated __eq__ would compare fields via tuple equality,
-    and tensor1 == tensor2 on a multi-element tensor returns an elementwise
-    bool tensor rather than one bool. The tuple comparison then raises
-    trying to coerce it. eq=False falls back to identity comparison instead,
-    same as any object with no custom __eq__."""
+    """A generated __eq__ compares field tuples, and multi-element tensors give
+    elementwise results that raise when coerced to bool. eq=False uses identity."""
     kwargs = _valid_sample_result_kwargs()
     a = SampleResult(**kwargs)
     b = SampleResult(**kwargs)
@@ -186,8 +177,7 @@ def test_sample_result_rejects_logits_batch_size_mismatching_query() -> None:
 
 
 def test_sample_result_rejects_vocab_smaller_than_target_tokens() -> None:
-    # target_logits is meant to be a column slice of logits, so a vocabulary
-    # narrower than the target set cannot possibly be consistent with it.
+    # target_logits is a column slice of logits, so the vocabulary must cover the targets.
     kwargs = _valid_sample_result_kwargs()
     kwargs["logits"] = torch.zeros(3, 2, 1)  # vocab of 1, but 2 target tokens
     with pytest.raises(ValueError, match="smaller than the number of target"):
@@ -254,9 +244,7 @@ def test_sample_result_rejects_non_floating_indicator_tensor() -> None:
 
 
 def test_sample_result_rejects_bool_indicator_tensor() -> None:
-    """A bool mask can't carry a gradient back to a learnable sampler's
-    logits. Straight-through masks must stay float, never detached to
-    bool."""
+    """A bool mask carries no gradient to a learnable sampler's logits."""
     kwargs = _valid_sample_result_kwargs()
     kwargs["candidate_indicators"] = {
         "blocks.0.attn.c_proj:in": torch.tensor([False, True, True]),
@@ -266,8 +254,7 @@ def test_sample_result_rejects_bool_indicator_tensor() -> None:
 
 
 def test_sample_result_rejects_trace_without_bwc() -> None:
-    """bwc cannot be reconstructed from trace alone: see the SampleResult
-    docstring's note on why the two fields must travel together."""
+    """bwc cannot be reconstructed from trace; see the SampleResult docstring."""
     kwargs = _valid_sample_result_kwargs()
     kwargs["trace"] = Trace()
     with pytest.raises(ValueError, match="trace and bwc must both be set"):
@@ -282,9 +269,7 @@ def test_sample_result_rejects_bwc_without_trace() -> None:
 
 
 def test_sample_result_accepts_a_subsampled_pair_indices() -> None:
-    """A sampler that only ran a subset of a larger harvested pool this call
-    attaches which rows of query.i_s/i_n that subset came from. query itself
-    keeps describing the whole pool, unchanged."""
+    """pair_indices names the rows of query.i_s/i_n a subsampled call used; query keeps the whole pool."""
     kwargs = _valid_sample_result_kwargs()
     kwargs["logits"] = torch.zeros(3, 1, 6)
     kwargs["target_logits"] = torch.zeros(3, 1, 2)
@@ -337,9 +322,7 @@ def test_sample_result_rejects_pair_indices_with_more_than_two_dims() -> None:
 
 
 def test_sample_result_accepts_pair_indices_as_a_bare_tensor() -> None:
-    """1D pair_indices need not be a plain Python sequence: a caller
-    handing back a tensor directly (e.g. from torch.randperm) must work
-    exactly like the equivalent list."""
+    """A 1D tensor, e.g. from torch.randperm, works like the equivalent list."""
     kwargs = _valid_sample_result_kwargs()
     kwargs["logits"] = torch.zeros(3, 1, 6)
     kwargs["target_logits"] = torch.zeros(3, 1, 2)
@@ -363,8 +346,7 @@ def test_sample_result_accepts_2d_pair_indices_one_row_per_world() -> None:
 
 
 def test_sample_result_allows_duplicate_pair_indices_across_different_worlds() -> None:
-    """Different worlds routinely reuse the same pairs: only duplicates
-    WITHIN one world's own row are forbidden."""
+    """Only duplicates within one world's row are forbidden."""
     kwargs = _valid_sample_result_kwargs()
     kwargs["pair_indices"] = torch.tensor([[0, 1], [0, 1], [0, 1]])
     SampleResult(**kwargs)  # must not raise
@@ -378,9 +360,7 @@ def test_sample_result_rejects_2d_pair_indices_with_duplicates_within_a_world() 
 
 
 def test_sample_result_rejects_2d_pair_indices_wrong_n_worlds() -> None:
-    """The 2D shape's first dim must equal n_worlds exactly, broadcastable
-    or not. A mismatch here means pair_indices was built for
-    a different-sized batch of worlds than logits actually holds."""
+    """The first dim of 2D pair_indices must equal n_worlds exactly, even when it would broadcast."""
     kwargs = _valid_sample_result_kwargs()  # n_worlds=3
     kwargs["pair_indices"] = torch.tensor([[0, 1], [1, 0]])  # only 2 rows
     with pytest.raises(ValueError, match="must match n_worlds"):
@@ -401,9 +381,9 @@ def test_sample_result_rejects_out_of_range_2d_pair_indices() -> None:
 
 
 def _chunk(query: Query, *, n_worlds: int, candidate_value: float, pair_indices=None) -> SampleResult:
-    """A minimal, internally-consistent one-candidate/one-witness chunk over
-    ``query``'s 2-pair pool: every field filled with a distinct, easily
-    traceable value so concat() ordering can be checked precisely."""
+    """A one-candidate, one-witness chunk over ``query``'s 2-pair pool.
+
+    Every field holds a distinct value, so concat() ordering can be checked."""
     if pair_indices is None:
         batch_size = 2
     else:
@@ -442,9 +422,7 @@ def test_concat_of_a_single_chunk_reproduces_it() -> None:
 
 
 def test_concat_broadcasts_shared_1d_pair_indices_to_one_row_per_world() -> None:
-    """A chunk's own pair_indices is shared across every world IN THAT
-    CHUNK: concat() must broadcast it out to one row per world, not
-    concatenate the raw 1D arrays end to end."""
+    """A chunk's 1D pair_indices applies to every world in that chunk."""
     query = Query(**_valid_query_kwargs())
     chunk_a = _chunk(query, n_worlds=2, candidate_value=0.0, pair_indices=[0])
     chunk_b = _chunk(query, n_worlds=3, candidate_value=1.0, pair_indices=[1])
@@ -478,8 +456,7 @@ def test_concat_rejects_an_empty_list() -> None:
 
 
 def test_concat_rejects_chunks_with_different_queries() -> None:
-    """Concatenating results scored against different pools would silently
-    mislabel rows: every chunk must share the exact same query."""
+    """Results scored against different pools would mislabel rows."""
     query = Query(**_valid_query_kwargs())
     other_kwargs = _valid_query_kwargs()
     other_kwargs["i_s"] = ["a different factual sentence one", "a different factual sentence two"]
@@ -506,13 +483,7 @@ def test_sample_result_rejects_wrong_target_logits_n_targets() -> None:
 
 
 def test_sample_result_holds_real_chirho_worlds() -> None:
-    """Build a small batch of paired (i_s, i_n) worlds by hand on a toy model,
-    package the outcome into a SampleResult, and confirm it validates.
-
-    This is the one place proving the Query/SampleResult shape fits genuine
-    ChiRho `do()` computation, even though no general-purpose sampler exists
-    yet to produce SampleResults directly.
-    """
+    """Paired (i_s, i_n) worlds built by hand with ChiRho `do()` on a toy model validate as a SampleResult."""
     torch.manual_seed(0)
     embed_dim, seq_len, batch_size = 8, 3, 2
     model = ToyGPT(embed_dim=embed_dim, num_heads=2, num_layers=2)
@@ -545,13 +516,9 @@ def test_sample_result_holds_real_chirho_worlds() -> None:
     factual = [harvest(i_s_inputs[k]) for k in range(batch_size)]
     alternative = [harvest(i_n_inputs[k]) for k in range(batch_size)]
 
-    # A candidate forced to its i_n-harvested value is the sufficiency half of
-    # the pattern; a witness is never forced to i_n at all. Selected pins it
-    # back to its own i_s-harvested (clean) value, the necessity half, and
-    # unselected omits it from actions entirely so it floats free, propagating
-    # whatever the candidate's forcing produced upstream of it. This is the
-    # same rule hydra.samplers.llm.LLMSampler.sample_with_candidates uses,
-    # spelled out by hand on plain do() in place of a masked BatchedAction.
+    # A candidate is forced to its i_n value (sufficiency). A selected witness
+    # is pinned to its i_s value (necessity); an unselected one is left out
+    # of the actions. LLMSampler.sample_with_candidates uses the same rule.
     world_patterns = [
         (False, False),  # all-factual: reproduces the untouched pass
         (True, False),  # candidate forced to alternative, witness floats free
@@ -596,21 +563,17 @@ def test_sample_result_holds_real_chirho_worlds() -> None:
     assert result.vocab_size == vocab_size
     assert result.logits.shape == (3, 2, vocab_size)
     assert result.target_logits.shape == (3, 2, 2)
-    # The dataclass cannot check this itself (it has no token-id mapping), so
-    # pin the intended relationship here: target_logits is a column slice.
+    # SampleResult has no token-id mapping, so the column slice is checked here.
     assert torch.equal(result.target_logits, result.logits[..., target_token_ids])
 
-    # World 0 is all-factual (no do() overrides differ from the untouched pass), so it must
-    # reproduce a plain forward pass exactly. Worlds 1 and 2 force a real do() intervention on
-    # the candidate, so their logits must diverge from world 0. If they didn't,
-    # the do() plumbing would be silently doing nothing.
+    # World 0 is all-factual, so it must match a plain forward pass exactly.
+    # Worlds 1 and 2 force the candidate, so their logits must differ from it.
     plain_target_logits = torch.stack(
         [lm_head(model(i_s_inputs[k])[0, -1])[target_token_ids] for k in range(batch_size)]
     )
     assert torch.allclose(result.target_logits[0], plain_target_logits, atol=1e-5)
     assert not torch.allclose(result.target_logits[1], result.target_logits[0], atol=1e-5)
     assert not torch.allclose(result.target_logits[2], result.target_logits[0], atol=1e-5)
-    # World 1 (witness floats free) vs world 2 (witness pinned back to clean) must
-    # also differ: witness_site is downstream of candidate_site, so pinning
-    # it is a real necessity-test intervention alongside the candidate's forcing.
+    # witness_site is downstream of candidate_site, so world 1 (witness free)
+    # and world 2 (witness pinned to clean) must differ too.
     assert not torch.allclose(result.target_logits[1], result.target_logits[2], atol=1e-5)
