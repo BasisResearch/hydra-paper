@@ -19,6 +19,13 @@ test_notebooks: FORCE
 test_experiments_smoke: FORCE
 	./scripts/test_experiment_smoke.sh
 
+# two at a time: each GPT-2 pipeline run needs about 2 GB
+golden: FORCE
+	uv run pytest -o addopts="" tests/golden -n 2
+
+smoke: FORCE
+	uv run pytest -o addopts="" experiments/smoke -n 2
+
 coverage: FORCE
 	xdg-open tests/coverage/index.html
 
@@ -27,4 +34,4 @@ install-hooks:
 
 FORCE:
 
-.PHONY: lint format test test_fast test_notebooks test_experiments_smoke coverage install-hooks
+.PHONY: lint format test test_fast test_notebooks test_experiments_smoke golden smoke coverage install-hooks

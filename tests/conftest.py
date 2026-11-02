@@ -35,6 +35,11 @@ from hydra.models.qwen2 import make_rank_agnostic as qwen2_make_rank_agnostic
 from hydra.models.qwen3 import make_rank_agnostic as qwen3_make_rank_agnostic
 from tests.wrapper.models import TwoLayerModel
 
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--update-goldens", action="store_true", help="rewrite tests/golden/data instead of comparing")
+
+
 DEVICES = (
     ["cpu"] + (["cuda"] if torch.cuda.is_available() else []) + (["mps"] if torch.backends.mps.is_available() else [])
 )
