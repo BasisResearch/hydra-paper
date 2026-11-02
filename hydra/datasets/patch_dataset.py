@@ -1,4 +1,4 @@
-"""Abstract base class for paired prompt datasets used in causal patching experiments."""
+"""Base class for the paired prompt datasets."""
 
 from __future__ import annotations
 
@@ -11,13 +11,9 @@ from transformers import AutoTokenizer
 
 
 class PatchDataset(ABC):
-    """Contract shared by all paired prompt datasets.
+    """One side, clean or alternative, of a paired prompt dataset.
 
-    Every concrete dataset exposes a clean and an alternative (patch) side.
-    Both sides satisfy this contract so that experiment code and PCI samplers
-    can swap datasets without modification.
-
-    Concrete subclasses must set these instance attributes in ``__init__``:
+    Subclasses set these attributes in ``__init__``:
 
     :ivar N: Number of prompt pairs.
     :ivar sentences: Prefix strings with the answer token stripped, one per
@@ -28,13 +24,10 @@ class PatchDataset(ABC):
         each prompt.
     :ivar incorrect_tokenIDs: Vocabulary ID of the incorrect / counterfactual
         answer token for each prompt.
-    :ivar records: The list ``__len__`` and ``__getitem__`` slice over. Named
-        ``records`` here for the base implementation; a subclass that gives
-        this list a more specific public name (:class:`~hydra.datasets.ioi_dataset.IOIDataset`'s
-        ``prompts``, say) sets ``records`` as an alias to it.
-    :ivar _ctor_kwargs: Every ``__init__`` keyword argument besides the
-        records list itself, so :meth:`__getitem__` can rebuild the same
-        concrete type over a slice.
+    :ivar records: The list ``__len__`` and ``__getitem__`` slice over. A
+        subclass with its own name for it (``IOIDataset.prompts``) aliases it.
+    :ivar _ctor_kwargs: The ``__init__`` keyword arguments other than the
+        records, so :meth:`__getitem__` can rebuild the same class over a slice.
     """
 
     N: int
@@ -52,12 +45,7 @@ class PatchDataset(ABC):
         return self.N
 
     def __getitem__(self, key: int | slice) -> PatchDataset:
-        """Slice ``records`` and rebuild the same concrete type over the subset.
-
-        Relies on every subclass populating ``records`` and ``_ctor_kwargs``
-        in ``__init__`` (see the class docstring); the reconstruction itself
-        is then identical across subclasses, so it lives here once.
-        """
+        """The same dataset class, rebuilt over ``records[key]``."""
         sliced = self.records[key]
         if isinstance(sliced, dict):
             sliced = [sliced]
@@ -65,7 +53,7 @@ class PatchDataset(ABC):
 
     @staticmethod
     def default_tokenizer(name: str = "gpt2"):
-        """Fetch a tokenizer with a pad token set, for datasets built without one."""
+        """The ``name`` tokenizer, with its pad token set to EOS."""
         tokenizer = AutoTokenizer.from_pretrained(name)
         tokenizer.pad_token = tokenizer.eos_token
         return tokenizer
@@ -81,12 +69,8 @@ class PatchDataset(ABC):
     def _end_positions(toks: torch.Tensor, tokenizer) -> torch.Tensor:
         """Index of the last non-pad token in each row of ``toks``.
 
-        Reads off every position that is not the pad id and keeps the last
-        one, so it never needs to know whether a BOS token was prepended: a
-        BOS that happens to share the tokenizer's pad id (GPT-2, where
-        ``bos == eos == pad``) can only produce that collision at position 0,
-        and the last non-pad position is unaffected by anything at the head
-        of the row.
+        Correct with or without a prepended BOS, including GPT-2's, whose BOS
+        id equals its pad id.
         """
         pad_id = tokenizer.pad_token_id
         positions = []
@@ -97,12 +81,7 @@ class PatchDataset(ABC):
 
     @staticmethod
     def _is_single_token(answers: tuple[str, str], tokenizer) -> bool:
-        """True if both answer strings encode to exactly one subword token each.
-
-        Uses ``add_special_tokens=False`` to exclude BOS/EOS tokens that some
-        tokenizers (e.g. Llama-3, Gemma2's SentencePiece) prepend by default,
-        which would otherwise inflate the length and falsely exclude every record.
-        """
+        """True if each answer string is one token, not counting the BOS that Llama-3 and Gemma-2 prepend."""
         first, second = answers
         return (
             len(tokenizer.encode(first, add_special_tokens=False)) == 1
@@ -111,18 +90,11 @@ class PatchDataset(ABC):
 
     @staticmethod
     def _first_content_token(tokenizer, answer: str) -> int:
-        """The id of ``answer``'s first non-whitespace token.
+        """The id of ``answer``'s first token that is not whitespace.
 
-        Tokenizers disagree about where the answer starts. GPT-2 fuses the
-        leading space into one token, so ``" 91"`` is a single id that already
-        carries the number. Qwen splits digits, so ``" 91"`` is ``[" ", "9", "1"]``
-        and taking ``[0]`` would make every arithmetic score a claim about
-        predicting a space. Skipping to the first token with non-whitespace
-        content gives GPT-2 the same id as before and Qwen the leading digit,
-        which is the carry-sensitive one.
-
-        Falls back to the first id when every token is whitespace, which no
-        answer in the bundled data is.
+        GPT-2 encodes ``" 91"`` as one token; Qwen encodes it as
+        ``[" ", "9", "1"]``, where the first token is a space and the answer
+        starts at ``"9"``. If every token is whitespace, the first id.
         """
         ids = tokenizer.encode(answer, add_special_tokens=False)
         return next((i for i in ids if tokenizer.decode([i]).strip()), ids[0])

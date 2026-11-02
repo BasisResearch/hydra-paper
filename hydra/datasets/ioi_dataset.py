@@ -2,7 +2,7 @@
 
 Each prompt names an indirect object (IO) and a subject (S) at a place, and the
 model has to finish it with IO. The ABC control replaces S's second mention
-with a third name, which breaks the coreference the IOI circuit reads.
+with a third name, C.
 """
 
 import random
@@ -169,11 +169,10 @@ IOI_TEMPLATES = BABA_TEMPLATES + ABBA_TEMPLATES
 
 
 def gen_prompts(template, names, N, abc=False):
-    """Generate N prompts by filling a template with random names/places/objects.
+    """N prompts from ``template`` filled with random names, places and objects.
 
-    For IOI (abc=False): [A]=IO, [B]=S. S appears twice (coreference).
-    For ABC (abc=True):  [A]=IO, first [B]=S, second [B]=C (a third name,
-                         breaking the coreference).
+    IOI (``abc=False``): [A]=IO, [B]=S.
+    ABC (``abc=True``): [A]=IO, first [B]=S, second [B]=C.
     """
     k = 3 if abc else 2
     # sample N sets of k distinct names
@@ -218,7 +217,7 @@ def gen_prompts(template, names, N, abc=False):
 
 
 def _get_name_idxs(prompts, tokenizer, idx_types, prepend_bos=False):
-    """Return token-position tensors for each semantic name role."""
+    """Token-position tensor for each name role in ``idx_types``."""
     name_idx_dict = {k: [] for k in idx_types}
 
     for prompt in prompts:
@@ -243,7 +242,7 @@ def _get_name_idxs(prompts, tokenizer, idx_types, prepend_bos=False):
 
 
 def _get_word_idxs(prompts, word_list, tokenizer, prepend_bos=False):
-    """Get the token index of the first word from word_list found in each prompt."""
+    """Token index of a word from ``word_list`` in each prompt; the last occurrence if repeated."""
     idxs = []
     tokenized_words = [tokenizer.decode(tokenizer(word)["input_ids"][0]) for word in word_list]
     for prompt in prompts:
@@ -266,10 +265,10 @@ def _get_word_idxs(prompts, word_list, tokenizer, prepend_bos=False):
 
 
 def _get_idx_dict(prompts, tokenizer, toks, prepend_bos=False, abc=False):
-    """Build a dict mapping semantic roles -> token-position tensors.
+    """Role name to token-position tensor.
 
-    IOI indices: IO, S (first mention), S2 (second mention of S).
-    ABC indices: IO, S (first name in S position), C (different name in S2 position).
+    IOI roles: IO, S (first mention), S2 (second mention of S).
+    ABC roles: IO, S, C (the name in the S2 position).
     """
     if abc:
         idx_types = ["IO", "S", "C"]
@@ -277,11 +276,6 @@ def _get_idx_dict(prompts, tokenizer, toks, prepend_bos=False, abc=False):
         idx_types = ["IO", "S", "S2"]
 
     name_idxs = _get_name_idxs(prompts, tokenizer, idx_types, prepend_bos=prepend_bos)
-    # PatchDataset._end_positions reads the last non-pad position directly, so
-    # it needs no prepend_bos offset. Name lookups re-tokenize the raw text
-    # without the BOS column, so they add the offset back by hand; this works
-    # straight off toks instead. A BOS at position 0 is always the row's head,
-    # never its last non-pad position.
     end_idxs = PatchDataset._end_positions(toks, tokenizer)
     punct_idxs = _get_word_idxs(prompts, [",", "."], tokenizer, prepend_bos=prepend_bos)
 
@@ -329,8 +323,7 @@ class IOIDataset(PatchDataset):
             tokenizer = PatchDataset.default_tokenizer()
         self.tokenizer = tokenizer
 
-        # The last word is the answer the model has to predict, so it never
-        # reaches the tokenizer.
+        # The last word is the answer.
         self.sentences = [" ".join(p["text"].split()[:-1]) for p in self.prompts]
 
         self.toks = PatchDataset._pad_tokenize(self.sentences, self.tokenizer, prepend_bos)
@@ -343,7 +336,7 @@ class IOIDataset(PatchDataset):
             abc=abc,
         )
 
-        # Token IDs for the IO (correct) and S (incorrect) names, used for logit evaluation.
+        # IO is the correct name, S the incorrect one.
         self.correct_tokenIDs = [PatchDataset._first_content_token(self.tokenizer, " " + p["IO"]) for p in self.prompts]
         self.incorrect_tokenIDs = [
             PatchDataset._first_content_token(self.tokenizer, " " + p["S"]) for p in self.prompts
@@ -360,14 +353,10 @@ class IOIDataset(PatchDataset):
 
 
 def make_ioi_dataset(N=500, tokenizer=None, prepend_bos=False, template=None, seed=None):
-    """Return (clean, alternative).
+    """``(clean, alternative)``: IOI prompts over ``NAMES_STAR``, ABC prompts over ``NAMES_PRIME``.
 
-    One random template fills every prompt in both datasets. Pass ``template``
-    to fix the choice and ``seed`` to make the names reproducible.
-
-    clean holds IOI prompts over the 40 names in ``NAMES_STAR``, alternative
-    holds ABC prompts over the 59 in ``NAMES_PRIME``. The two lists are
-    disjoint, so no name appears in both datasets.
+    The name lists are disjoint. One random template fills every prompt in
+    both; pass ``template`` to fix it and ``seed`` to make the names reproducible.
     """
     if seed is not None:
         random.seed(seed)

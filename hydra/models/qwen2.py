@@ -1,9 +1,7 @@
-"""Rank-agnostic Qwen2ForCausalLM for counterfactual (world-dimensioned) inputs.
+"""Rank-agnostic Qwen2ForCausalLM for inputs with ChiRho world dimensions.
 
-Three breakage sites under ChiRho world dims. See :mod:`hydra.models.llama`
-for the shared pattern.  Like Gemma2, ``Qwen2Model.forward`` calls both
-``create_causal_mask`` and ``create_sliding_window_causal_mask``; both are
-wrapped in :func:`_install_world_safe_forward`.  No soft-cap.
+Same three patches as :mod:`hydra.models.llama`. ``Qwen2Model.forward`` also
+calls ``create_sliding_window_causal_mask``, which is wrapped too.
 
 Usage::
 
@@ -36,9 +34,8 @@ __all__ = ["RankAgnosticQwen2Attention", "make_rank_agnostic"]
 class RankAgnosticQwen2Attention(RankAgnosticAttentionMixin, Qwen2Attention):
     """``Qwen2Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
-    Identical structure to :class:`~hydra.models.llama.RankAgnosticLlamaAttention`;
-    ``forward`` is :class:`~hydra.models._world_safe.RankAgnosticAttentionMixin`'s,
-    this class supplies only Qwen2's ``apply_rotary_pos_emb``.
+    As :class:`~hydra.models.llama.RankAgnosticLlamaAttention`, with Qwen2's
+    ``apply_rotary_pos_emb``.
     """
 
     _apply_rotary_pos_emb = staticmethod(_qwen2.apply_rotary_pos_emb)
@@ -48,10 +45,10 @@ register_arch("RankAgnosticQwen2Attention", ARCH_REGISTRY["Qwen2Attention"])
 
 
 def _install_world_safe_forward(qwen2_model: Qwen2Model) -> None:
-    """Patch ``Qwen2Model.forward`` to tolerate leading world dims.
+    """Patch ``Qwen2Model.forward`` to tolerate leading world dims. Idempotent.
 
-    Same position_ids fix as Llama, plus both ``create_causal_mask`` and
-    ``create_sliding_window_causal_mask`` are wrapped.  Idempotent.
+    Llama's ``position_ids`` fix, with both ``create_causal_mask`` and
+    ``create_sliding_window_causal_mask`` wrapped.
 
     :param qwen2_model: A ``Qwen2Model`` instance to patch in place.
     """
@@ -81,8 +78,8 @@ def _install_world_safe_forward(qwen2_model: Qwen2Model) -> None:
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
     """Swap every ``Qwen2Attention`` for the rank-agnostic variant, in place.
 
-    Weight-preserving and idempotent.  Installs world-safe forwards on every
-    ``Qwen2Model`` and ``Qwen2ForCausalLM`` found inside ``model``.
+    Weight-preserving and idempotent. Installs world-safe forwards on every
+    ``Qwen2Model`` and ``Qwen2ForCausalLM`` inside ``model``.
 
     :param model: A Qwen2 model or any module containing ``Qwen2Attention``.
     :returns: The same ``model``, mutated in place.

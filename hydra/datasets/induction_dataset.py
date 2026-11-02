@@ -1,21 +1,14 @@
-"""Induction dataset (repeated random tokens) for mechanistic probing.
+"""Induction dataset of repeated random single-token words.
 
-A prompt is a random block of single-token words repeated, so the model must use
-induction (copying what followed the current token last time it appeared) to
-predict the continuation.  Each record pairs a clean prompt with an alternative
-that differs only in the single flip token at the block boundary::
+A prompt is a random block of words, a flip token, and the block again; the
+answer is the flip token. Each record pairs a clean prompt with an alternative
+that differs only in the flip token::
 
     clean:       "oak map bat ... pen rat hat oak map bat ... pen rat"  ->  " hat"
     alternative: "oak map bat ... pen rat cow oak map bat ... pen rat"  ->  " cow"
 
-Both prompts are correct for themselves and identical except that one flip token,
-so the induction target flips (hat vs cow) while everything else is held fixed.
-Answers are single tokens.
-
-Unlike the file-backed datasets this one is generated (no bundled data), so
-:func:`make_induction_dataset` takes ``n``/``seq_len``/``seed`` and mirrors
-:func:`~hydra.datasets.ioi_dataset.make_ioi_dataset`'s ``(clean, alternative)``
-return, whose ``.sentences`` feed directly into :class:`~hydra.pci.PCI`.
+:func:`make_induction_dataset` generates the records and returns
+``(clean, alternative)``.
 """
 
 from __future__ import annotations
@@ -27,9 +20,7 @@ import torch
 
 from hydra.datasets.patch_dataset import PatchDataset
 
-# Short common words, most of which are single GPT-2 tokens with a leading space.
-# The generator filters this against whatever tokenizer is passed, so only genuine
-# single-token words survive, keeping the target a single token on both sides.
+# Short common words; _single_token_words keeps those that are one token.
 _WORD_POOL = (
     "cat dog sun run red big box car cup pen key hat map bus egg jam owl fox cow pig hen bee ant "
     "rat bat log mud oak elm ash fig yak arm bag bed bell bird boat book bell cake card coat corn "
@@ -51,7 +42,7 @@ def _single_token_words(tokenizer) -> list[str]:
 
 
 def _gen_records(n: int, seq_len: int, words: list[str], seed: int) -> list[dict]:
-    """Generate ``n`` induction records: a shared body plus a clean/alt flip token."""
+    """``n`` records, each a ``body`` of ``seq_len - 1`` words and two flip tokens."""
     if seq_len + 1 > len(words):
         raise ValueError(f"seq_len+1 ({seq_len + 1}) exceeds the {len(words)} available single-token words")
     rng = random.Random(seed)
@@ -64,14 +55,10 @@ def _gen_records(n: int, seq_len: int, words: list[str], seed: int) -> list[dict
 
 
 class InductionDataset(PatchDataset):
-    """One side of a paired induction dataset.
+    """One side, clean or alternative, of a paired induction dataset.
 
-    ``.sentences`` and ``.toks`` feed :class:`~hydra.pci.PCI` as ``i_s`` / ``i_n``;
-    ``.correct_tokenIDs`` / ``.incorrect_tokenIDs`` are the induction target and
-    its counterpart for this side (mirrors :class:`~hydra.datasets.sva_dataset.SVADataset`).
-
-    Sentences carry a leading space so every word (including the first) is a
-    single token, which keeps the two sides token-aligned and equal length.
+    Sentences start with a space, so every word is one token and the two sides
+    are token-aligned.
 
     :param records: Dicts with keys ``body`` (list of words), ``clean_answer``,
         ``patch_answer``.
@@ -105,8 +92,7 @@ class InductionDataset(PatchDataset):
             correct = [r["patch_answer"] for r in self.records]
             incorrect = [r["clean_answer"] for r in self.records]
 
-        # block + flip token + block[:-1]; leading space so the first word tokenizes
-        # the same as the rest. The model predicts the flip token by induction.
+        # body + flip token + body
         self.sentences = [" " + " ".join(r["body"] + [f] + r["body"]) for r, f in zip(self.records, flip)]
 
         self.toks = PatchDataset._pad_tokenize(self.sentences, tokenizer, prepend_bos)
@@ -114,7 +100,6 @@ class InductionDataset(PatchDataset):
         self.correct_tokenIDs: list[int] = [PatchDataset._first_content_token(tokenizer, " " + a) for a in correct]
         self.incorrect_tokenIDs: list[int] = [PatchDataset._first_content_token(tokenizer, " " + a) for a in incorrect]
 
-        # word_idx: end position (last real token) for each sequence.
         self.word_idx: dict[str, torch.Tensor] = {"end": PatchDataset._end_positions(self.toks, tokenizer)}
 
         self._ctor_kwargs = {"side": self.side, "tokenizer": self.tokenizer, "prepend_bos": self.prepend_bos}
@@ -127,18 +112,14 @@ def make_induction_dataset(
     prepend_bos: bool = False,
     seed: int = 12,
 ) -> tuple[InductionDataset, InductionDataset]:
-    """Generate a paired induction dataset, returning ``(clean, alternative)``.
-
-    ``clean.sentences[i]`` and ``alternative.sentences[i]`` share the same random
-    body and differ only in the flip token, so they are a matched pair.
+    """A generated paired induction dataset as ``(clean, alternative)``, matched by index.
 
     :param n: Number of prompt pairs to generate.
     :param seq_len: Block length; each prompt uses ``seq_len + 1`` distinct words.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token to every sentence.
     :param seed: Seed for word sampling.
-    :returns: ``(clean, alternative)``: a factual/counterfactual pair whose
-        ``.sentences`` feed directly into :class:`~hydra.pci.PCI`.
+    :raises ValueError: if ``seq_len + 1`` exceeds the number of single-token words.
     """
     if tokenizer is None:
         tokenizer = PatchDataset.default_tokenizer()

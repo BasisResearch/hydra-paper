@@ -1,7 +1,7 @@
-"""Paired prompt datasets for causal patching experiments.
+"""Paired prompt datasets.
 
-All concrete dataset classes satisfy :class:`PatchDataset` and return a
-``(clean, alternative)`` tuple from their factory functions.
+Each dataset class subclasses :class:`PatchDataset`, and each factory returns
+a ``(clean, alternative)`` tuple.
 """
 
 from hydra.datasets.arithmetic_dataset import ArithmeticDataset, make_arithmetic_dataset

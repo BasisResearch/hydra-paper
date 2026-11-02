@@ -1,8 +1,8 @@
-"""Arithmetic (addition / subtraction) datasets for mechanistic probing.
+"""Arithmetic (addition / subtraction) datasets.
 
-Seven counterfactual types isolate specific digit-level mechanisms::
+Seven counterfactual types::
 
-    random       : both operands differ (baseline ablation)
+    random       : both operands differ
     ones_op1     : ones digit of operand 1 changed
     ones_op2     : ones digit of operand 2 changed
     tens_op1     : tens digit of operand 1 changed
@@ -10,16 +10,14 @@ Seven counterfactual types isolate specific digit-level mechanisms::
     ones_carry   : ones-place carry/borrow toggled
     tens_carry   : tens-place carry/borrow toggled
 
-Each record pairs a clean (factual) prompt with an alternative
-(counterfactual) prompt that differs only in the way the counterfactual
-type prescribes::
+Each record pairs a clean prompt with an alternative prompt changed as the
+counterfactual type says::
 
     clean_prefix:  "Q: How much is 27 plus 64? A:"  ->  clean_answer:  " 91"
     patch_prefix:  "Q: How much is 72 plus 37? A:"  ->  patch_answer:  " 109"
 
-The factory :func:`make_arithmetic_dataset` returns a ``(clean, alternative)``
-pair analogous to :func:`~hydra.datasets.sva_dataset.make_sva_dataset`'s return,
-feeding directly into :class:`~hydra.pci.PCI` as ``i_s`` / ``i_n``.
+:func:`make_arithmetic_dataset` returns ``(clean, alternative)``, which
+:class:`~hydra.pci.PCI` takes as ``i_s`` / ``i_n``.
 """
 
 from __future__ import annotations
@@ -48,7 +46,7 @@ _SPLITS: tuple[str, ...] = ("train", "test")
 
 
 def _load_records(operation: str, counterfactual: str, split: str) -> list[dict]:
-    """Read all JSON records from the bundled data file."""
+    """All records in the bundled JSON-lines file for one operation, counterfactual and split."""
     filename = f"{counterfactual}_{split}.json"
     ref = importlib.resources.files("hydra") / "data" / f"arithmetic_{operation}" / filename
     text = ref.read_text(encoding="utf-8")
@@ -56,26 +54,16 @@ def _load_records(operation: str, counterfactual: str, split: str) -> list[dict]
 
 
 def _is_single_token(record: dict, tokenizer) -> bool:
-    """Return True if both answer strings encode to exactly one subword token.
-
-    Adapts ``record``'s two answer fields to :meth:`PatchDataset._is_single_token`.
-    """
+    """:meth:`PatchDataset._is_single_token` on ``record``'s two answers."""
     return PatchDataset._is_single_token((record["clean_answer"], record["patch_answer"]), tokenizer)
 
 
-# Re-exported for callers that import it directly from this module. Kept here
-# because arithmetic answers (digit strings under a digit-splitting tokenizer)
-# are what motivated promoting this to the shared base class.
+# Re-exported for callers that import it from this module.
 _first_content_token = PatchDataset._first_content_token
 
 
 class ArithmeticDataset(PatchDataset):
-    """One side of a paired arithmetic dataset.
-
-    Holds either the clean (factual) or alternative (counterfactual) half of
-    a set of arithmetic records.  The interface mirrors
-    :class:`~hydra.datasets.sva_dataset.SVADataset`: ``.sentences`` and ``.toks``
-    feed directly into :class:`~hydra.pci.PCI` as ``i_s`` or ``i_n``.
+    """One side, clean or alternative, of a paired arithmetic dataset.
 
     :param records: Raw dicts with keys
         ``clean_prefix``, ``patch_prefix``, ``clean_answer``, ``patch_answer``.
@@ -84,8 +72,8 @@ class ArithmeticDataset(PatchDataset):
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token to every sentence.
     :param space_in_prompt: Move the answer's leading whitespace onto the end of
-        the prefix, so the answer is bare digits.  See
-        :func:`make_arithmetic_dataset` for which tokenizers want which side.
+        the prefix, so the answer is bare digits. See
+        :func:`make_arithmetic_dataset` for which tokenizers want it.
     """
 
     def __init__(
@@ -115,9 +103,7 @@ class ArithmeticDataset(PatchDataset):
             incorrect_answers = [r["clean_answer"] for r in records]
 
         if space_in_prompt:
-            # The separator moves from the answer to the prompt, so the answer is
-            # bare digits.  Both answers on a record share the same separator, so
-            # taking it from the correct one covers the foil too.
+            # Both answers on a record share one separator.
             separators = [a[: len(a) - len(a.lstrip())] for a in correct_answers]
             self.sentences = [prefix + sep for prefix, sep in zip(self.sentences, separators)]
             correct_answers = [a.lstrip() for a in correct_answers]
@@ -126,15 +112,12 @@ class ArithmeticDataset(PatchDataset):
         self.correct_answers = list(correct_answers)
         self.incorrect_answers = list(incorrect_answers)
 
-        # Tokenize the prefix strings (the answer token is excluded; the model predicts it).
         self.toks = PatchDataset._pad_tokenize(self.sentences, tokenizer, prepend_bos)
 
-        # See _first_content_token: this is the answer's leading digit under a
-        # digit-splitting tokenizer and the whole answer under GPT-2's.
+        # The leading digit under a digit-splitting tokenizer; the whole answer under GPT-2.
         self.correct_tokenIDs: list[int] = [_first_content_token(tokenizer, a) for a in correct_answers]
         self.incorrect_tokenIDs: list[int] = [_first_content_token(tokenizer, a) for a in incorrect_answers]
 
-        # word_idx: only "end" is meaningful for arithmetic prompts.
         self.word_idx: dict[str, torch.Tensor] = {"end": PatchDataset._end_positions(self.toks, tokenizer)}
 
         self._ctor_kwargs = {
@@ -157,11 +140,9 @@ def make_arithmetic_dataset(
     space_in_prompt: bool = False,
     seed: int = 12,
 ) -> tuple[ArithmeticDataset, ArithmeticDataset]:
-    """Load a paired arithmetic dataset, returning ``(clean, alternative)``.
+    """A paired arithmetic dataset as ``(clean, alternative)``, matched by index.
 
-    Analogous to :func:`~hydra.datasets.sva_dataset.make_sva_dataset`.
-    ``clean.sentences[i]`` and ``alternative.sentences[i]`` always come
-    from the same source record (i.e., they are a matched pair).
+    Records whose two sides share an answer are dropped.
 
     :param operation: ``"addition"`` or ``"subtraction"``.
     :param counterfactual: Counterfactual type: ``"random"``, ``"ones_op1"``,
@@ -173,29 +154,17 @@ def make_arithmetic_dataset(
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token to every sentence.
     :param filter_single_token: If ``True``, drop records where either
-        answer string encodes to more than one subword in ``tokenizer``.
+        answer string is more than one token in ``tokenizer``.
     :param answer_digits: Keep only records where both answers have exactly
-        this many digits.  ``2`` fixes the answer at two digit tokens under a
-        digit-splitting tokenizer, which is what a chain-rule score over a
-        fixed-width span needs; MIB filters its addition data the same way.
-        ``None`` keeps every width.
+        this many digits; ``None`` keeps every width.
     :param space_in_prompt: Move the separating space from the answer to the end
-        of the prompt, so the answer is bare digits.  Leave it ``False`` for
-        GPT-2, whose BPE fuses the space into the answer token (``" 91"`` is one
-        token) and which sees a trailing-space prompt as off-distribution.  Set
-        it ``True`` for digit-splitting tokenizers (Qwen, Gemma), where the
-        space is its own token and belongs to the prompt.
+        of the prompt, so the answer is bare digits. ``False`` for GPT-2, which
+        encodes ``" 91"`` as one token; ``True`` for digit-splitting tokenizers
+        (Qwen, Gemma).
     :param seed: Seed for the shuffle applied before subsampling with ``n``.
     :raises ValueError: if ``operation``, ``counterfactual``, or ``split``
-        is not recognised, or if ``filter_single_token`` leaves no records at
-        all, which means ``tokenizer`` cannot spell any answer in one token.
-    Records whose two sides share an answer are always dropped: they define no
-    contrast, so ``correct_tokenIDs`` and ``incorrect_tokenIDs`` would hold the
-    same id.
-
-    :returns: ``(clean, alternative)``: a factual/counterfactual pair whose
-        ``.sentences`` feed directly into :class:`~hydra.pci.PCI` as
-        ``i_s`` / ``i_n``.
+        is not recognised, or if ``answer_digits`` or ``filter_single_token``
+        leaves no records.
     """
     if operation not in _OPERATIONS:
         raise ValueError(f"operation must be one of {_OPERATIONS}, got {operation!r}")
@@ -209,12 +178,7 @@ def make_arithmetic_dataset(
 
     records = _load_records(operation, counterfactual, split)
 
-    # A record whose two sides share an answer has no contrast to measure: its
-    # correct and incorrect token IDs are the same id, so the margin is zero by
-    # construction and every score built on it is noise. 0.85% of the bundled
-    # addition records are like this, and restricting the answer to two digits
-    # roughly doubles the rate, since a ninety-value answer space collides more
-    # often than a five-hundred-value one.
+    # Equal answers give equal correct and incorrect token IDs.
     records = [r for r in records if r["clean_answer"].strip() != r["patch_answer"].strip()]
 
     if answer_digits is not None:

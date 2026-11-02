@@ -1,12 +1,10 @@
 """The circuit-track tasks of MIB (Mueller et al., 2025), as clean/alternative prompt pairs.
 
-Each pair is formatted and filtered the way MIB's own ``HFEAPDataset`` does it
+Pairs are formatted and filtered as in MIB's ``HFEAPDataset``
 (``MIB_circuit_track/dataset.py`` at 582fdbc), with the counterfactual its
-evaluator uses by default, so a ranking trained here is scored by MIB on the
-same kind of pair it was trained on. MIB tokenizes with a prepended BOS token
-(``tokenize_plus``), which TransformerLens takes to be EOS where a tokenizer
-has no BOS (Qwen); a tokenizer that does not add it itself gets it written at
-the head of every prompt.
+evaluator uses by default. Every prompt starts with BOS, or EOS for a
+tokenizer with no BOS (Qwen); the token is written into the prompt text if
+the tokenizer does not add it.
 """
 
 from __future__ import annotations
@@ -46,7 +44,7 @@ def _ids(tokenizer: Any, text: str) -> list[int]:
 
 
 def _bos_prefix(tokenizer: Any) -> str:
-    """The text to write before each prompt so it starts on BOS, as MIB's evaluator's do."""
+    """The text to write before each prompt so it starts on BOS."""
     token = tokenizer.bos_token or tokenizer.eos_token
     if token is None:
         return ""

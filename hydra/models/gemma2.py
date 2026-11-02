@@ -1,12 +1,9 @@
-"""Rank-agnostic Gemma2ForCausalLM for counterfactual (world-dimensioned) inputs.
+"""Rank-agnostic Gemma2ForCausalLM for inputs with ChiRho world dimensions.
 
-Same three breakage sites as :mod:`hydra.models.qwen2`: the attention reshapes,
-the causal and sliding-window masks built in ``Gemma2Model.forward``, and the
-``lm_head`` slice. Gemma-2's attention adds a tanh soft-cap on the logits
-(``attn_logit_softcapping``), which the shared eager attention applies because
-the mixin passes it through; its sliding-window layers get their window from
-the mask, not from the attention call. The final logit soft-cap is elementwise
-and needs nothing.
+Same patches as :mod:`hydra.models.qwen2`, including the sliding-window mask.
+The mixin passes ``attn_logit_softcapping`` to the shared eager attention.
+Sliding-window layers get their window from the mask. The final logit
+soft-cap is elementwise and needs no patch.
 
 Usage::
 
@@ -40,8 +37,8 @@ __all__ = ["RankAgnosticGemma2Attention", "make_rank_agnostic"]
 class RankAgnosticGemma2Attention(RankAgnosticAttentionMixin, Gemma2Attention):  # type: ignore[misc]
     """``Gemma2Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
-    The mixin's ``forward`` with Gemma-2's rotary function; the soft-cap comes
-    off the stock module's ``attn_logit_softcapping``.
+    The mixin's ``forward`` with Gemma-2's ``apply_rotary_pos_emb``. The
+    soft-cap is the stock module's ``attn_logit_softcapping``.
     """
 
     _apply_rotary_pos_emb = staticmethod(_gemma2.apply_rotary_pos_emb)
@@ -79,7 +76,7 @@ def make_rank_agnostic(model: nn.Module) -> nn.Module:
     """Swap every ``Gemma2Attention`` for the rank-agnostic variant, in place.
 
     Weight-preserving and idempotent. Installs world-safe forwards on every
-    ``Gemma2Model`` and ``Gemma2ForCausalLM`` found inside ``model``.
+    ``Gemma2Model`` and ``Gemma2ForCausalLM`` inside ``model``.
 
     :param model: A Gemma-2 model or any module containing ``Gemma2Attention``.
     :returns: The same ``model``, mutated in place.

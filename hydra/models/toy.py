@@ -1,10 +1,8 @@
-"""Small GPT-2-shaped toy models for demonstrating head-level interventions.
+"""Small GPT-2-shaped models for head-level interventions on CPU, no downloads.
 
-Exercises the head-splitting path (fused qkv + contiguous layouts, the
-``:in``/``:out`` trap, MLP gating, downstream propagation) yet stays tiny
-enough to run on CPU in seconds, with no downloaded weights.  Importing this
-module registers :class:`ToyAttention` in the head-geometry registry
-(:mod:`hydra.utils.heads`).
+They cover fused qkv and contiguous layouts, the ``:in``/``:out`` distinction
+and MLP gating. Importing this module registers :class:`ToyAttention` in the
+head-geometry registry (:mod:`hydra.utils.heads`).
 """
 
 from __future__ import annotations
@@ -22,14 +20,13 @@ __all__ = ["ToyAttention", "ToyMLP", "ToyGPTBlock", "ToyGPT", "ToyTokenizer", "T
 class ToyAttention(nn.Module):
     """Minimal multi-head attention exposing head geometry for the registry.
 
-    ``c_attn`` fuses q/k/v (head-separable on ``:out``, ``qkv`` layout); the
+    ``c_attn`` fuses q/k/v (head-separable on ``:out``, ``qkv`` layout). The
     input to ``c_proj`` is the concatenated per-head context (head-separable on
-    ``:in``, contiguous).  ``c_proj``'s *output* mixes heads and is deliberately
-    not head-separable. That is the ``:in``/``:out`` trap the registry must respect.
+    ``:in``, contiguous). ``c_proj``'s output mixes heads and is not
+    head-separable.
 
-    Written rank-agnostically (negative-dim reshapes/transposes only), so it
-    survives a ChiRho counterfactual world dim prepended mid-stack. Real
-    GPT-2/Llama attention needs the same treatment but lacks it out of the box.
+    Reshapes and transposes use negative dims only, so it accepts a ChiRho world
+    dim prepended mid-stack.
     """
 
     def __init__(self, embed_dim: int = 32, num_heads: int = 4) -> None:
@@ -51,14 +48,13 @@ class ToyAttention(nn.Module):
         q, k, v = to_heads(q), to_heads(k), to_heads(v)
         attn = torch.softmax(q @ k.transpose(-1, -2) / self.head_dim**0.5, dim=-1)
         ctx = (attn @ v).transpose(-3, -2)  # (..., T, H, d)
-        ctx = ctx.reshape(ctx.shape[:-2] + (e,))  # concat heads → c_proj input
+        ctx = ctx.reshape(ctx.shape[:-2] + (e,))  # concatenated heads: the c_proj:in site
         return self.c_proj(ctx)
 
 
 class ToyMLP(nn.Module):
-    """A two-layer MLP. ``c_proj`` shares its name with attention's ``c_proj``
-    but has no head structure, so its owning class is absent from the
-    registry and it is left whole (the gating that stops phantom head-splits)."""
+    """A two-layer MLP. Its ``c_proj`` shares attention's name but is not
+    split into heads, since ``ToyMLP`` is absent from the registry."""
 
     def __init__(self, embed_dim: int = 32, hidden: int = 64) -> None:
         super().__init__()
@@ -86,7 +82,7 @@ class ToyGPTBlock(nn.Module):
 
 
 class ToyGPT(nn.Module):
-    """A small GPT-2-shaped stack: fused qkv, residual stream, multiple blocks.
+    """A stack of :class:`ToyGPTBlock`.
 
     Blocks are addressable as ``blocks.{i}.attn.c_attn`` / ``blocks.{i}.attn.c_proj``.
     """
@@ -101,8 +97,6 @@ class ToyGPT(nn.Module):
         return x
 
 
-# Register the toy attention geometry the same way GPT-2/Llama are registered in
-# hydra.utils.heads, keyed by the attention module's class name.
 register_arch(
     "ToyAttention",
     ArchSpec(
@@ -122,18 +116,14 @@ register_base_site("ToyGPT", "blocks.0:in")
 
 
 class ToyTokenizer:
-    """Whitespace-split tokenizer over a vocabulary fixed from a corpus: one
-    id per distinct word, no subword splitting.
+    """Whitespace tokenizer with one id per distinct word in a corpus.
 
-    It covers only what :class:`~hydra.samplers.prompts.PromptEncoder` and
-    :class:`~hydra.samplers.llm.LLMSampler` call on a HuggingFace tokenizer
-    (padded ``__call__``, ``pad_token``, ``convert_tokens_to_ids``,
-    ``decode``), which keeps tokenization out of the way when a test
-    exercises the pipeline against :class:`ToyLM`.
+    Implements only what :class:`~hydra.samplers.prompts.PromptEncoder` and
+    :class:`~hydra.samplers.llm.LLMSampler` call on a HuggingFace tokenizer:
+    padded ``__call__``, ``pad_token``, ``convert_tokens_to_ids`` and ``decode``.
 
     :param corpus: Every string :class:`ToyLM` will be asked to encode. The
-        vocabulary is fixed from it once, up front, the way a real
-        tokenizer's is fixed at training time.
+        vocabulary is fixed from it at construction.
     """
 
     def __init__(self, corpus: Sequence[str]) -> None:
@@ -175,17 +165,14 @@ class ToyTokenizer:
 
 
 class ToyLM(nn.Module):
-    """:class:`ToyGPT` with an embedding and an LM head, so it takes
-    ``(input_ids, attention_mask)`` like a HuggingFace causal LM, the
-    interface :class:`~hydra.samplers.prompts.PromptEncoder`,
-    :class:`~hydra.samplers.llm.LLMSampler` and :class:`~hydra.pci.PCI`
-    expect. Attention is bidirectional and ``attention_mask`` goes unread
-    (:class:`ToyAttention` never references it), so this serves as a plumbing
-    fixture for the tokenize, harvest, intervene, read-logits path.
+    """:class:`ToyGPT` with an embedding and an LM head, taking
+    ``(input_ids, attention_mask)`` like a HuggingFace causal LM.
 
-    Blocks are addressable as ``transformer.blocks.{i}.attn.c_proj``, the
-    ``transformer.`` prefix mirroring ``GPT2LMHeadModel``, so one site-name
-    grammar and one ``"lm_head:out"`` logits site cover both models.
+    Attention is bidirectional and ``attention_mask`` is ignored, so use it to
+    test plumbing only.
+
+    Blocks are addressable as ``transformer.blocks.{i}.attn.c_proj`` and logits
+    as ``"lm_head:out"``, the same site names as ``GPT2LMHeadModel``.
     """
 
     def __init__(
@@ -202,10 +189,8 @@ class ToyLM(nn.Module):
         return self.lm_head(self.transformer(self.embed(input_ids)))
 
 
-# nn.Embedding and nn.Linear broadcast leading dims for free and ToyAttention
-# is already rank-agnostic, so ToyLM needs no patch under a ChiRho world
-# dimension. Registering the identity keeps PCI's rank-agnostic step a
-# requirement for every model.
+# ToyLM is already rank-agnostic. PCI requires a registered rank-agnostic step
+# for every model, so register the identity.
 register_rank_agnostic("ToyLM", lambda m: m)
 
 # See hydra.utils.heads.register_base_site: transformer.blocks.0's :in hook is

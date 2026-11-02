@@ -1,24 +1,16 @@
-"""Entity tracking datasets for state-change and static-mapping probing.
+"""Entity tracking datasets, in two variants.
 
-Two variants are provided, corresponding to two papers:
+**v1** (Kim & Schuster 2023, ``make_entity_tracking_v1_dataset``):
+    Numbered boxes, numops ≥ 1: move/put/remove operations change box
+    contents after the initial context. Context and query both use
+    "Box N contains the OBJECT".
 
-**Entity tracking v1** (Kim & Schuster 2023 — ``make_entity_tracking_v1_dataset``):
-    Numbered boxes, numops ≥ 1 (move/put/remove operations update box
-    contents).  The model must track operations through text; the initial
-    context alone does not reveal the final state.  Context and query use
-    the same sentence structure ("Box N contains the OBJECT"), but the
-    intermediate operations break any naive string-matching shortcut.
+**v2** (from the finetuning paper, ``make_entity_tracking_v2_dataset``):
+    Letter-labelled boxes (A–Z), numops=0. Context uses
+    "The OBJECT is in Box X"; the query uses "Box X contains the".
 
-**Entity tracking v2** (adapted in finetuning paper — ``make_entity_tracking_v2_dataset``):
-    Letter-labelled boxes (A–Z), numops=0 (static state).  Context uses
-    "The OBJECT is in Box X" while the query uses "Box X contains the",
-    so the model cannot copy-paste from context; it must infer the reverse
-    mapping.  Easier than v1 but structurally unambiguous.
-
-Both use the paired format: ``clean[i]`` and ``alternative[i]`` query the
-same box label but have different objects in context, giving genuinely
-different correct answer tokens.  The factory ``_make_entity_tracking_pairs``
-groups records by queried box label and pairs consecutive records within each group.
+``clean[i]`` and ``alternative[i]`` query the same box label and have
+different objects in it.
 """
 
 from __future__ import annotations
@@ -33,13 +25,10 @@ from hydra.datasets.patch_dataset import PatchDataset
 
 
 def _extract_entity_tracking_v1_record(sentence: str) -> dict | None:
-    """Parse an entity tracking v1 sentence into a normalized record.
+    """Parse a v1 sentence, ``INITIAL_STATE. [Op1. Op2. ...] Box N contains the OBJECT.``
 
-    Entity tracking v1 format: ``INITIAL_STATE. [Op1. Op2. ...] Box N contains the OBJECT.``
-    The last period-separated segment is the query-answer.
-
-    :returns: ``{prefix, answer, queried_box}`` or ``None`` if the queried box
-        contains multiple items (multi-token answer, identified by 'and' in content).
+    :returns: ``{prefix, answer, queried_box}``, or ``None`` if the queried box
+        holds more than one item.
     """
     idx = sentence.rfind(". ")
     if idx == -1:
@@ -60,13 +49,9 @@ def _extract_entity_tracking_v1_record(sentence: str) -> dict | None:
 
 
 def _extract_entity_tracking_v2_record(sentence: str) -> dict | None:
-    """Parse an entity tracking v2 sentence into a normalized record.
+    """Parse a v2 sentence, ``The OBJECT is in Box X, ..., Box X contains the OBJECT.``
 
-    Entity tracking v2 format: ``The OBJECT is in Box X, ..., Box X contains the OBJECT.``
-    The query segment uses 'box contains' while the context uses 'object is in
-    box', preventing trivial string-match.
-
-    :returns: ``{prefix, answer, queried_box}`` or ``None`` if parsing fails.
+    :returns: ``{prefix, answer, queried_box}``, or ``None`` if parsing fails.
     """
     idx = sentence.rfind(". ")
     if idx == -1:
@@ -86,21 +71,17 @@ def _extract_entity_tracking_v2_record(sentence: str) -> dict | None:
 
 
 def _is_single_token_entity_tracking(record: dict, tokenizer) -> bool:
-    """Return True if the answer field encodes to exactly one subword token."""
+    """True if ``record["answer"]`` is one token."""
     return PatchDataset._is_single_token((record["answer"], record["answer"]), tokenizer)
 
 
 def _make_entity_tracking_pairs(records: list[dict], seed: int) -> tuple[list[dict], list[dict]]:
-    """Group records by queried_box, shuffle, and pair consecutive entries.
+    """Pair consecutive records within each ``queried_box`` group after a shuffle.
 
-    Each pair ``(clean_rec, alt_rec)`` queries the same box label but has a
-    different object in context, providing genuinely different correct token IDs.
-    Records whose answer is identical to their paired record's answer are skipped
-    (same object in both contexts — no meaningful causal contrast).
+    Pairs with equal answers are skipped.
 
-    :returns: ``(clean_records, alt_records)`` where ``clean_records[i]`` and
-        ``alt_records[i]`` are a matched pair.  Each record gains a
-        ``"paired_answer"`` key with the other side's answer.
+    :returns: ``(clean_records, alt_records)``, matched by index. Each record
+        gains a ``"paired_answer"`` key holding the other side's answer.
     """
     by_box: dict[str, list[dict]] = defaultdict(list)
     for record in records:
@@ -116,7 +97,7 @@ def _make_entity_tracking_pairs(records: list[dict], seed: int) -> tuple[list[di
         for i in range(0, len(shuffled) - 1, 2):
             a, b = shuffled[i], shuffled[i + 1]
             if a["answer"] == b["answer"]:
-                continue  # identical answers give no causal contrast
+                continue
             clean_records.append({**a, "paired_answer": b["answer"]})
             alt_records.append({**b, "paired_answer": a["answer"]})
 
@@ -124,18 +105,15 @@ def _make_entity_tracking_pairs(records: list[dict], seed: int) -> tuple[list[di
 
 
 class EntityTrackingDataset(PatchDataset):
-    """One side of a paired entity-tracking dataset (v1 or v2).
+    """One side, clean or alternative, of a paired entity tracking dataset (v1 or v2).
 
-    ``.sentences`` are the prefix strings (context + partial query, answer
-    token excluded).  ``.correct_tokenIDs`` is the object in the queried box
-    for this side; ``.incorrect_tokenIDs`` is the paired side's object.
+    ``correct_tokenIDs`` is this side's object in the queried box;
+    ``incorrect_tokenIDs`` is the paired side's.
 
-    Records must include both ``"answer"`` (this side's correct object,
-    space-prepended) and ``"paired_answer"`` (the other side's object),
-    which ``_make_entity_tracking_pairs`` provides.
-
-    :param records: Normalized records with ``prefix``, ``answer``,
-        ``paired_answer`` keys.
+    :param records: Records with keys ``prefix`` (context and partial query),
+        ``answer`` (this side's object, with a leading space) and
+        ``paired_answer`` (the other side's), as ``_make_entity_tracking_pairs``
+        returns them.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token.
     """
@@ -161,7 +139,7 @@ class EntityTrackingDataset(PatchDataset):
 
 
 def _load_entity_tracking_records(version: str) -> list[dict]:
-    """Load normalized records from the bundled JSONL for entity tracking v1 or v2."""
+    """All records in the bundled JSONL for ``version`` ``"v1"`` or ``"v2"``."""
     if version == "v1":
         ref = importlib.resources.files("hydra") / "data" / "entity_tracking_v1" / "test.jsonl"
     elif version == "v2":
@@ -179,17 +157,15 @@ def make_entity_tracking_v1_dataset(
     filter_single_token: bool = True,
     seed: int = 12,
 ) -> tuple[EntityTrackingDataset, EntityTrackingDataset]:
-    """Load a paired entity tracking v1 dataset (numops ≥ 1), returning ``(clean, alternative)``.
+    """A paired entity tracking v1 dataset as ``(clean, alternative)``.
 
     All bundled records have numops ≥ 1 and single-item queried boxes.
-    The filter at load time additionally checks that the object word is a
-    single subword under the passed tokenizer (for non-GPT-2 tokenizers).
 
     :param n: Number of pairs; ``None`` uses all passing pairs.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token.
-    :param filter_single_token: Drop records whose answer is not a single
-        subword token under ``tokenizer``.
+    :param filter_single_token: Drop records whose answer is not one token
+        under ``tokenizer``.
     :param seed: Shuffle seed for within-box pairing and subsampling.
     """
     if tokenizer is None:
@@ -218,17 +194,13 @@ def make_entity_tracking_v2_dataset(
     filter_single_token: bool = True,
     seed: int = 12,
 ) -> tuple[EntityTrackingDataset, EntityTrackingDataset]:
-    """Load a paired entity tracking v2 dataset (numops=0, restructured context), returning ``(clean, alternative)``.
-
-    All bundled records are static (no operations).  Context uses
-    "The OBJECT is in Box X" while the query uses "Box X contains the",
-    so the model must infer the reverse mapping rather than copy-pasting.
+    """A paired entity tracking v2 dataset (numops=0) as ``(clean, alternative)``.
 
     :param n: Number of pairs; ``None`` uses all passing pairs.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token.
-    :param filter_single_token: Drop records whose answer is not a single
-        subword token under ``tokenizer``.
+    :param filter_single_token: Drop records whose answer is not one token
+        under ``tokenizer``.
     :param seed: Shuffle seed for within-box pairing and subsampling.
     """
     if tokenizer is None:

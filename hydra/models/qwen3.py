@@ -1,13 +1,11 @@
-"""Rank-agnostic Qwen3ForCausalLM for counterfactual (world-dimensioned) inputs.
+"""Rank-agnostic Qwen3ForCausalLM for inputs with ChiRho world dimensions.
 
-Qwen3 is Llama-family GQA with one addition: ``Qwen3Attention`` normalises the
-query and key views before the transpose (``self.q_norm(self.q_proj(h).view(
-hidden_shape))``). The rank fixes are otherwise the ones :mod:`hydra.models.llama`
-documents, and the shared helpers come from :mod:`hydra.models._world_safe`.
+Same patches as :mod:`hydra.models.llama`. ``Qwen3Attention`` also normalises
+the query and key views before the transpose
+(``self.q_norm(self.q_proj(h).view(hidden_shape))``).
 
 ``Qwen3Model.forward`` returns ``last_hidden_state`` straight off ``self.norm``,
-so GPT-2's ``output_shape`` view (issue #5 in :mod:`hydra.models.gpt2`) has no
-analogue here.
+so GPT-2's fix #5 (:mod:`hydra.models.gpt2`) is not needed.
 
 Usage::
 
@@ -40,10 +38,10 @@ __all__ = ["RankAgnosticQwen3Attention", "make_rank_agnostic"]
 class RankAgnosticQwen3Attention(RankAgnosticAttentionMixin, Qwen3Attention):
     """``Qwen3Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
-    Weight-compatible with the stock module, ``q_norm``/``k_norm`` included.
+    Same ``state_dict`` as the stock module, ``q_norm``/``k_norm`` included.
     ``forward`` is :class:`~hydra.models._world_safe.RankAgnosticAttentionMixin`'s
-    with ``_qk_norm`` set, so it runs ``self.q_norm``/``self.k_norm`` on the
-    query/key head views before the transpose, mirroring the stock module.
+    with ``_qk_norm`` set, which applies ``q_norm``/``k_norm`` to the head views
+    before the transpose.
     """
 
     _apply_rotary_pos_emb = staticmethod(_qwen3.apply_rotary_pos_emb)
@@ -54,12 +52,11 @@ register_arch("RankAgnosticQwen3Attention", ARCH_REGISTRY["Qwen3Attention"])
 
 
 def _install_world_safe_forward(qwen3_model: Qwen3Model) -> None:
-    """Patch ``Qwen3Model.forward`` to tolerate leading world dims.
+    """Patch ``Qwen3Model.forward`` to tolerate leading world dims. Idempotent.
 
-    The ``position_ids`` fix is Llama's. ``Qwen3Model.forward`` builds its mask
-    mapping from ``create_causal_mask`` and, on a config with sliding layers,
-    ``create_sliding_window_causal_mask``; both are module globals resolved at
-    call time, so both get wrapped for the duration of the call. Idempotent.
+    Llama's ``position_ids`` fix, with ``create_causal_mask`` and
+    ``create_sliding_window_causal_mask`` (used on configs with sliding layers)
+    wrapped for the call.
 
     :param qwen3_model: A ``Qwen3Model`` instance to patch in place.
     """
@@ -89,16 +86,9 @@ def _install_world_safe_forward(qwen3_model: Qwen3Model) -> None:
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
     """Swap every ``Qwen3Attention`` for the rank-agnostic variant, in place.
 
-    Weight-preserving and idempotent; returns the same ``model``.
-
-    The attention implementation is forced to ``"eager"``, which is a
-    correctness requirement rather than a performance choice.
-    ``from_pretrained`` defaults to SDPA, and under SDPA ``create_causal_mask``
-    returns ``None`` because SDPA applies causality internally through
-    ``is_causal``. :func:`~hydra.models._world_safe.eager_attention_forward`
-    has no such fallback, so it would receive no mask and attend to future
-    tokens, silently. Under eager the explicit additive mask is built and the
-    patched model matches the stock one to kernel noise.
+    Weight-preserving and idempotent. Installs world-safe forwards on every
+    ``Qwen3Model`` and ``Qwen3ForCausalLM`` inside ``model``. Forces eager
+    attention (see :func:`hydra.models.gpt2.make_rank_agnostic`).
 
     :param model: A Qwen3 model or any module containing ``Qwen3Attention``.
     :returns: The same ``model``, mutated in place.
