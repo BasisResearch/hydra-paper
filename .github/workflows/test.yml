@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main, staging, "staging-*"]
+    branches: [main, staging, "staging-*", ru-open-source]
     paths-ignore: &non_code_paths
       - "**/*.pt"
       - "**/*.png"
