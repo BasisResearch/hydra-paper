@@ -1,9 +1,7 @@
-"""Input/output contract for a sampling procedure over paired factual and
-alternative inputs.
+"""Input and output types of a sampler over paired factual and alternative inputs.
 
-``Query`` describes one sampling request. ``SampleResult`` holds the tensors a
-sampler produces against it. tests/test_io.py works through an example built
-directly on ChiRho ``do()``.
+``Query`` is one sampling request. ``SampleResult`` holds the tensors a sampler
+returns for it. tests/test_io.py has an example built on ChiRho ``do()``.
 """
 
 from __future__ import annotations
@@ -20,28 +18,24 @@ __all__ = ["Query", "SampleResult"]
 
 @dataclasses.dataclass(frozen=True)
 class Query:
-    """One sampling query: paired factual and alternative inputs, plus the site
-    pools eligible as candidates (causal suspects) and as witnesses (pinned to
-    test for compensation).
+    """One sampling query: paired factual and alternative inputs, and the site
+    pools for candidates (causal suspects) and witnesses (pinned to test for
+    compensation).
 
-    ``candidates`` and ``witnesses`` may overlap, since a site downstream of
-    another candidate is a legitimate witness while still being a candidate in
-    its own right. Which role it plays in a given world is a per-row choice
-    made by the masks handed to a sampler. Mask construction is what keeps a
-    site from being witness-active and candidate-active in the same row (see
-    ``WitnessSampler``'s self-exclusion); this dataclass does not check it.
+    ``candidates`` and ``witnesses`` may overlap. The masks passed to a sampler
+    set each site's role per world, and must keep a site from being
+    witness-active and candidate-active in one row (see ``WitnessSampler``'s
+    self-exclusion). This class does not check it.
 
     ``i_s[k]`` pairs with ``i_n[k]``, e.g. a factual sentence and its
-    counterfactual counterpart.
+    counterfactual.
 
-    ``target_tokens[k]`` is the target-token set for pair ``k``: a dataset's
-    IO/S names differ per row, so one shared set would misscore most rows.
-    Every row must have the same, nonzero length, which ``PromptEncoder``,
-    ``LLMSampler`` and ``SampleResult`` all rely on without re-checking.
+    ``target_tokens[k]`` is the target-token set for pair ``k``. Every row has
+    the same nonzero length; ``PromptEncoder``, ``LLMSampler`` and
+    ``SampleResult`` rely on it without re-checking.
 
-    ``__post_init__`` normalizes every sequence field to a tuple, so two
-    ``Query``s built from equal-valued lists compare and hash equal, and
-    ``frozen=True`` holds for the contents as well as the fields.
+    Every sequence field is stored as a tuple, so ``Query`` objects built from
+    equal lists compare and hash equal, and their contents are immutable.
     """
 
     i_s: Sequence[str]
@@ -55,8 +49,7 @@ class Query:
         object.__setattr__(self, "i_n", tuple(self.i_n))
         object.__setattr__(self, "candidates", tuple(self.candidates))
         object.__setattr__(self, "witnesses", tuple(self.witnesses))
-        # str is a Sequence[str] of its own characters, so a flat sequence
-        # mis-splits silently without this guard.
+        # A str is a Sequence[str] of its characters.
         if any(isinstance(row, str) for row in self.target_tokens):
             raise ValueError(
                 "target_tokens must be a sequence of per-pair sequences (e.g. [['IO'], ['IO']]), "
@@ -81,60 +74,41 @@ class Query:
 class SampleResult:
     """Outcome of sampling ``n_worlds`` counterfactual worlds for a ``Query``.
 
-    Each world picks one global candidate/witness activation pattern and
-    applies it to every ``(i_s, i_n)`` pair in the batch, so the indicators
-    are ``[n_worlds]`` while both logit tensors carry the batch axis too.
+    Each world applies one candidate/witness activation pattern to every
+    ``(i_s, i_n)`` pair in the batch. ``candidate_indicators`` and
+    ``witness_indicators`` map each site of ``query.candidates`` and
+    ``query.witnesses`` to a float tensor of shape ``[n_worlds]``.
 
     ``logits`` holds the full next-token logits, ``[n_worlds, batch_size,
-    vocab_size]``. ``target_logits`` restricts them to
-    ``query.target_tokens``, ``[n_worlds, batch_size, n_targets]``, where
-    column ``j`` of row ``i`` is that row's own ``j``-th target token, since
-    ``query.target_tokens`` varies per pair. The second is a per-row gather of
-    the first, but the token-id lookup belongs to the tokenizer, which this
-    module does not import, so the caller supplies both and the producing
-    sampler is what keeps them consistent.
+    vocab_size]``. ``target_logits`` is ``logits`` gathered at
+    ``query.target_tokens``, ``[n_worlds, batch_size, n_targets]``: column
+    ``j`` of row ``i`` is row ``i``'s ``j``-th target token. The sampler
+    supplies both and keeps them consistent.
 
-    ``logits`` dominates memory: at GPT-2's 50257-token vocabulary,
-    ``n_worlds=1000`` with a batch of 2 costs ~400 MB in float32, and more
-    while it is still attached to an autograd graph. Keep only what a
-    downstream metric reads.
+    ``logits`` dominates memory: with GPT-2's 50257-token vocabulary,
+    ``n_worlds=1000`` and a batch of 2 take ~400 MB in float32, more while
+    attached to an autograd graph.
 
-    ``eq=False`` because the generated ``__eq__`` compares fields as a tuple,
-    and ``tensor1 == tensor2`` on a multi-element tensor gives an elementwise
-    bool tensor that the tuple comparison raises on. Value equality has no
-    fallback either, since ``candidate_indicators``/``witness_indicators`` are
-    plain ``Mapping``s, so this compares by identity.
+    Instances compare by identity (``eq=False``).
 
-    ``trace``/``bwc`` default to ``None``. The trace carries every site's value
-    for every world in chirho's indexed representation, which costs far more
-    than the candidate/witness summary here and serves debugging (proving a
-    site took the value its mask claims) over scoring. A sampler attaches both
-    on a ``trace=True`` argument.
+    ``trace`` and ``bwc`` are both ``None`` (the default) or both set; a
+    sampler sets them on a ``trace=True`` argument. ``trace`` holds every
+    site's value for every world in chirho's indexed representation, for
+    debugging. ``bwc`` is the ``BatchedWorldCounterfactual`` it was recorded
+    under. Site values ``gather()`` correctly only inside ``with bwc:``;
+    outside it they silently come back with the wrong shape.
 
-    ``bwc`` travels with ``trace`` because it cannot be reconstructed later. A
-    site's value under ``BatchedWorldCounterfactual`` only ``gather()``es
-    correctly while that same ``bwc`` object is active in a ``with bwc:``
-    block, and reading it outside one silently returns a differently shaped,
-    wrong result.
-
-    ``pair_indices`` says which rows of ``query``'s pool the batch axis of
-    ``logits`` corresponds to, as indices into ``query.i_s``/``query.i_n``,
-    for a sampler that ran only part of a larger pool. ``None`` (the default)
-    means every pair, so ``batch_size == len(query.i_s)``. One ``Query`` can
-    then describe the whole pool across many calls.
-
-    Two shapes work. ``(batch_size,)`` is one shared subsample for every world
-    in the result, which is what a single unchunked sampler call produces.
-    ``(n_worlds, batch_size)`` is one subsample per world, which is what a
-    sampler accumulating several chunks produces when the chunks draw
-    different pairs (e.g. ``PCI.sample()``'s ``world_batch_size``). Both
-    forbid duplicates within a single world's own row, while different worlds
-    routinely reuse the same pairs.
+    ``pair_indices`` gives the rows of ``query.i_s``/``query.i_n`` that the
+    batch axis covers, for a sampler that ran part of the pool. ``None`` (the
+    default) means every pair, so ``batch_size == len(query.i_s)``. Shape
+    ``(batch_size,)`` is one subsample shared by every world, as from a single
+    sampler call. Shape ``(n_worlds, batch_size)`` is one subsample per world,
+    as from chunks that draw different pairs (e.g. ``PCI.sample()``'s
+    ``world_batch_size``). Indices are distinct within a world's row; different
+    worlds may reuse pairs.
 
     Under :meth:`LLMSampler.sample`'s ``base="alternative"`` the forward pass
-    runs on ``enc_n``, while ``query.i_s``/``query.i_n`` still name the same
-    fixed pairing. Nothing here records which encoding drove a given result,
-    so a caller mixing both ``base`` values tracks that itself.
+    runs on ``enc_n``. The result does not record which ``base`` produced it.
     """
 
     query: Query
@@ -197,10 +171,7 @@ class SampleResult:
         if self.pair_indices is None:
             n_pairs = len(self.query.i_s)
         else:
-            # unsqueeze(0) turns a 1D row into a one-row 2D array, so both
-            # shapes share the range and duplicate checks below. They differ
-            # in the n_worlds check (2D only) and in what is stored back
-            # (a tuple for 1D, the tensor itself for 2D).
+            # 1D is stored back as a tuple, 2D as the tensor.
             arr = (
                 self.pair_indices if isinstance(self.pair_indices, torch.Tensor) else torch.as_tensor(self.pair_indices)
             )
@@ -236,19 +207,15 @@ class SampleResult:
 
     @staticmethod
     def concat(results: Sequence[SampleResult]) -> SampleResult:
-        """Concatenate consecutive per-chunk results (e.g. ``PCI.sample()``'s
-        ``world_batch_size`` chunks) along the world axis, into one result
-        covering every chunk's worlds. All must share the same ``query``.
+        """Concatenate per-chunk results along the world axis (e.g.
+        ``PCI.sample()``'s ``world_batch_size`` chunks).
 
-        A chunk's ``pair_indices`` is shared across every world *in that
-        chunk*, the shape a single ``LLMSampler.sample()`` call produces, so
-        this broadcasts it to one row per world before concatenating. The
-        result's ``pair_indices`` is then ``(n_worlds, batch_size)`` even when
-        no chunk drew a per-world subset. ``None`` throughout stays ``None``.
+        A 1D ``pair_indices`` is broadcast to one row per world, so the
+        result's ``pair_indices`` is ``(n_worlds, batch_size)``, or ``None`` if
+        the chunks' are ``None``.
 
-        :raises ValueError: if ``results`` is empty, or the chunks disagree on
-            ``query``, since concatenating results scored against different
-            pools would mislabel rows.
+        :raises ValueError: if ``results`` is empty or the chunks have different
+            ``query`` values.
         """
         if not results:
             raise ValueError("concat() requires at least one SampleResult")
@@ -261,9 +228,7 @@ class SampleResult:
             rows = []
             for r in results:
                 arr = torch.as_tensor(r.pair_indices)
-                # A chunk's pair_indices may already be 2D, when it came from
-                # a prior concat(). Only a 1D row, shared across the chunk,
-                # needs broadcasting out to one row per world.
+                # A chunk from a prior concat() is already 2D.
                 rows.append(arr.unsqueeze(0).expand(r.n_worlds, -1) if arr.ndim == 1 else arr)
             pair_indices = torch.cat(rows, dim=0)
         return SampleResult(

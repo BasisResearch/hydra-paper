@@ -1,2 +1,2 @@
-"""Plotting for hydra runs. Needs matplotlib, which is a dev dependency, so
-nothing here is imported by ``hydra/__init__.py``."""
+"""Plotting for hydra runs. Needs matplotlib, a dev dependency, so
+``hydra/__init__.py`` imports nothing from here."""

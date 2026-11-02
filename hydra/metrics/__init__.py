@@ -1,4 +1,4 @@
-"""Scores computed from a circuit's behaviour rather than from its discovery."""
+"""Scores of a circuit's behaviour."""
 
 from hydra.metrics.faithfulness import K_PROPORTIONS, circuit_model_distance, circuit_performance_ratio
 
