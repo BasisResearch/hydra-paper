@@ -1,4 +1,4 @@
-# HUMAN-REFACTORED-AND-APPROVED 2026-11-02 rfl-urbaniak 8c3e4cad: change only in small steps, each approved by a human
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 8c3e4cad: future changes need to be made in small steps, and each needs to be approved by a human
 """Harvest a model's clean and alternative activations, then sample
 counterfactual worlds by patching them."""
 

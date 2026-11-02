@@ -40,6 +40,7 @@ from hydra.datasets.ioi_dataset import make_ioi_dataset
 from hydra.graph import downstream_of
 from hydra.models.toy import ToyLM, ToyTokenizer
 from hydra.pci import PCI
+from hydra.samplers.candidates import one_per_world_masks
 from hydra.samplers.witnesses import WitnessSampler
 from hydra.utils.heads import ARCH_REGISTRY
 
@@ -945,26 +946,14 @@ def test_trace_is_rejected_together_with_world_batch_size(chunking_pci: PCI) -> 
         chunking_pci.sample(4, world_batch_size=2, trace=True)
 
 
-def test_sweep_candidates_cycles_through_every_candidate_in_order(chunking_pci: PCI) -> None:
+def test_one_per_world_masks_cycle_through_every_candidate_in_order(chunking_pci: PCI) -> None:
     n_candidates = len(chunking_pci.candidates)
-    result = chunking_pci.sample(2 * n_candidates, world_batch_size=1, sweep_candidates=True)
+    masks = one_per_world_masks(chunking_pci.candidates, 2 * n_candidates)
+    result = chunking_pci.sample(2 * n_candidates, world_batch_size=1, candidate_masks=masks)
     stacked = torch.stack([result.candidate_indicators[c] for c in chunking_pci.candidates], dim=-1)
     active_idx = stacked.argmax(dim=-1)
     torch.testing.assert_close(active_idx, torch.arange(2 * n_candidates) % n_candidates)
     assert torch.equal(stacked.sum(dim=-1), torch.ones(2 * n_candidates))
-
-
-def test_sweep_candidates_requires_k_equal_one(chunking_pci: PCI) -> None:
-    """Building a whole second PCI just for this check is unnecessary: the
-    validation lives entirely in cand_sampler.k, reachable by mutating the
-    existing learnable sampler directly and restoring it afterward."""
-    original_k = chunking_pci.cand_sampler.k
-    chunking_pci.cand_sampler.k = 2
-    try:
-        with pytest.raises(ValueError, match="k == 1"):
-            chunking_pci.sample(2, sweep_candidates=True)
-    finally:
-        chunking_pci.cand_sampler.k = original_k
 
 
 def test_world_batch_size_and_base_both_generalize_beyond_toygpt(pci: PCI) -> None:
@@ -1244,11 +1233,6 @@ class TestSuppliedMasks:
         for name, mask in expected.items():
             assert torch.equal(result.witness_indicators[name].cpu(), mask.cpu()), name
 
-    def test_supplied_candidates_contradict_sweep_candidates(self, chunking_pci: PCI) -> None:
-        masks = _named_masks(chunking_pci.candidates, chunking_pci.candidates[:1], 2)
-        with pytest.raises(ValueError, match="sweep_candidates builds its own"):
-            chunking_pci.sample(2, candidate_masks=masks, sweep_candidates=True)
-
     def test_a_missing_candidate_is_rejected(self, chunking_pci: PCI) -> None:
         masks = _named_masks(chunking_pci.candidates, [], 2)
         masks.pop(chunking_pci.candidates[0])
@@ -1340,6 +1324,6 @@ def test_an_mlp_candidate_is_not_its_own_witness(ingredients: Ingredients) -> No
 def test_a_mixed_pool_samples_and_moves_the_target(ingredients: Ingredients) -> None:
     candidates = [*ingredients.candidates, ingredients.mlp_site]
     pci = _build_pci(ingredients, candidates=candidates)
-    result = pci.sample(len(candidates), sweep_candidates=True)
+    result = pci.sample(len(candidates), candidate_masks=one_per_world_masks(candidates))
     assert result.target_logits.shape[0] == len(candidates)
     assert torch.isfinite(result.target_logits).all()

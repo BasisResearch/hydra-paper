@@ -11,18 +11,17 @@ import subprocess
 import sys
 
 
+def _is_string_statement(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+
+
 def code_only(source: str) -> str:
+    # every bare string statement is dropped: docstrings, and attribute docstrings after an assignment
     tree = ast.parse(source)
     for node in ast.walk(tree):
         body = getattr(node, "body", None)
-        if (
-            isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-            and body
-            and isinstance(body[0], ast.Expr)
-            and isinstance(body[0].value, ast.Constant)
-            and isinstance(body[0].value.value, str)
-        ):
-            node.body = body[1:] or [ast.Pass()]
+        if isinstance(body, list) and body and isinstance(body[0], ast.stmt):
+            node.body = [stmt for stmt in body if not _is_string_statement(stmt)] or [ast.Pass()]
     return ast.dump(tree, include_attributes=False)
 
 

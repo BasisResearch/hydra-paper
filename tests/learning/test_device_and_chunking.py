@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from hydra.learning.junta import JuntaLearner
+from hydra.samplers.candidates import one_per_world_masks
 from hydra.utils.io import SampleResult
 from tests.conftest import requires_cuda
 
@@ -160,7 +161,7 @@ def test_the_same_worlds_score_the_same_on_either_device(make_pci):
     scored = {}
     for where in ("cpu", "cuda"):
         pci = make_pci(k=1, device=where)
-        result = pci.sample(n_worlds=len(pci.candidates), sweep_candidates=True)
+        result = pci.sample(n_worlds=len(pci.candidates), candidate_masks=one_per_world_masks(pci.candidates))
         scored[where] = result.target_logits.cpu()
     torch.testing.assert_close(scored["cuda"], scored["cpu"], atol=1e-4, rtol=1e-3)
 

@@ -8,6 +8,20 @@ import torch
 from hydra.samplers.soft import soft_topk
 
 
+def one_per_world_masks(
+    sites: Sequence[str], n_worlds: int | None = None, device: str | torch.device | None = None
+) -> dict[str, torch.Tensor]:
+    """Candidate masks that patch one site per world: world ``i`` patches ``sites[i % len(sites)]``.
+
+    ``n_worlds`` defaults to ``len(sites)``, which patches every site exactly once.
+    Pass the result as :meth:`~hydra.pci.PCI.sample`'s ``candidate_masks`` to score
+    each site on its own.
+    """
+    sites = list(sites)
+    world = torch.arange(len(sites) if n_worlds is None else n_worlds, device=device) % len(sites)
+    return {site: (world == i).float() for i, site in enumerate(sites)}
+
+
 class CausalCandidateSampler(pyro.nn.PyroModule):
     """Samples which of a fixed pool of candidate sites are "active" for a round.
 

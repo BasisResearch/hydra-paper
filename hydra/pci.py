@@ -1,3 +1,4 @@
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak d8e498d3: future changes need to be made in small steps, and each needs to be approved by a human
 """End-to-end orchestrator for Probabilistic Causal Inference.
 
 ``PCI`` wires together graph building, prompt encoding, harvesting, and
@@ -42,7 +43,7 @@ def _check_supplied_masks(
     """Reject masks that cannot line up with ``pool`` or with ``n_worlds``.
 
     Chirho blends mask and activation in one multiply, so a shape or key
-    mismatch surfaces deep in the forward pass rather than here.
+    mismatch could surface deep in the forward pass otherwise.
     """
     if masks is None:
         return
@@ -54,89 +55,18 @@ def _check_supplied_masks(
 
 
 class PCI(pyro.nn.PyroModule):
-    """Orchestrates the full PCI pipeline: graph, harvest, sample.
+    """Samples counterfactual worlds of a model on a fixed pool of prompt pairs.
 
-    A :class:`~pyro.nn.PyroModule` so that learnable state from the
-    :class:`~hydra.samplers.candidates.CausalCandidateSampler` and
-    :class:`~hydra.samplers.witnesses.WitnessSampler` is reachable through
-    ``.parameters()``.
+    Built once per model and prompt pool. It composes three samplers:
+    ``cand_sampler`` picks which candidates to patch,
+    ``witness_sampler`` picks which witnesses to hold at their factual
+    values, and ``llm_sampler`` runs the model on all worlds in one forward pass.
+    :meth:`sample` calls them in that order and returns the logits.
 
-    The base site, whose value swaps the entire input context, serves as a
-    reference measurement, so it is never a candidate or a witness and nothing
-    here handles it. :class:`~hydra.samplers.llm.LLMSampler` resolves and
-    harvests it on its own, from ``model``'s registry entry.
+    :class:`~hydra.learning.junta.JuntaLearner` calls :meth:`sample` every step and
+    trains ``cand_sampler``'s logits. ``docs/source/structure.ipynb`` shows the loop.
 
-    :param model: An already-loaded model. Patched in place with its
-        registered rank-agnostic variant (see
-        :func:`~hydra.utils.heads.resolve_rank_agnostic`) so it tolerates the
-        leading world dimension chirho's counterfactual handlers prepend.
-    :param tokenizer: Tokenizer matching ``model``.
-    :param i_s: Factual prompt strings, pre-stripped of the answer token.
-        This exact pool is harvested, with no subsampling here. Cutting a
-        smaller working pool out of a larger source collection (e.g.
-        ``make_ioi_dataset(N=...)``) is the caller's business, and
-        :meth:`sample`'s ``batch_size`` subsamples the harvested pool per
-        call.
-    :param i_n: Alternative prompt strings, same length as ``i_s``.
-    :param candidates: Site names that are causal suspects. Fixes both the
-        learnable candidate pool
-        (:class:`~hydra.samplers.candidates.CausalCandidateSampler`) and,
-        via graph reachability, the witness pool
-        (:class:`~hydra.samplers.witnesses.WitnessSampler`).
-    :param target_tokens: Token strings whose logits are tracked, one row
-        per ``i_s``/``i_n`` pair (e.g. a dataset's IO/S names differ per row).
-    :param candidate_k: Number of candidates selected per world.
-    :param witness_k: Witness pool size to select per world; meaning depends
-        on ``witness_mode``. Required (together with ``witness_mode``)
-        whenever ``witnesses`` is not ``[]``; must be ``None`` (together
-        with ``witness_mode``) when ``witnesses=[]``, since there is no
-        ``WitnessSampler`` to configure in that case. See
-        :class:`~hydra.samplers.witnesses.WitnessSampler`'s ``k``/``mode``
-        for the full semantics.
-    :param witness_mode: ``"drop"`` or ``"keep"``, paired with ``witness_k``.
-        See :class:`~hydra.samplers.witnesses.WitnessSampler`.
-    :param witness_fractions: Forwarded to
-        :class:`~hydra.samplers.witnesses.WitnessSampler`'s ``fractions``.
-        ``None`` (the default) leaves ``witness_k`` as an absolute count;
-        given, it takes over from ``witness_k`` (still required and still
-        validated, but otherwise unused) and each world pins a share of
-        *its own* reachable pool instead of a fixed count against the
-        static one -- the fix for an absolute count pinning nearly
-        everything reachable from a shallow candidate and nearly nothing
-        from a deep one.
-    :param logits_site: Site from which next-token logits are read
-        (e.g. ``"lm_head:out:posEND"``).
-    :param witnesses: Restrict the witness pool to this subset. ``None``
-        (the default) uses the full graph-computed pool: every node
-        downstream of some candidate (see
-        :func:`~hydra.graph.candidate_witnesses`). An explicit sequence is
-        intersected with that pool via
-        :class:`~hydra.samplers.witnesses.WitnessSampler`'s own ``block``
-        mechanism, so a name outside it (unreachable from any candidate)
-        cannot be manufactured into a witness and is dropped silently. An
-        empty sequence (``[]``) means no witnesses at all and skips
-        constructing a :class:`~hydra.samplers.witnesses.WitnessSampler`
-        altogether. For every other value, a pool that resolves empty is a
-        likely misconfiguration, which ``WitnessSampler`` rejects. ``[]``
-        requires ``witness_k=None`` and ``witness_mode=None``, since there is
-        nothing to configure.
-        ``witness_block`` records what this argument excluded, so a caller
-        replacing ``witness_sampler`` can build the replacement over the pool
-        ``harvest()`` actually recorded.
-    :param seed: Optional Pyro RNG seed for reproducibility.
-    :param device: Where the model, the encodings and the harvested pools
-        live. ``None`` (the default) keeps ``model`` where it already is.
-        ``"cuda"`` was worth 10x to 40x on a step here: the workload is dense
-        matmuls over ``(n_worlds + 1) * n_pairs`` rows.
-    :param freeze_model: Set ``requires_grad=False`` on every model parameter
-        once the causal graph is built. The learnable state here is the
-        samplers' logits, and the path back to them runs through activations,
-        so the per-weight gradients an unfrozen model accumulates are computed
-        and discarded. Freezing halves the backward pass and drops the saved
-        activations those gradients needed. Pass ``False`` only to train the
-        model itself, which nothing in this package does.
-        :func:`~hydra.graph.build_causal_graph` reads gradient dependencies and
-        needs the weights live, so the freeze happens after it, never before.
+    It is a ``PyroModule`` so those logits appear in ``.parameters()``.
     """
 
     def __init__(
@@ -158,13 +88,73 @@ class PCI(pyro.nn.PyroModule):
         device: str | torch.device | None = None,
         freeze_model: bool = True,
     ) -> None:
+        """Build the samplers, harvest: cache site activations on all the prompts.
+
+        In order:
+
+        1. tokenize the prompt pairs;
+        2. give each candidate a learnable logit;
+        3. trace the model's causal graph, so every site downstream of a
+           candidate becomes a possible witness;
+        4. harvest (:meth:`~hydra.samplers.llm.LLMSampler.harvest`): one forward
+           pass over all factual and all alternative prompts, caching every
+           site's activation. :meth:`sample` later can patch using the cached values.
+
+        Model and prompts:
+
+        :param model: An already-loaded model, ChiRhoized: its blocks are
+            replaced by versions that accept a leading world dimension (see
+            :func:`~hydra.utils.heads.resolve_rank_agnostic`), and its weights
+            are frozen unless ``freeze_model=False``.
+        :param tokenizer: The model's tokenizer.
+        :param i_s: Factual prompts without the answer token, e.g. IOI's
+            "...Amber decided to give a snack to". All of them are harvested;
+            :meth:`sample`'s ``batch_size`` picks a subset per call.
+        :param i_n: Alternative prompts, one per factual prompt, of the same token
+            length.
+        :param target_tokens: Per prompt pair, the tokens whose logits are tracked
+            (e.g. the correct and the wrong name), spelled as vocabulary entries:
+            GPT-2's is ``"ĠLauren"``, not ``" Lauren"``.
+        :param logits_site: Site the logits are read from, e.g.
+            ``"lm_head:out:posEND"``.
+
+        Patching-related:
+
+        :param candidates: Site names that can be patched, e.g. every attention
+            head. Each gets a learnable logit.
+        :param candidate_k: How many candidates are patched per world.
+
+        Factual-value-related:
+
+        :param witnesses: The witness pool. ``None``: every site downstream of a
+            candidate (:func:`~hydra.graph.candidate_witnesses`). A list: those
+            sites, minus any that no candidate reaches, which are dropped
+            silently and recorded in ``witness_block``. ``[]``: no witnesses;
+            ``witness_k`` and ``witness_mode`` must then be ``None``.
+        :param witness_k: How many witnesses are held (``"keep"``) or
+            released (``"drop"``) per world. Required unless ``witnesses=[]``.
+        :param witness_mode: ``"keep"`` holds exactly ``witness_k`` of a world's
+            eligible witnesses. ``"drop"`` holds all but ``witness_k``, and at
+            least one. See :class:`~hydra.samplers.witnesses.WitnessSampler`.
+        :param witness_fractions: Hold a share of each world's own eligible
+            witnesses instead of a fixed count, one share per world drawn from
+            this list. Needs ``"keep"``; ``witness_k`` is then still required
+            but unused.
+
+        Run settings:
+
+        :param seed: Pyro RNG seed.
+        :param device: Device.
+        :param freeze_model: Set ``requires_grad=False`` on the model's weights
+            after the graph is traced. Only the samplers' logits are trained, so
+            freezing halves the backward pass.
+        """
         super().__init__()
         start = time.perf_counter()
         self.seed = seed
         self.candidates = list(candidates)
 
         resolve_rank_agnostic(model)(model)
-        # A parameterless model (some toys) has no device of its own to read.
         self._device = torch.device(device) if device is not None else next(model.parameters(), torch.empty(0)).device
         model.to(self._device)
 
@@ -277,18 +267,18 @@ class PCI(pyro.nn.PyroModule):
         return self.llm_sampler.alternative()["target_logits"]
 
     def eligible_witnesses(self, candidates: str | Sequence[str]) -> set[str]:
-        """Witness sites downstream of any site in ``candidates``, keyed by site.
+        """The witness sites downstream of at least one site in ``candidates``.
 
-        The eligibility rule :class:`~hydra.samplers.witnesses.WitnessSampler`
-        applies per world, asked once and up front: which sites *could* be held
-        while ``candidates`` move. A caller going to
-        :func:`~hydra.graph.downstream_of` instead has to intersect the reach
-        with this pool and translate graph nodes to sites itself.
+        :class:`~hydra.samplers.witnesses.WitnessSampler` picks a world's witnesses
+        from this set. For GPT-2, ``eligible_witnesses("transformer.h.3.attn.c_proj:in:head5")``
+        returns the witness heads in layers 4 to 11.
 
-        :param candidates: One site or several. Sites outside
-            :attr:`candidates` are allowed; reach is a graph property.
-        :return: A subset of ``self.query.witnesses``, empty when this ``PCI``
-            was built with ``witnesses=[]``.
+        :param candidates: The sites a world would patch: one site name or a list,
+            e.g. ``["transformer.h.3.attn.c_proj:in:head5"]``. Any site in the
+            model's graph works, including ones outside ``self.candidates``.
+        :returns: A subset of ``self.query.witnesses``; empty if built with
+            ``witnesses=[]``.
+        :raises ValueError: if a name is not a site in the model's graph.
         """
         names = [candidates] if isinstance(candidates, str) else list(candidates)
         # A head write's node ID is its site name, a whole-module write's is
@@ -311,36 +301,26 @@ class PCI(pyro.nn.PyroModule):
         *,
         force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Draw witness masks for caller-supplied candidate masks, keyed by site.
+        """Draw witness masks given candidate masks.
 
-        :meth:`sample` draws both axes from the learnable samplers. This draws
-        the witness axis alone, for candidate masks built some other way (an
-        exhaustive enumeration, a named set, :func:`~hydra.samplers.llm.
-        exhaustive_masks`), and hands back what :meth:`~hydra.samplers.llm.
-        LLMSampler.sample` takes as ``witness_masks``. Two translations happen
-        here that a caller reaching for
-        :class:`~hydra.samplers.witnesses.WitnessSampler` has to do itself:
-        that class keys its result by graph node, and it accepts only its own
-        ``candidate_names``.
+        :meth:`sample` draws candidates and witnesses together. Use this when the
+        candidate masks come from elsewhere, e.g.
+        :func:`~hydra.samplers.llm.exhaustive_masks` or a fixed set of heads; pass
+        both to :meth:`~hydra.samplers.llm.LLMSampler.sample`.
 
-        :param candidate_masks: ``{candidate_site: (..., N) 0/1 tensor}``,
-            covering exactly ``self.candidates``. Moved to :attr:`device` first,
-            so a hand-built mask on the cpu still lines up with a model on the
-            card. Chirho blends mask and activation in one multiply and fails
-            outright when the two disagree.
-        :param k: Witness cardinality for this call only, restored afterwards.
-            ``None`` uses the sampler's current ``k``. A cardinality sweep is
-            the reason this exists: the sampler is stateful, and a caller
-            assigning ``witness_sampler.k`` around each call leaks the last
-            value on an exception.
-        :param force_exclude: Forwarded straight to
-            :meth:`~hydra.samplers.witnesses.WitnessSampler.sample`, same
-            keying convention as ``candidate_masks`` (``self.candidates``, not
-            a node name -- no translation needed, unlike the return value).
-        :return: ``{witness_site: (..., N) 0/1 tensor}`` over
-            ``self.query.witnesses``, empty when this ``PCI`` was built with
-            ``witnesses=[]``.
-        :raises ValueError: if ``k`` is out of range for the witness pool.
+        :param candidate_masks: ``{candidate_site: 0/1 tensor}``, one per site in
+            ``self.candidates``, each of shape ``(..., n)`` for ``n`` worlds: entry
+            ``i`` says whether world ``i`` patches that site. Moved to :attr:`device`.
+        :param k: How many witnesses to hold, for this call only. ``None``: the
+            witness sampler's current ``k``.
+        :param force_exclude: Same keys and shape as ``candidate_masks``. Where it
+            is 1, that candidate is never held as a witness in that world, even if
+            the world does not patch it. See
+            :meth:`~hydra.samplers.witnesses.WitnessSampler.sample`.
+        :returns: ``{witness_site: 0/1 tensor}`` of the same shape, one per site in
+            ``self.query.witnesses``; empty if built with ``witnesses=[]``.
+        :raises ValueError: if ``k`` is out of range for the witness pool, or if
+            ``witness_sampler`` was replaced by one over a different pool.
         """
         if self.witness_sampler is None:
             return {}
@@ -366,47 +346,31 @@ class PCI(pyro.nn.PyroModule):
             self.witness_sampler.k = previous
         return {self._witness_site_for_node[node]: mask for node, mask in witness_masks_by_node.items()}
 
-    def _sweep_candidate_masks(self, n_worlds: int) -> dict[str, torch.Tensor]:
-        """Deterministic round-robin candidate assignment, the candidate-axis
-        counterpart to ``sweep_pairs``.
-
-        One candidate is active per world, cycling through ``self.candidates``
-        in order and wrapping around once exhausted, so
-        ``n_worlds == len(self.candidates)`` covers every candidate exactly
-        once. Any other value still wraps deterministically, with some
-        candidates visited one extra time. Requires ``k=1``, since "one
-        candidate active per world" means nothing once several can be active
-        at once. The returned 0/1 tensors carry no gradient back to
-        ``cand_sampler.logits``, which makes this a measurement tool.
-        """
-        if self.cand_sampler.k != 1:
-            raise ValueError(f"sweep_candidates requires cand_sampler.k == 1, got k={self.cand_sampler.k}")
-        n_candidates = len(self.candidates)
-        idx = torch.arange(n_worlds, device=self._device) % n_candidates
-        return {name: (idx == i).float() for i, name in enumerate(self.candidates)}
-
-    def _draw_candidate_masks(self, n_worlds: int, sweep_candidates: bool) -> dict[str, torch.Tensor]:
-        return self._sweep_candidate_masks(n_worlds) if sweep_candidates else self.cand_sampler.sample(n_worlds)
-
     def _resolve_masks(
         self,
         n_worlds: int,
-        sweep_candidates: bool,
         candidate_masks: Mapping[str, torch.Tensor] | None,
         witness_masks: Mapping[str, torch.Tensor] | None,
         witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-        """Supplied masks win on each axis; the rest come from the samplers.
+        """Return the candidate and witness masks for one :meth:`sample` call.
 
-        A supplied candidate axis still feeds :meth:`witness_masks` when the
-        witness axis is drawn, so eligibility is computed against the set the
-        caller actually named. ``witness_force_exclude`` only applies when the
-        witness axis is actually drawn here (``witness_masks is None``); a
-        caller supplying its own witness axis has already made whatever
-        exclusion decision it needed.
+        Each set comes from the caller if given, and is drawn otherwise:
+
+        - candidates: ``candidate_masks`` if given, otherwise ``n_worlds`` draws from
+          ``cand_sampler``;
+        - witnesses: ``witness_masks`` if given, otherwise drawn by
+          :meth:`witness_masks` for the candidate masks chosen above, so each world
+          holds only witnesses downstream of the candidates it patches.
+          ``witness_force_exclude`` applies only to drawn witnesses.
+
+        Masks the caller gives are moved to :attr:`device`.
+
+        :returns: ``(candidate_masks, witness_masks)``, each ``{site: 0/1 tensor}``
+            with ``n_worlds`` entries per site.
         """
         if candidate_masks is None:
-            candidates = self._draw_candidate_masks(n_worlds, sweep_candidates)
+            candidates = self.cand_sampler.sample(n_worlds)
         else:
             candidates = {site: mask.to(self._device) for site, mask in candidate_masks.items()}
         if witness_masks is None:
@@ -415,6 +379,7 @@ class PCI(pyro.nn.PyroModule):
             witnesses = {site: mask.to(self._device) for site, mask in witness_masks.items()}
         return candidates, witnesses
 
+    # base="factual" or "alternative": one SampleResult
     @overload
     def sample(
         self,
@@ -426,7 +391,6 @@ class PCI(pyro.nn.PyroModule):
         reseed: bool = True,
         sweep_pairs: bool = True,
         drop_last: bool = False,
-        sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
         pair_permutation: Sequence[int] | None = None,
@@ -435,6 +399,7 @@ class PCI(pyro.nn.PyroModule):
         witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> SampleResult: ...
 
+    # base="both": a (factual, alternative) pair of SampleResults
     @overload
     def sample(
         self,
@@ -447,7 +412,6 @@ class PCI(pyro.nn.PyroModule):
         reseed: bool = True,
         sweep_pairs: bool = True,
         drop_last: bool = False,
-        sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
         pair_permutation: Sequence[int] | None = None,
@@ -456,12 +420,7 @@ class PCI(pyro.nn.PyroModule):
         witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> tuple[SampleResult, SampleResult]: ...
 
-    # A caller that only knows `base` as the full three-way Literal (received
-    # from its own caller rather than written as a literal in its own source,
-    # e.g. NieWitnessExperiment._sample_block) matches neither overload above,
-    # since Literal["factual", "alternative", "both"] is not a subtype of
-    # either narrower Literal. This overload is that caller's match, mirroring
-    # the implementation signature so the union return type flows through.
+    # for a caller whose `base` is typed as all three values, e.g. passed in from its own caller
     @overload
     def sample(
         self,
@@ -474,7 +433,6 @@ class PCI(pyro.nn.PyroModule):
         reseed: bool = True,
         sweep_pairs: bool = True,
         drop_last: bool = False,
-        sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
         pair_permutation: Sequence[int] | None = None,
@@ -493,7 +451,6 @@ class PCI(pyro.nn.PyroModule):
         reseed: bool = True,
         sweep_pairs: bool = True,
         drop_last: bool = False,
-        sweep_candidates: bool = False,
         enable_grad: bool = False,
         pair_indices: Sequence[int] | None = None,
         pair_permutation: Sequence[int] | None = None,
@@ -501,145 +458,77 @@ class PCI(pyro.nn.PyroModule):
         witness_masks: Mapping[str, torch.Tensor] | None = None,
         witness_force_exclude: Mapping[str, torch.Tensor] | None = None,
     ) -> SampleResult | tuple[SampleResult, SampleResult]:
-        """Draw ``n_worlds`` counterfactual worlds and return a
-        :class:`~hydra.utils.io.SampleResult`, or a ``(factual, alternative)``
-        pair of them for ``base="both"`` (see below).
+        """Draw ``n_worlds`` worlds, patch them, and return their logits.
 
-        :param n_worlds: Number of worlds to draw from the learnable
-            candidate/witness samplers.
-        :param batch_size: Forwarded to :meth:`~hydra.samplers.llm.LLMSampler.sample`:
-            number of harvested ``(i_s, i_n)`` pairs to use this call. ``None``
-            uses every harvested pair.
-        :param world_batch_size: If given, draws ``n_worlds`` across several
-            internal calls of at most this many worlds each (bounding peak
-            memory the same way ``batch_size`` bounds the pair axis), then
-            concatenates every chunk's result into ONE
-            :class:`~hydra.utils.io.SampleResult` covering all ``n_worlds``.
-            The chunking is invisible to the caller, who uses the returned
-            result exactly like a single unchunked call's, e.g. to compute NIE
-            and PIE separately with no extra bookkeeping.
-            ``candidate_masks``/``witness_masks`` are drawn once, for the full
-            ``n_worlds``, before any chunk runs, and each chunk slices its own
-            share of that one draw. ``None`` (the default) makes one call.
-        :param trace: Forwarded to :meth:`~hydra.samplers.llm.LLMSampler.sample`.
-            Refused together with ``world_batch_size``, since concatenating
-            traces across chunks means nothing.
-        :param base: Forwarded to :meth:`~hydra.samplers.llm.LLMSampler.sample`:
-            which encoding drives the forward pass, and which harvested value
-            a candidate/witness mask of 1 resolves to. See that method's
-            docstring for the full flip semantics. ``"both"`` draws
-            ``candidate_masks``/``witness_masks`` once (shared between the
-            two bases) and scores both in a single forward pass, returning
-            ``(factual: SampleResult, alternative: SampleResult)``.
-        :param reseed: If ``True`` (the default) and ``self.seed`` is set,
-            reseeds pyro's ambient RNG to ``self.seed`` at the start of this
-            call, which makes one call reproducible on its own whatever ran
-            before it. Nothing else in this method touches ``self.seed``. Set
-            ``False`` to let the RNG carry on from where it already is, which
-            is what a loop of ``sample()`` calls on one seeded ``pci`` needs
-            for each call to draw its own worlds. Such a caller seeds the RNG
-            itself before the loop (``pyro.set_rng_seed(pci.seed)``) to make
-            the accumulated sequence reproducible.
-        :param sweep_pairs: Default ``True``. It takes effect only with both
-            ``world_batch_size`` and ``batch_size`` set, since anything else
-            leaves no chunk loop to sweep across (one unchunked call, or a
-            chunked call using the whole pool every chunk). When active, this
-            shuffles the whole pool *once*, partitions it into
-            ``batch_size``-sized slices and cycles through them one per chunk,
-            wrapping back to the first once exhausted, so every pair is seen
-            exactly once per full pass and chunk position alone decides which
-            pairs a world gets. Set ``False`` to have each chunk redraw its
-            own random ``batch_size``-sized subset, which gives up the
-            coverage guarantee and drops the divisibility requirement on the
-            pool size.
-        :param drop_last: Only valid when sweeping is actually active
-            (``sweep_pairs=True`` together with both ``world_batch_size`` and
-            ``batch_size`` set). If the pool size isn't evenly divisible by
-            ``batch_size``, truncate it to the largest multiple of
-            ``batch_size`` instead of raising.
-        :param sweep_candidates: Default ``False``. The deterministic
-            candidate-axis counterpart to ``sweep_pairs``: cycle through
-            ``self.candidates`` in order, one active per world, wrapping
-            around once exhausted, so ``n_worlds == len(self.candidates)``
-            covers every candidate exactly once. The learnable
-            ``cand_sampler`` draws a stochastic subset with no such coverage.
-            Use this for exhaustive enumeration, matching a per-candidate
-            sweep done some other way (via nnsight, say). The masks carry no
-            gradient back to ``cand_sampler.logits``, so training needs the
-            sampler. Requires ``cand_sampler.k == 1``.
-        :param enable_grad: Build a graph through the patched forward pass, so
-            the result carries gradient back to ``cand_sampler.logits``.
-            Overrides an enclosing ``torch.no_grad()``: the explicit argument
-            wins. Chunking is refused in this mode, see below.
-        :param pair_indices: The exact ``(i_s, i_n)`` pairs to score, forwarded
-            to :meth:`~hydra.samplers.llm.LLMSampler.sample`. Mutually
-            exclusive with ``batch_size``, which draws its pairs at random,
-            and it makes ``sweep_pairs`` inert. Under ``world_batch_size``
-            chunking every chunk scores these same pairs, which is what a
-            caller splitting one training step across several calls needs to
-            compare its subsets on identical prompts.
-        :param pair_permutation: The shuffled pool order sweeping partitions
-            into ``batch_size``-sized slices, in place of ``sweep_pairs``'s own
-            fresh ``torch.randperm`` draw. Must be a permutation of the whole
-            ``range(self.llm_sampler.n_pairs)``, even under ``drop_last``,
-            which truncates it here rather than expecting a short one. Only
-            valid when sweeping is active (``sweep_pairs=True`` together with
-            both ``world_batch_size`` and ``batch_size``); passing one
-            otherwise raises rather than being ignored the way ``sweep_pairs``
-            itself is.
-            Without this, two separate ``sample()`` calls each draw their own
-            permutation and so sweep the pool in different orders -- a caller
-            scoring a candidate against a partner in two calls (
-            :func:`~hydra.learning.wise.score_paired`'s included/excluded
-            halves, say) and relying on both landing on the same prompts each
-            chunk needs to draw one permutation itself and pass it to both
-            calls.
-        :param candidate_masks: Score these exact candidate masks instead of
-            drawing them from ``cand_sampler``, keyed by site and covering
-            exactly ``self.candidates``, each of last dimension ``n_worlds``.
-            This is how a named set gets scored ("the three name movers",
-            "every head in layer 9") while still going through
-            ``world_batch_size`` chunking. Moved to :attr:`device` first, as
-            :meth:`witness_masks` does. These masks carry no gradient back to
-            ``cand_sampler.logits``, the same caveat ``sweep_candidates``
-            documents.
-        :param witness_masks: Hold these exact witness masks instead of
-            drawing them from ``witness_sampler``, keyed by site over
-            ``self.query.witnesses``. Combines with either candidate axis: pass
-            both to fix the whole world, or ``witness_masks`` alone to hold a
-            named set while the candidate axis is still drawn.
-        :param witness_force_exclude: Forwarded to :meth:`witness_masks`,
-            same keying convention as ``candidate_masks``. Excludes a
-            candidate from a world's eligible witnesses regardless of
-            whether that world's own ``candidate_masks`` has it active --
-            unlike the sampler's own ``self_active`` rule, which only
-            excludes whichever candidate a world actually drew. Needed by a
-            paired comparison's excluded half, where the candidate under
-            test is (mostly) inactive by construction and so wouldn't
-            otherwise be excluded from its own witness set at all. Rejected
-            together with ``witness_masks``: that axis wouldn't get drawn
-            here, so there'd be nothing left to apply the exclusion to.
+        Each world patches some candidates and holds some witnesses, drawn from
+        ``cand_sampler`` and ``witness_sampler`` unless you pass the masks.
+        Returns one :class:`~hydra.utils.io.SampleResult`, or a
+        ``(factual, alternative)`` pair for ``base="both"``.
+
+        Worlds and masks:
+
+        :param n_worlds: Number of worlds.
+        :param candidate_masks: Patch exactly these candidates, e.g. a named set
+            of heads or :func:`~hydra.samplers.candidates.one_per_world_masks`.
+            ``{site: 0/1 tensor}`` over ``self.candidates``, last dimension
+            ``n_worlds``. Carries no gradient to ``cand_sampler.logits``.
+        :param witness_masks: Hold exactly these witnesses. ``{site: 0/1 tensor}``
+            over ``self.query.witnesses``. Combines with drawn or given
+            candidate masks.
+        :param witness_force_exclude: Never hold these candidates as witnesses,
+            even in worlds that do not patch them. Same keys as
+            ``candidate_masks``. WISE's excluded half needs it, so the candidate
+            under test is not held in its own worlds. Only for drawn witnesses.
+        :param base: ``"factual"`` runs the clean prompts and patches candidates
+            to their alternative values; ``"alternative"`` the reverse; ``"both"``
+            runs both on the same masks. See
+            :meth:`~hydra.samplers.llm.LLMSampler.sample`.
+
+        Prompt pairs:
+
+        :param batch_size: Score ``batch_size`` of the harvested pairs: a random
+            draw, or the next slice when sweeping. ``None``: all of them.
+        :param pair_indices: Score exactly these pairs, in every chunk. Not with
+            ``batch_size``.
+        :param sweep_pairs: With both ``world_batch_size`` and ``batch_size`` set:
+            shuffle the pairs once, cut them into ``batch_size`` slices, and give
+            chunk ``j`` slice ``j``, wrapping around, so every pair is used
+            equally often. ``False``: each chunk draws its own random pairs.
+            Ignored otherwise.
+        :param pair_permutation: The pair order to sweep, in place of a fresh
+            shuffle; a permutation of ``range(n_pairs)``. Pass the same one to
+            two calls to score both on the same prompts chunk by chunk, as
+            :func:`~hydra.learning.wise.score_paired` does for its two halves.
+        :param drop_last: When sweeping and the number of pairs is not a
+            multiple of ``batch_size``, drop the remainder instead of raising.
+
+        Memory, randomness and gradients:
+
+        :param world_batch_size: Run at most this many worlds per forward pass
+            and concatenate the results into one ``SampleResult``. Masks are
+            drawn once for all ``n_worlds`` first. ``None``: one pass.
+        :param reseed: Reset pyro's RNG to ``self.seed`` first, if set, so this
+            call draws the same worlds whatever ran before. A loop that wants
+            new worlds each call passes ``False`` and seeds once before it.
+        :param enable_grad: Keep the graph so the result carries gradient to
+            ``cand_sampler.logits``, even inside ``torch.no_grad()``. Not with
+            ``world_batch_size`` below ``n_worlds``.
+        :param trace: Return the pyro trace. Not with ``world_batch_size``.
+
         :raises ValueError:
-            - ``enable_grad`` is set with ``world_batch_size`` below
-              ``n_worlds``.
-            - ``pair_indices`` and ``batch_size`` are both set.
-            - ``drop_last`` is set without sweeping actually active.
-            - ``pair_permutation`` is set without sweeping actually active,
-              or isn't a permutation of ``range(n_pairs)``.
-            - ``witness_force_exclude`` is passed together with
-              ``witness_masks``.
-            - ``trace`` is set together with ``world_batch_size``.
-            - Sweeping is active and the pool size isn't evenly divisible by
-              ``batch_size``, with ``drop_last=False``.
-            - ``sweep_candidates=True`` and ``cand_sampler.k != 1``.
-            - ``candidate_masks`` is passed together with ``sweep_candidates``.
-            - ``candidate_masks``/``witness_masks`` do not cover exactly the
-              candidate/witness pool, or their last dimension is not ``n_worlds``.
+            - ``pair_indices`` with ``batch_size``;
+            - ``trace`` with ``world_batch_size``;
+            - ``enable_grad`` with ``world_batch_size`` below ``n_worlds``;
+            - ``witness_force_exclude`` with ``witness_masks``;
+            - ``drop_last`` or ``pair_permutation`` while not sweeping, or a
+              ``pair_permutation`` that is not a permutation of ``range(n_pairs)``;
+            - while sweeping, a number of pairs not divisible by ``batch_size``
+              and ``drop_last=False``;
+            - masks that do not cover exactly their pool, or whose last
+              dimension is not ``n_worlds``.
         """
         if pair_indices is not None and batch_size is not None:
             raise ValueError("pass at most one of pair_indices (exact pairs) / batch_size (draw pairs randomly)")
-        if candidate_masks is not None and sweep_candidates:
-            raise ValueError("sweep_candidates builds its own candidate masks; pass one or the other")
         _check_supplied_masks("candidate_masks", candidate_masks, self.candidates, n_worlds)
         _check_supplied_masks("witness_masks", witness_masks, self.query.witnesses, n_worlds)
         _check_supplied_masks("witness_force_exclude", witness_force_exclude, self.candidates, n_worlds)
@@ -677,8 +566,9 @@ class PCI(pyro.nn.PyroModule):
             start = time.perf_counter()
 
             if world_batch_size is None:
+                # candidates from cand_sampler, then witnesses downstream of each world's candidates, unless given
                 cand_masks, wit_masks = self._resolve_masks(
-                    n_worlds, sweep_candidates, candidate_masks, witness_masks, witness_force_exclude
+                    n_worlds, candidate_masks, witness_masks, witness_force_exclude
                 )
                 result = self.llm_sampler.sample(
                     cand_masks,
@@ -723,7 +613,7 @@ class PCI(pyro.nn.PyroModule):
             # interaction), so slicing both together afterward matches drawing
             # witness_masks per chunk, in one Gumbel draw.
             candidate_masks_full, witness_masks_full = self._resolve_masks(
-                n_worlds, sweep_candidates, candidate_masks, witness_masks, witness_force_exclude
+                n_worlds, candidate_masks, witness_masks, witness_force_exclude
             )
 
             worlds_drawn = 0
