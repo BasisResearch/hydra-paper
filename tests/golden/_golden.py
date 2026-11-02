@@ -14,8 +14,9 @@ ACTUAL_DIR = Path(__file__).parent / "actual"
 TOP = 10
 # rankings may swap near-tied candidates across platforms; top-TOP sets must share this many
 MIN_TOP_OVERLAP = 8
-RTOL = 1e-4
-ATOL = 1e-6
+# Linux and Windows differ by up to 1.7e-5 absolute (2026-11-02); real changes move far more
+RTOL = 1e-3
+ATOL = 1e-4
 
 
 def _floats(values: Any) -> list[float]:
@@ -64,7 +65,9 @@ def save(name: str, golden: dict[str, Any], *, actual: bool = False) -> None:
     """Write a golden, or with ``actual`` the numbers of a failing run next to it, for review."""
     folder = ACTUAL_DIR if actual else GOLDEN_DIR
     folder.mkdir(exist_ok=True)
-    (folder / f"{name}.json").write_text(json.dumps(golden, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    (folder / f"{name}.json").write_text(
+        json.dumps(golden, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def compare(actual: Any, expected: Any, path: str = "") -> list[str]:
