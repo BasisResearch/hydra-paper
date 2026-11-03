@@ -53,13 +53,7 @@ from hydra.datasets.mib_dataset import MIB_REPOS, make_mib_dataset
 from hydra.estimands.mediation import logit_difference  # noqa: F401  (re-exported for callers of this module)
 from hydra.learning.junta import JuntaTrace
 from hydra.metrics.faithfulness import K_PROPORTIONS, circuit_model_distance, circuit_performance_ratio
-from hydra.utils.heads import (
-    ARCH_REGISTRY,
-    BASE_SITE_REGISTRY,
-    resolve_attention_class_name,
-    resolve_readout_site,
-    short_site_label,
-)
+from hydra.utils.heads import ARCH_REGISTRY, BASE_SITE_REGISTRY, parse_site_name, resolve_attention_class_name
 
 if TYPE_CHECKING:
     from hydra.evaluation.nie_witness_experiment import NieWitnessExperiment, run_cli
@@ -342,6 +336,30 @@ def Qwen2Sites(layers: int, heads_per_layer: int, logits_site: str = "lm_head:ou
     return _sites_for("Qwen2Attention", "Qwen2ForCausalLM", layers, heads_per_layer, logits_site)
 
 
+def short_site_label(site: str) -> str:
+    """A short display label for a pyro site name, for a legend or an axis tick.
+
+    Reads the layer index off the rightmost purely-numeric path component, so
+    it needs no per-architecture registration: ``"transformer.h.9.attn.c_proj:in:head6"``
+    and ``"model.layers.9.self_attn.o_proj:in:head6"`` both label ``"L9.H6"``.
+
+    :param site: A site name, as :func:`~hydra.utils.heads.parse_site_name` takes it.
+    :returns: ``"L<n>.H<head>"`` for a head-separable site, ``"L<n>.<proj>"``
+        for another site in a numbered layer, or ``site`` unchanged where no
+        layer index can be found.
+    """
+    parsed = parse_site_name(site)
+    if parsed is None:
+        return site
+    parts = parsed.module_path.split(".")
+    layer = next((part for part in reversed(parts) if part.isdigit()), None)
+    if layer is None:
+        return site
+    if parsed.head is not None:
+        return f"L{layer}.H{parsed.head}"
+    return f"L{layer}.{parts[-1]}"
+
+
 def resolve_sites(model_name: str) -> TransformerSites:
     """Return the site layout for a checkpoint, keyed on its architecture.
 
@@ -368,8 +386,7 @@ def resolve_sites(model_name: str) -> TransformerSites:
     layers = getattr(config, "num_hidden_layers", None) or getattr(config, "n_layer", None)
     if heads_per_layer is None or layers is None:
         raise ValueError(f"could not read layer/head counts for {architecture!r} ({model_name}) off its config")
-    logits_site = resolve_readout_site(architecture, default="lm_head:out:posEND")
-    return _sites_for(attention_class, architecture, int(layers), int(heads_per_layer), logits_site)
+    return _sites_for(attention_class, architecture, int(layers), int(heads_per_layer), "lm_head:out:posEND")
 
 
 # The IOI circuit of Wang et al. (2022), "Interpretability in the Wild", in

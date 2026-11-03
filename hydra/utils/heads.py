@@ -1,19 +1,21 @@
-"""Architecture-keyed head geometry for per-head activation sites.
+"""Which activations split into attention heads, and how.
 
-The :class:`HookedModel` wrapper splits a head-separable activation into one
-:func:`pyro.sample` site per head, layered on top of the whole-matrix site.
-Deciding *which* activations are head-separable, and with what geometry, cannot
-be done from tensor shape alone:
+:class:`~hydra.utils.wrapper.HookedModel` and :func:`~hydra.graph.expand_heads`
+emit one site per head for an activation that splits into heads. The shape
+of a tensor does not say which activations those are:
 
-* ``c_proj:in`` (concatenated per-head outputs) and ``c_proj:out`` (mixed across
-  heads) have the *same* width but only the former is separable.
-* GQA models (Llama) give ``k_proj``/``v_proj`` *fewer* heads than ``q_proj``.
-* ``head_dim`` is not always ``hidden // num_heads`` (Llama sets it in config).
+* ``c_proj:in`` holds the heads' outputs side by side, and ``c_proj:out`` mixes
+  them. Both have the same width, and only ``c_proj:in`` splits into heads.
+* Under grouped-query attention (Llama, Qwen) ``k_proj`` and ``v_proj`` have
+  fewer heads than ``q_proj``.
+* ``head_dim`` is not always ``hidden_size // num_heads``.
 
-So separability is a property of role × side, resolved from a cached,
-architecture-keyed registry rather than inferred.  Each entry maps an attention
-module's class name to how its child projections expose heads.  Lookups are by
-``type(module).__name__`` so importing the model libraries is never required.
+The head layouts therefore come from a registry, :data:`ARCH_REGISTRY`, keyed
+by the class name of the attention module, e.g. ``"GPT2Attention"``. A lookup
+by name needs no import of the model library.
+
+Three more registries are keyed by the class name of the whole model: its
+base site, its attention class and its rank-agnostic patch.
 """
 
 from __future__ import annotations
@@ -36,36 +38,31 @@ __all__ = [
     "register_base_site",
     "resolve_base_site",
     "BASE_SITE_REGISTRY",
-    "register_readout_site",
-    "resolve_readout_site",
-    "READOUT_SITE_REGISTRY",
     "register_attention_class",
     "resolve_attention_class_name",
     "ATTENTION_CLASS_REGISTRY",
     "register_rank_agnostic",
     "resolve_rank_agnostic",
     "RANK_AGNOSTIC_REGISTRY",
-    "LAZY_MODEL_MODULES",
     "SiteName",
     "parse_site_name",
-    "short_site_label",
 ]
 
 
 @dataclasses.dataclass(frozen=True)
 class HeadSpec:
-    """Resolved head geometry for one head-separable site.
+    """The head layout of one activation: how many heads, how wide, in what order.
 
-    Example::
+    Example, 4 heads of 8 features::
 
         HeadSpec(4, 8).column_sites("c_proj:in")
         # [("c_proj:in:head0", slice(0, 8)), ..., ("c_proj:in:head3", slice(24, 32))]
 
-    :param n_heads: Number of heads to split the activation into.
-    :param head_dim: Width of each head's column block.
-    :param layout: ``"contiguous"`` (heads laid out back-to-back, e.g.
-        ``c_proj:in``) or ``"qkv"`` (three equal ``n_heads*head_dim`` blocks for
-        query, key, value, e.g. a fused ``c_attn:out``).
+    :param n_heads: Number of heads.
+    :param head_dim: Number of features per head.
+    :param layout: ``"contiguous"``: the heads' features side by side, as in
+        ``c_proj:in``. ``"qkv"``: three such blocks, for query, key and value,
+        as in GPT-2's fused ``c_attn:out``.
     """
 
     n_heads: int
@@ -74,20 +71,19 @@ class HeadSpec:
 
     @property
     def width(self) -> int:
-        """Expected width of the activation's last dimension."""
+        """Width the activation's last dimension must have."""
         blocks = 3 if self.layout == "qkv" else 1
         return blocks * self.n_heads * self.head_dim
 
     def column_sites(self, base_name: str, heads: set[int] | None = None) -> list[tuple[str, slice]]:
-        """Return ``(subsite_name, column_slice)`` for each head site.
+        """Return a ``(site_name, column_slice)`` pair for each head.
 
-        Contiguous → ``base:head{h}``.  QKV → ``base:head{h}:{q,k,v}``, one per
-        head per block.  The returned slices are non-overlapping and partition the
-        activation's columns cleanly.
+        A contiguous layout gives ``<base>:head{h}``. A qkv layout gives
+        ``<base>:head{h}:q``, ``:k`` and ``:v``, one per head in each block.
+        The slices do not overlap.
 
-        :param base_name: The whole-matrix site name, e.g. ``"…c_proj:in"``.
-        :param heads: If given, restrict to these head indices; ``None`` emits all.
-        :returns: Pairs of head-site name and the column slice it patches.
+        :param base_name: Name of the whole site, e.g. ``"transformer.h.0.attn.c_proj:in"``.
+        :param heads: Head indices to keep, or ``None`` for all.
         :raises ValueError: If ``layout`` is neither ``"contiguous"`` nor ``"qkv"``.
         """
         d = self.head_dim
@@ -112,13 +108,13 @@ class HeadSpec:
 
 @dataclasses.dataclass(frozen=True)
 class ProjRole:
-    """How one child projection of an attention module exposes heads.
+    """How the activation of one projection inside an attention module splits into heads.
 
-    :param side: ``"in"`` or ``"out"``, the hook side on which the projection's
-        activation is head-separable.
-    :param layout: ``"contiguous"`` or ``"qkv"`` (see :class:`HeadSpec`).
-    :param heads: ``"q"`` to use the query-head count, ``"kv"`` for the
-        key/value-head count (GQA).
+    :param side: ``"in"`` or ``"out"``, the side of the projection whose
+        activation splits.
+    :param layout: ``"contiguous"`` or ``"qkv"``; see :class:`HeadSpec`.
+    :param heads: ``"q"`` for the number of query heads, ``"kv"`` for the
+        number of key/value heads, which is smaller under grouped-query attention.
     """
 
     side: str
@@ -128,17 +124,14 @@ class ProjRole:
 
 @dataclasses.dataclass(frozen=True)
 class ArchSpec:
-    """Head geometry for one attention-module class.
+    """The head layout of every projection in one attention-module class.
 
-    The first three read a count off an attention module instance (attribute or
-    ``.config``), so architectures that name things differently still resolve.
-
-    :param n_heads: Reads the query-head count from an attention module.
-    :param n_kv_heads: Reads the key/value-head count (equals the query count
-        except under grouped-query attention).
-    :param head_dim: Reads the per-head width.
-    :param projections: Maps a child projection's name (last path token, e.g.
-        ``c_proj``) to its :class:`ProjRole`; names absent here are not separable.
+    :param n_heads: Reads the number of query heads from an attention module or
+        its config.
+    :param n_kv_heads: Reads the number of key/value heads.
+    :param head_dim: Reads the number of features per head.
+    :param projections: Maps a projection's attribute name, e.g. ``"c_proj"``, to
+        its :class:`ProjRole`. A projection not listed does not split into heads.
     """
 
     n_heads: Callable
@@ -151,14 +144,14 @@ ARCH_REGISTRY: dict[str, ArchSpec] = {}
 
 
 def register_arch(class_name: str, spec: ArchSpec) -> None:
-    """Register head geometry for an attention module class.
+    """Register the head layout of an attention-module class.
 
-    :param class_name: The attention module's ``type(...).__name__``.
-    :param spec: The :class:`ArchSpec` describing its projections.
+    :param class_name: Class name of the attention module, e.g. ``"GPT2Attention"``.
     """
     ARCH_REGISTRY[class_name] = spec
 
 
+# The hydra.models module that registers each model class.
 LAZY_MODEL_MODULES: dict[str, str] = {
     "GPT2LMHeadModel": "hydra.models.gpt2",
     "GPT2Model": "hydra.models.gpt2",
@@ -175,13 +168,12 @@ LAZY_MODEL_MODULES: dict[str, str] = {
 def _load_support(class_name: str) -> None:
     """Import the :mod:`hydra.models` module that registers ``class_name``.
 
-    The registrations live next to the patch they describe, so a caller that
-    never mentions :mod:`hydra.models.qwen3` still finds Qwen3 registered.
-    Importing pulls in that architecture's ``transformers`` module, so it
-    happens lazily, on the lookup that needs it.
+    Each model's registrations sit in its :mod:`hydra.models` module, which
+    imports that model's ``transformers`` code. Lookups call this on a miss, so
+    a model's code is imported only when that model is used.
 
-    Unknown names and a failed import are both silent: the caller's own
-    ``KeyError`` path already raises with a message naming the class.
+    An unknown name or a failed import does nothing. The lookup then reports
+    the missing entry itself.
     """
     module = LAZY_MODEL_MODULES.get(class_name)
     if module is None:
@@ -196,32 +188,24 @@ BASE_SITE_REGISTRY: dict[str, str] = {}
 
 
 def register_base_site(class_name: str, site: str) -> None:
-    """Register ``site`` as ``class_name``'s whole-context entry point.
+    """Register the base site of a model class.
 
-    A model's "base site" is the one pyro site name where swapping the traced
-    activation swaps its entire input context, e.g. the factual prompt for a
-    counterfactual alternative. By convention that is the ``:in`` hook of the
-    first block in the model's repeated stack, the point every embedding and
-    positional contribution has already merged into before any block-level
-    computation runs.
+    The base site is the input of the first transformer block, e.g.
+    ``"transformer.h.0:in"`` for GPT-2. The token and position embeddings are
+    already added there, so replacing it with the activation of another prompt
+    runs the model on that prompt.
 
-    :func:`register_arch` keys on the attention submodule's class name, a
-    per-block fact. The base site is a whole-model fact, so this keys on the
-    top-level model's.
-
-    :param class_name: The top-level model's ``type(model).__name__``.
-    :param site: The pyro site name, e.g. ``"transformer.h.0:in"``.
+    :param class_name: Class name of the whole model, e.g. ``"GPT2LMHeadModel"``.
+    :param site: The site name.
     """
     BASE_SITE_REGISTRY[class_name] = site
 
 
 def resolve_base_site(model: object) -> str:
-    """Look up ``model``'s registered base site.
+    """Return the registered base site of the class of ``model``.
 
-    :param model: A model instance, keyed by ``type(model).__name__``.
-    :returns: The registered site name.
-    :raises ValueError: If ``type(model).__name__`` has no registered base
-        site. Register one, or pass the site explicitly.
+    :raises ValueError: If the class has none. Register one, or pass the site
+        explicitly.
     """
     class_name = type(model).__name__
     if class_name not in BASE_SITE_REGISTRY:
@@ -235,73 +219,26 @@ def resolve_base_site(model: object) -> str:
         ) from None
 
 
-READOUT_SITE_REGISTRY: dict[str, str] = {}
-
-
-def register_readout_site(class_name: str, site: str) -> None:
-    """Register ``site`` as ``class_name``'s readout site.
-
-    A model's "readout site" is the one pyro site name whose logits are what a
-    downstream reader scores an answer against, typically the language-modeling
-    head's output at the final position, e.g. ``"lm_head:out:posEND"``.
-
-    Keyed by the top-level model's class name, like :func:`register_base_site`.
-
-    :param class_name: The top-level model's ``type(model).__name__``.
-    :param site: The pyro site name.
-    """
-    READOUT_SITE_REGISTRY[class_name] = site
-
-
-def resolve_readout_site(class_name: str, default: str | None = None) -> str:
-    """Look up ``class_name``'s registered readout site.
-
-    :param class_name: A top-level model's ``type(model).__name__``, or the
-        architecture string off its ``AutoConfig``.
-    :param default: Returned in place of raising when nothing is registered.
-    :returns: The registered site name.
-    :raises ValueError: If ``class_name`` has no registered readout site and no
-        ``default`` was given. Register one with :func:`register_readout_site`.
-    """
-    if class_name not in READOUT_SITE_REGISTRY:
-        _load_support(class_name)
-    site = READOUT_SITE_REGISTRY.get(class_name, default)
-    if site is None:
-        raise ValueError(
-            f"no readout site registered for {class_name!r}. Register one with "
-            "register_readout_site(), or pass a default."
-        )
-    return site
-
-
 ATTENTION_CLASS_REGISTRY: dict[str, str] = {}
 
 
 def register_attention_class(model_class_name: str, attention_class_name: str) -> None:
-    """Register ``model_class_name``'s attention submodule class name.
+    """Register the attention-module class a model class uses.
 
-    :func:`register_arch` keys :data:`ARCH_REGISTRY` on the attention
-    submodule's own class name, which is not recoverable from a bare
-    ``AutoConfig`` alone. This is the missing link: a top-level model class,
-    e.g. ``"LlamaForCausalLM"``, to the attention class registered for it, e.g.
-    ``"LlamaAttention"``, so head geometry can be resolved from a config
-    without instantiating the model.
+    :data:`ARCH_REGISTRY` is keyed by the attention class, e.g.
+    ``"LlamaAttention"``. A model's config names only the model class, e.g.
+    ``"LlamaForCausalLM"``. With this link, code can read head counts from a
+    config without loading the model.
 
-    :param model_class_name: The top-level model's ``type(model).__name__``,
-        or the architecture string off its ``AutoConfig``.
+    :param model_class_name: Class name of the whole model, as in
+        ``config.architectures``.
     :param attention_class_name: A key of :data:`ARCH_REGISTRY`.
     """
     ATTENTION_CLASS_REGISTRY[model_class_name] = attention_class_name
 
 
 def resolve_attention_class_name(model_class_name: str) -> str | None:
-    """Look up ``model_class_name``'s registered attention class name.
-
-    :param model_class_name: The top-level model's ``type(model).__name__``,
-        or the architecture string off its ``AutoConfig``.
-    :returns: The matching key of :data:`ARCH_REGISTRY`, or ``None`` if nothing
-        is registered.
-    """
+    """Return the attention class name registered for ``model_class_name``, or ``None``."""
     if model_class_name not in ATTENTION_CLASS_REGISTRY:
         _load_support(model_class_name)
     return ATTENTION_CLASS_REGISTRY.get(model_class_name)
@@ -311,30 +248,24 @@ RANK_AGNOSTIC_REGISTRY: dict[str, Callable[..., object]] = {}
 
 
 def register_rank_agnostic(class_name: str, patch_fn: Callable[..., object]) -> None:
-    """Register ``patch_fn`` as ``class_name``'s rank-agnostic patch.
+    """Register the function that makes a model class accept leading world dims.
 
-    A model's "rank-agnostic patch" makes it tolerate the leading world
-    dimension chirho's counterfactual handlers prepend to a site's value, e.g.
-    :func:`~hydra.models.gpt2.make_rank_agnostic` for GPT-2. It patches in
-    place, preserves the weights, and leaves ordinary rank-3 input alone.
+    Under a ChiRho counterfactual a site's value gains world dims on the left.
+    Stock model code breaks on that. The patch, e.g.
+    :func:`~hydra.models.gpt2.make_rank_agnostic`, fixes the model in place and
+    keeps its weights.
 
-    Keyed by the top-level model's class name, like
-    :func:`register_base_site`.
-
-    :param class_name: The top-level model's ``type(model).__name__``.
-    :param patch_fn: Callable that patches a model instance in place and
-        returns it.
+    :param class_name: Class name of the whole model.
+    :param patch_fn: Takes a model, patches it in place, and returns it.
     """
     RANK_AGNOSTIC_REGISTRY[class_name] = patch_fn
 
 
 def resolve_rank_agnostic(model: object) -> Callable[..., object]:
-    """Look up ``model``'s registered rank-agnostic patch function.
+    """Return the registered patch function for the class of ``model``.
 
-    :param model: A model instance, keyed by ``type(model).__name__``.
-    :returns: The registered patch function.
-    :raises ValueError: If ``type(model).__name__`` has no registered patch.
-        Register one with :func:`register_rank_agnostic`.
+    :raises ValueError: If the class has none. Register one with
+        :func:`register_rank_agnostic`.
     """
     class_name = type(model).__name__
     if class_name not in RANK_AGNOSTIC_REGISTRY:
@@ -348,18 +279,16 @@ def resolve_rank_agnostic(model: object) -> Callable[..., object]:
 
 
 def resolve_head_spec(attn_module: object, proj_name: str, hook_type: str) -> HeadSpec | None:
-    """Resolve head geometry for one projection site, or ``None`` if not separable.
+    """Return the head layout of one projection's activation, or ``None`` if it does not split.
 
-    Example::
+    Example, for a GPT-2 attention module ``attn`` with 4 heads of 8 features::
 
         resolve_head_spec(attn, "c_proj", "in")   # HeadSpec(4, 8, "contiguous")
-        resolve_head_spec(attn, "c_proj", "out")  # None: output mixes heads
+        resolve_head_spec(attn, "c_proj", "out")  # None: the output mixes the heads
 
-    :param attn_module: The owning attention module (parent of the projection).
-    :param proj_name: The projection's name (last path token), e.g. ``"c_proj"``.
-    :param hook_type: ``"in"`` or ``"out"``, the site's hook side.
-    :returns: A :class:`HeadSpec` when the projection is head-separable on this
-        side under a registered architecture, else ``None``.
+    :param attn_module: The attention module that contains the projection.
+    :param proj_name: The projection's attribute name, e.g. ``"c_proj"``.
+    :param hook_type: ``"in"`` or ``"out"``.
     """
     arch = ARCH_REGISTRY.get(type(attn_module).__name__)
     if arch is None:
@@ -377,21 +306,19 @@ def resolve_head_spec(attn_module: object, proj_name: str, hook_type: str) -> He
 def resolve_head_override(
     override: object, resolve_default: Callable[[], HeadSpec | None]
 ) -> tuple[HeadSpec | None, set[int] | None]:
-    """Resolve one ``split_heads`` entry against a site's registry-resolved default.
+    """Read one ``split_heads`` entry as ``(layout, head_indices)``.
 
-    :func:`resolve_head_sites` calls this. The default geometry arrives as a
-    callable, so an ``override`` that carries its own geometry never looks it up.
+    * A :class:`HeadSpec` gives the layout, with every head.
+    * ``(HeadSpec, indices)`` gives the layout and the heads to keep.
+    * A list or set of indices keeps those heads of the registered layout.
+    * ``None``, for a site with no entry, gives the registered layout with every head.
 
-    :param override: A :class:`HeadSpec`, a ``(HeadSpec, indices)`` pair, a
-        list or set of head indices, or ``None`` for a site with no
-        ``split_heads`` entry, which means the registry geometry and every head.
-    :param resolve_default: Zero-argument callable returning the
-        registry-resolved geometry for this site, or ``None`` if it isn't
-        head-separable; called only when ``override`` doesn't supply its own
-        geometry.
-    :returns: ``(spec, subset)``. ``spec`` is ``None`` when the site is
-        head-separable under neither the override nor the registry. ``subset``
-        of ``None`` means every head.
+    ``head_indices`` of ``None`` means every head. The layout is ``None`` if
+    neither the entry nor the registry gives one.
+
+    :param override: The entry.
+    :param resolve_default: Returns the registered layout. Called only when the
+        entry gives none.
     """
     if isinstance(override, HeadSpec):
         return override, None
@@ -408,20 +335,20 @@ def resolve_head_sites(
     resolve_default: Callable[[], HeadSpec | None],
     width: int | None,
 ) -> list[tuple[str, slice]] | None:
-    """Return the head sites of site ``base``, or ``None`` if it gets none.
+    """Return ``(head_site_name, column_slice)`` for each head site of ``base``, or ``None``.
 
     :class:`~hydra.utils.wrapper.HookedModel` and :func:`~hydra.graph.expand_heads`
-    share this. A site with no ``split_heads`` entry gets every head of its
-    registered geometry, and one with an entry of ``None`` gets no head sites.
-    :func:`resolve_head_override` reads any other entry.
+    both call this, so a wrapped model and its graph get the same head sites. A
+    site with no ``split_heads`` entry gets every head of its registered layout.
+    An entry of ``None`` turns head sites off. :func:`resolve_head_override`
+    reads any other entry.
 
     :param split_heads: The caller's ``split_heads``, keyed by full site name.
     :param base: Full site name, e.g. ``"transformer.h.0.attn.c_proj:in"``.
-    :param resolve_default: Returns the registered geometry of the site, or ``None``.
-    :param width: The activation's last-dim width, or ``None`` if unknown.
-    :returns: ``(head_site_name, column_slice)`` pairs, or ``None``.
-    :raises ValueError: If an explicit entry yields no geometry or no head sites,
-        if the geometry's width differs from ``width``, or if two head slices overlap.
+    :param resolve_default: Returns the registered layout of the site, or ``None``.
+    :param width: Width of the activation's last dimension, or ``None`` if unknown.
+    :raises ValueError: If an explicit entry gives no layout or no heads, if the
+        layout's width differs from ``width``, or if two head slices overlap.
     """
     explicit = base in split_heads
     override = split_heads.get(base)
@@ -455,8 +382,8 @@ def resolve_head_sites(
             f"has {spec.n_heads} heads (valid indices: 0..{spec.n_heads - 1}); no head sites "
             f"were produced."
         )
-    # The wrapper writes all head patches into one clone, so where slices
-    # overlapped a later patch would overwrite an earlier one.
+    # The wrapper writes all replaced heads into one copy of the activation, so
+    # overlapping slices would overwrite each other.
     ordered = sorted(sites, key=lambda s: s[1].start)
     for (_, a), (_, b) in zip(ordered, ordered[1:]):
         if a.stop > b.start:
@@ -471,10 +398,10 @@ def position_entries(site: str, spec: object) -> list[tuple[object, int]]:
     """Read one ``split_positions`` entry as ``(name_tag, token_index)`` pairs.
 
     A list of indices names each position site ``:pos{i}``, with ``i`` as
-    written, so ``[-1]`` gives ``:pos-1``. A ``{label: index}`` dict names it
+    written: ``[-1]`` gives ``:pos-1``. A ``{label: index}`` dict names it
     ``:pos{label}``. :class:`~hydra.utils.wrapper.HookedModel` and
-    :func:`~hydra.graph.expand_positions` share this, and each checks the
-    indices against what it knows of the token axis.
+    :func:`~hydra.graph.expand_positions` both call this, then check the
+    indices against the token axis.
 
     :param site: Full site name, for error messages.
     :param spec: The ``split_positions`` entry.
@@ -499,7 +426,7 @@ def position_entries(site: str, spec: object) -> list[tuple[object, int]]:
 
 
 def _cfg(module: object, *names: str, default: object = None) -> object:
-    """Read the first present attribute on a module or its ``.config``."""
+    """Return the first of ``names`` found on ``module`` or its ``config``, else ``default``."""
     for name in names:
         if hasattr(module, name):
             return getattr(module, name)
@@ -511,7 +438,7 @@ def _cfg(module: object, *names: str, default: object = None) -> object:
     return default
 
 
-# --- Built-in architectures (looked up by class name; no imports needed) ---
+# Built-in head layouts.
 
 register_arch(
     "GPT2Attention",
@@ -526,65 +453,20 @@ register_arch(
     ),
 )
 
-register_arch(
-    "LlamaAttention",
-    ArchSpec(
-        n_heads=lambda m: _cfg(m, "num_attention_heads"),
-        n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
-        head_dim=lambda m: _cfg(m, "head_dim"),
-        projections={
-            "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
-            "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
-        },
-    ),
+# Llama, Qwen2, Qwen3 and Gemma-2 attention share one layout.
+_LLAMA_FAMILY = ArchSpec(
+    n_heads=lambda m: _cfg(m, "num_attention_heads"),
+    n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
+    head_dim=lambda m: _cfg(m, "head_dim"),
+    projections={
+        "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
+        "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
+        "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
+        "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
+    },
 )
-
-register_arch(
-    "Qwen2Attention",
-    ArchSpec(
-        n_heads=lambda m: _cfg(m, "num_attention_heads"),
-        n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
-        head_dim=lambda m: _cfg(m, "head_dim"),
-        projections={
-            "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
-            "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
-        },
-    ),
-)
-
-register_arch(
-    "Qwen3Attention",
-    ArchSpec(
-        n_heads=lambda m: _cfg(m, "num_attention_heads"),
-        n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
-        head_dim=lambda m: _cfg(m, "head_dim"),
-        projections={
-            "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
-            "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
-        },
-    ),
-)
-
-register_arch(
-    "Gemma2Attention",
-    ArchSpec(
-        n_heads=lambda m: _cfg(m, "num_attention_heads"),
-        n_kv_heads=lambda m: _cfg(m, "num_key_value_heads"),
-        head_dim=lambda m: _cfg(m, "head_dim"),
-        projections={
-            "q_proj": ProjRole(side="out", layout="contiguous", heads="q"),
-            "k_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "v_proj": ProjRole(side="out", layout="contiguous", heads="kv"),
-            "o_proj": ProjRole(side="in", layout="contiguous", heads="q"),
-        },
-    ),
-)
+for _attention in ("LlamaAttention", "Qwen2Attention", "Qwen3Attention", "Gemma2Attention"):
+    register_arch(_attention, _LLAMA_FAMILY)
 
 # hydra.models.toy registers ToyGPT's base site the same way.
 register_base_site("GPT2LMHeadModel", "transformer.h.0:in")
@@ -594,14 +476,6 @@ register_base_site("Qwen2ForCausalLM", "model.layers.0:in")
 register_base_site("Qwen3Model", "layers.0:in")
 register_base_site("Qwen3ForCausalLM", "model.layers.0:in")
 register_base_site("Gemma2ForCausalLM", "model.layers.0:in")
-
-# The four causal-LM variants all read their logits off a top-level "lm_head",
-# at the final position of whatever's traced there.
-register_readout_site("GPT2LMHeadModel", "lm_head:out:posEND")
-register_readout_site("LlamaForCausalLM", "lm_head:out:posEND")
-register_readout_site("Qwen2ForCausalLM", "lm_head:out:posEND")
-register_readout_site("Qwen3ForCausalLM", "lm_head:out:posEND")
-register_readout_site("Gemma2ForCausalLM", "lm_head:out:posEND")
 
 register_attention_class("GPT2LMHeadModel", "GPT2Attention")
 register_attention_class("GPT2Model", "GPT2Attention")
@@ -615,16 +489,17 @@ register_attention_class("Gemma2ForCausalLM", "Gemma2Attention")
 
 @dataclasses.dataclass(frozen=True)
 class SiteName:
-    """Parsed components of a pyro site name produced by :func:`~hydra.graph.expand_heads` /
-    :func:`~hydra.graph.expand_positions`: ``<module_path>:<in|out>[:head<N>[:<q|k|v>]][:pos<label>]``.
+    """The parts of a site name ``<module_path>:<in|out>[:head<N>[:<q|k|v>]][:pos<label>]``.
 
-    :param module_path: The module's dotted path.
-    :param hook: Which hook side the site is on, ``"in"`` or ``"out"``.
-    :param head: The head index if this is a head-separable site, else ``None``.
-    :param qkv: Which of ``"q"``, ``"k"``, ``"v"`` this site is, only set for a
-        qkv-layout head site, else ``None``.
-    :param position_label: The ``:pos<label>`` refinement if this site has been
-        position-expanded, else ``None``.
+    ``"transformer.h.0.attn.c_attn:out:head3:q:posEND"`` has module path
+    ``transformer.h.0.attn.c_attn``, hook ``out``, head 3, qkv ``q`` and
+    position label ``END``.
+
+    :param module_path: Dotted path of the module.
+    :param hook: ``"in"`` or ``"out"``.
+    :param head: Head index, or ``None`` for a whole site.
+    :param qkv: ``"q"``, ``"k"`` or ``"v"`` for a head of a qkv layout, else ``None``.
+    :param position_label: The label after ``:pos``, or ``None``.
     """
 
     module_path: str
@@ -635,17 +510,10 @@ class SiteName:
 
 
 def parse_site_name(site: str) -> SiteName | None:
-    """Parse a pyro site name into its structural components.
+    """Split a site name into a :class:`SiteName`, or return ``None`` if it has another form.
 
-    A bare module path (no ``:in``/``:out`` suffix), or any other
-    non-matching string, returns ``None`` instead of raising. Callers scan
-    every node in a graph, plain ones included, and need this safe to call on
-    anything.
-
-    :param site: A site name, e.g. produced by :func:`~hydra.graph.expand_heads`
-        or :func:`~hydra.graph.expand_positions`, or a bare ``"<module>:<in|out>"``.
-    :returns: The parsed :class:`SiteName`, or ``None`` if ``site`` doesn't
-        match the grammar.
+    A plain module path, with no ``:in`` or ``:out``, gives ``None``. Graph code
+    calls this on every node, plain modules included.
     """
     parts = site.split(":")
     if len(parts) < 2 or parts[1] not in ("in", "out"):
@@ -671,27 +539,3 @@ def parse_site_name(site: str) -> SiteName | None:
         return None  # trailing junk that doesn't match the grammar
 
     return SiteName(module_path=module_path, hook=hook, head=head, qkv=qkv, position_label=position_label)  # type: ignore[arg-type]
-
-
-def short_site_label(site: str) -> str:
-    """A short display label for a pyro site name, for a legend or an axis tick.
-
-    Reads the layer index off the rightmost purely-numeric path component, so
-    it needs no per-architecture registration: ``"transformer.h.9.attn.c_proj:in:head6"``
-    and ``"model.layers.9.self_attn.o_proj:in:head6"`` both label ``"L9.H6"``.
-
-    :param site: A site name, as :func:`parse_site_name` takes it.
-    :returns: ``"L<n>.H<head>"`` for a head-separable site, ``"L<n>.<proj>"``
-        for another site in a numbered layer, or ``site`` unchanged where no
-        layer index can be found.
-    """
-    parsed = parse_site_name(site)
-    if parsed is None:
-        return site
-    parts = parsed.module_path.split(".")
-    layer = next((part for part in reversed(parts) if part.isdigit()), None)
-    if layer is None:
-        return site
-    if parsed.head is not None:
-        return f"L{layer}.H{parsed.head}"
-    return f"L{layer}.{parts[-1]}"
