@@ -158,20 +158,11 @@ def test_the_sweep_skips_a_rung_the_contrast_cannot_read(monkeypatch):
 
 @pytest.mark.gpt2
 @pytest.mark.slow
-@pytest.mark.parametrize(
-    "task",
-    [
-        pytest.param(
-            task,
-            marks=pytest.mark.skip(reason="ARC prompts vary in length; the smoke config keeps 1 training pair"),
-        )
-        if task.startswith("mib_arc")
-        else task
-        for task in sorted(TASKS)
-    ],
-)
+@pytest.mark.parametrize("task", sorted(TASKS))
 def test_smoke_run_ranks_and_transfers(task, tmp_path):
-    config = NieWitnessConfig.smoke_test(task, root=tmp_path)
+    # ARC prompts vary in length, so few share the modal length; draw more to keep two training pairs
+    overrides = {"oversample": 16} if task.startswith("mib_arc") else {}
+    config = NieWitnessConfig.smoke_test(task, root=tmp_path, **overrides)
     experiment = NieWitnessExperiment(config)
     result = experiment.run()
 

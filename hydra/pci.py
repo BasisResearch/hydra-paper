@@ -1,5 +1,5 @@
-# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak d8e498d3: future changes need to be made in small steps, and each needs to be approved by a human
-"""End-to-end orchestrator for Probabilistic Causal Inference.
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 3cc629b5: future changes need to be made in small steps, and each needs to be approved by a human
+"""End-to-end orchestrator for Probabilistic Causal Impact.
 
 ``PCI`` wires together graph building, prompt encoding, harvesting, and
 sampler composition over an already-loaded model. Give it the raw
