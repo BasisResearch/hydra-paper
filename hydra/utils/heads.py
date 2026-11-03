@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 __all__ = [
@@ -30,6 +30,8 @@ __all__ = [
     "register_arch",
     "resolve_head_spec",
     "resolve_head_override",
+    "resolve_head_sites",
+    "position_entries",
     "ARCH_REGISTRY",
     "register_base_site",
     "resolve_base_site",
@@ -377,17 +379,12 @@ def resolve_head_override(
 ) -> tuple[HeadSpec | None, set[int] | None]:
     """Resolve one ``split_heads`` entry against a site's registry-resolved default.
 
-    :func:`~hydra.graph.expand_heads` and
-    :class:`~hydra.utils.wrapper.HookedModel` share this. They apply the same
-    override shape while deriving their default geometry differently, one from
-    a precomputed value on a graph node and the other from a registry lookup
-    per forward call, so the default arrives as a callable and an ``override``
-    carrying its own geometry never pays for it.
+    :func:`resolve_head_sites` calls this. The default geometry arrives as a
+    callable, so an ``override`` that carries its own geometry never looks it up.
 
-    :param override: A non-``None``, non-absent ``split_heads`` value: a
-        :class:`HeadSpec`, a ``(HeadSpec, indices)`` pair, a list/set of head
-        indices, or the caller's "no override" sentinel (treated the same as
-        a bare registry lookup with no index subset).
+    :param override: A :class:`HeadSpec`, a ``(HeadSpec, indices)`` pair, a
+        list or set of head indices, or ``None`` for a site with no
+        ``split_heads`` entry, which means the registry geometry and every head.
     :param resolve_default: Zero-argument callable returning the
         registry-resolved geometry for this site, or ``None`` if it isn't
         head-separable; called only when ``override`` doesn't supply its own
@@ -403,6 +400,102 @@ def resolve_head_override(
         return spec, set(indices)
     subset = set(override) if isinstance(override, (list, set)) else None
     return resolve_default(), subset
+
+
+def resolve_head_sites(
+    split_heads: Mapping[str, object],
+    base: str,
+    resolve_default: Callable[[], HeadSpec | None],
+    width: int | None,
+) -> list[tuple[str, slice]] | None:
+    """Return the head sites of site ``base``, or ``None`` if it gets none.
+
+    :class:`~hydra.utils.wrapper.HookedModel` and :func:`~hydra.graph.expand_heads`
+    share this. A site with no ``split_heads`` entry gets every head of its
+    registered geometry, and one with an entry of ``None`` gets no head sites.
+    :func:`resolve_head_override` reads any other entry.
+
+    :param split_heads: The caller's ``split_heads``, keyed by full site name.
+    :param base: Full site name, e.g. ``"transformer.h.0.attn.c_proj:in"``.
+    :param resolve_default: Returns the registered geometry of the site, or ``None``.
+    :param width: The activation's last-dim width, or ``None`` if unknown.
+    :returns: ``(head_site_name, column_slice)`` pairs, or ``None``.
+    :raises ValueError: If an explicit entry yields no geometry or no head sites,
+        if the geometry's width differs from ``width``, or if two head slices overlap.
+    """
+    explicit = base in split_heads
+    override = split_heads.get(base)
+    if explicit and override is None:
+        return None
+    spec, subset = resolve_head_override(override, resolve_default)
+
+    if spec is None:
+        if explicit:
+            raise ValueError(
+                f"split_heads key '{base}' does not resolve to a head-separable site: the head "
+                f"registry has no geometry for this side of the module, and no HeadSpec was given. "
+                f"An output projection is often head-separable on ':in' rather than ':out'."
+            )
+        return None
+
+    if width is not None and spec.width != width:
+        raise ValueError(
+            f"Head geometry for site '{base}' expects last-dim width {spec.width} "
+            f"(n_heads={spec.n_heads} x head_dim={spec.head_dim}"
+            f"{' x 3 for qkv' if spec.layout == 'qkv' else ''}), but the activation's last "
+            f"dimension is {width}. The site may not be head-separable on this side (e.g. "
+            f"':out' of an output projection rather than ':in'), or the geometry is wrong."
+        )
+
+    sites = spec.column_sites(base, heads=subset)
+    if not sites and explicit:
+        requested = sorted(subset) if subset is not None else "all"
+        raise ValueError(
+            f"split_heads entry for '{base}' requested head indices {requested}, but the site "
+            f"has {spec.n_heads} heads (valid indices: 0..{spec.n_heads - 1}); no head sites "
+            f"were produced."
+        )
+    # The wrapper writes all head patches into one clone, so where slices
+    # overlapped a later patch would overwrite an earlier one.
+    ordered = sorted(sites, key=lambda s: s[1].start)
+    for (_, a), (_, b) in zip(ordered, ordered[1:]):
+        if a.stop > b.start:
+            raise ValueError(
+                f"Head geometry for site '{base}' produced overlapping slices {a} and {b}. "
+                f"Check the registered or explicit HeadSpec."
+            )
+    return sites
+
+
+def position_entries(site: str, spec: object) -> list[tuple[object, int]]:
+    """Read one ``split_positions`` entry as ``(name_tag, token_index)`` pairs.
+
+    A list of indices names each position site ``:pos{i}``, with ``i`` as
+    written, so ``[-1]`` gives ``:pos-1``. A ``{label: index}`` dict names it
+    ``:pos{label}``. :class:`~hydra.utils.wrapper.HookedModel` and
+    :func:`~hydra.graph.expand_positions` share this, and each checks the
+    indices against what it knows of the token axis.
+
+    :param site: Full site name, for error messages.
+    :param spec: The ``split_positions`` entry.
+    :raises ValueError: If ``spec`` is neither a list nor a dict, a label
+        contains ``':'``, or an index is not an int.
+    """
+    if isinstance(spec, Mapping):
+        items: list[tuple[object, object]] = list(spec.items())
+    elif isinstance(spec, (list, tuple, set)):
+        items = [(i, i) for i in spec]
+    else:
+        raise ValueError(
+            f"split_positions[{site!r}] must be a list of token indices or a "
+            f"{{label: index}} dict, got {type(spec).__name__}."
+        )
+    for tag, index in items:
+        if ":" in str(tag):
+            raise ValueError(f"split_positions label {tag!r} for site '{site}' may not contain ':'.")
+        if not isinstance(index, int) or isinstance(index, bool):
+            raise ValueError(f"split_positions index {index!r} for site '{site}' must be an int.")
+    return items  # type: ignore[return-value]
 
 
 def _cfg(module: object, *names: str, default: object = None) -> object:

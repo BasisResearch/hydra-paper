@@ -112,64 +112,14 @@ def test_tuple_output_site(x: torch.Tensor) -> None:
     torch.testing.assert_close(tr.trace.nodes["attn:out"]["value"], x * 2.0)
 
 
-def test_remove_false_persists_pre_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_b:in", model.layer_b)], remove=False)
-    pm(x)
-    assert len(model.layer_b._forward_pre_hooks) == 1
-    pm.remove_hooks()
-    assert len(model.layer_b._forward_pre_hooks) == 0
-
-
-def test_remove_false_installs_hooks_only_once(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a), ("layer_b", model.layer_b)], remove=False)
-    pm(x)
-    handles_after_first = list(pm._handles)
-    pm(x)
-    pm(x)
-    assert pm._handles == handles_after_first
-    assert len(pm._handles) == 2
-    assert len(model.layer_a._forward_hooks) == 1
-    assert len(model.layer_b._forward_hooks) == 1
-
-
-def test_remove_false_reinstalls_after_remove_hooks(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
-    pm(x)
-    pm.remove_hooks()
-    assert pm._handles == []
-    pm(x)
-    assert len(pm._handles) == 1
-    assert len(model.layer_a._forward_hooks) == 1
-
-
-def test_remove_false_traced_values_correct_on_repeated_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=False)
-    for _ in range(3):
+def test_hooks_removed_after_each_call(model: TwoLayerModel, x: torch.Tensor) -> None:
+    pm = as_pyro_model(model, input_sites=["layer_b"], output_sites=["layer_a"])
+    for _ in range(2):
         with poutine.trace() as tr:
             pm(x)
-        torch.testing.assert_close(tr.trace.nodes["layer_a"]["value"], model.layer_a(x))
-        assert "layer_a.1" not in tr.trace.nodes  # the name counter resets each call
-
-
-def test_remove_true_removes_and_reinstalls_each_call(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = HookedModel(model, [("layer_a", model.layer_a)], remove=True)
-    pm(x)
-    assert pm._handles == []
-    with poutine.trace() as tr:
-        pm(x)
-    assert "layer_a" in tr.trace.nodes
-    assert pm._handles == []
-
-
-def test_as_pyro_model_threads_remove_false(model: TwoLayerModel, x: torch.Tensor) -> None:
-    pm = as_pyro_model(model, output_sites=["layer_a"], remove=False)
-    assert pm._remove is False
-    pm(x)
-    assert len(pm._handles) == 1
-    assert len(model.layer_a._forward_hooks) == 1
-    pm.remove_hooks()
-    assert pm._handles == []
-    assert len(model.layer_a._forward_hooks) == 0
+        assert {"layer_a:out", "layer_b:in"} <= set(tr.trace.nodes)
+        assert len(model.layer_a._forward_hooks) == 0
+        assert len(model.layer_b._forward_pre_hooks) == 0
 
 
 # Hand-made inputs with the leading world dims a ChiRho intervention prepends,
@@ -284,7 +234,7 @@ def test_reused_module_raises_under_do(x: torch.Tensor) -> None:
 
 def test_reuse_guard_resets_across_calls(model: TwoLayerModel, x: torch.Tensor) -> None:
     # The per-pass set of fired names is cleared on each __call__.
-    pm = as_pyro_model(model, output_sites=["layer_a"], remove=False)
+    pm = as_pyro_model(model, output_sites=["layer_a"])
     for _ in range(3):
         pm(x)
 

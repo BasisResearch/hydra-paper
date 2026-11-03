@@ -33,7 +33,7 @@ import torch.nn as nn
 from transformers.pytorch_utils import Conv1D
 from transformers.utils import ModelOutput
 
-from hydra.utils.heads import HeadSpec, parse_site_name, resolve_head_override, resolve_head_spec
+from hydra.utils.heads import HeadSpec, parse_site_name, position_entries, resolve_head_sites, resolve_head_spec
 
 __all__ = [
     "build_causal_graph",
@@ -49,11 +49,6 @@ __all__ = [
     "site_to_node",
     "select_sites",
 ]
-
-# Distinguishes "no split_heads entry for this site" (use resolve_head_spec)
-# from an explicit ``None`` entry (disable expansion for the site). Same
-# sentinel pattern as hydra.utils.wrapper.HookedModel's _MISSING.
-_MISSING = object()
 
 
 class AmbiguousModuleOrderError(RuntimeError):
@@ -534,49 +529,14 @@ def expand_heads(
         )
     split_heads = dict(split_heads or {})
     expanded = graph.copy()
-    seen_keys: set[str] = set()
     head_anchors: dict[tuple[str, str], list[str]] = {}
 
     for node, data in graph.nodes(data=True):
         for side in ("in", "out"):
             base = f"{node}:{side}"
-            override = split_heads.get(base, _MISSING)
-            if override is not _MISSING:
-                seen_keys.add(base)
-            if override is None:
+            sites = resolve_head_sites(split_heads, base, lambda: data[f"head_spec_{side}"], data[f"width_{side}"])
+            if sites is None:
                 continue
-
-            explicit = override is not _MISSING
-            spec, subset = resolve_head_override(override, lambda: data[f"head_spec_{side}"])
-
-            if spec is None:
-                if explicit:
-                    raise ValueError(
-                        f"split_heads key '{base}' does not resolve to a head-separable site "
-                        f"(module type '{data['module_type']}' has no registered geometry on "
-                        f"the '{side}' side, and no explicit HeadSpec was given). This usually "
-                        f"means the wrong side was named: an output projection is often "
-                        f"separable on ':in' rather than ':out'."
-                    )
-                continue
-
-            real_width = data[f"width_{side}"]
-            if real_width is not None and spec.width != real_width:
-                raise ValueError(
-                    f"Head geometry for site '{base}' implies width {spec.width} "
-                    f"(n_heads={spec.n_heads} * head_dim={spec.head_dim}"
-                    f"{' * 3 for qkv' if spec.layout == 'qkv' else ''}), but the module's "
-                    f"real {side} width is {real_width}."
-                )
-
-            sites = spec.column_sites(base, heads=subset)
-            if not sites and explicit:
-                requested = sorted(subset) if subset is not None else "all"
-                raise ValueError(
-                    f"split_heads override for '{base}' requested head indices {requested}, "
-                    f"but the site has {spec.n_heads} heads (valid indices: "
-                    f"0..{spec.n_heads - 1}); no head sites were produced."
-                )
 
             predecessors = set(graph.predecessors(node))
             # An :in-side head slice exists before `node` runs, so it belongs
@@ -599,7 +559,7 @@ def expand_heads(
 
     _wire_head_to_head(graph, expanded, head_anchors)
 
-    unmatched = set(split_heads) - seen_keys
+    unmatched = set(split_heads) - {f"{node}:{side}" for node in graph.nodes for side in ("in", "out")}
     if unmatched:
         raise ValueError(
             f"split_heads key(s) {sorted(unmatched)} match no site in the graph. Keys must be "
@@ -642,17 +602,13 @@ def _anchor_precedes(
 def _resolve_positions(
     site: str, spec: Mapping[str, int] | list[int], n_positions: int | None
 ) -> list[tuple[str, int]]:
-    """Normalise a ``split_positions`` entry to ``(name_tag, token_index)`` pairs.
+    """Turn a ``split_positions`` entry into ``(name_tag, token_index)`` pairs.
 
-    Mirrors ``HookedModel._resolve_positions``: a list of indices is named
-    ``:pos{i}`` keeping the index as written, a ``{label: index}`` mapping is
-    named ``:pos{label}``.
+    :func:`~hydra.utils.heads.position_entries` reads the entry. A negative
+    index needs ``n_positions`` to become a token index.
     """
-    pairs = list(spec.items()) if isinstance(spec, Mapping) else [(str(i), i) for i in spec]
     resolved = []
-    for tag, index in pairs:
-        if ":" in str(tag):
-            raise ValueError(f"split_positions label {tag!r} for site '{site}' may not contain ':'.")
+    for tag, index in position_entries(site, spec):
         if index < 0:
             if n_positions is None:
                 raise ValueError(

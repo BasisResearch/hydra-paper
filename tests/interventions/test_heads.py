@@ -255,7 +255,7 @@ def test_overlapping_head_slices_raises() -> None:
 
 
 def test_multi_head_patch_single_clone() -> None:
-    # Counts calls to wrapper._clone while patching two heads.
+    # Counts tensor clones while patching two heads.
     torch.manual_seed(0)
     model = TwoLayerModel()
     x = torch.randn(2, 4)
@@ -263,18 +263,19 @@ def test_multi_head_patch_single_clone() -> None:
     pm(x)  # populate _slice_tree via probe
 
     clone_count = 0
+    real_clone = torch.Tensor.clone
 
-    def counting_clone(tensor: torch.Tensor) -> torch.Tensor:
+    def counting_clone(tensor: torch.Tensor, *args, **kwargs) -> torch.Tensor:
         nonlocal clone_count
         clone_count += 1
-        return tensor.clone()
+        return real_clone(tensor, *args, **kwargs)
 
     key = next(iter(pm._slice_tree))
     full = model.layer_a(x).detach()
     head0_replacement = torch.zeros(2, 2)
     head1_replacement = torch.ones(2, 2)
 
-    with patch("hydra.utils.wrapper._clone", counting_clone):
+    with patch.object(torch.Tensor, "clone", counting_clone):
         with poutine.condition(data={"layer_a:out:head0": head0_replacement, "layer_a:out:head1": head1_replacement}):
             result = pm._sample_tree(full, pm._slice_tree[key], full.ndim)
 
