@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use hydra, please cite the paper."
 title: "hydra"
-repository-code: "https://github.com/BasisResearch/hydra"
+repository-code: "https://github.com/BasisResearch/hydra-paper"
 license: Apache-2.0
 authors:
   - family-names: Vaidyanathan

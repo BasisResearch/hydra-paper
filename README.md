@@ -11,13 +11,13 @@ hydra is not related to Meta's [`hydra-core`](https://github.com/facebookresearc
 Python 3.11 to 3.14.
 
 ```bash
-pip install git+https://github.com/BasisResearch/hydra
+pip install git+https://github.com/BasisResearch/hydra-paper
 ```
 
 For development, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-git clone https://github.com/BasisResearch/hydra && cd hydra
+git clone https://github.com/BasisResearch/hydra-paper && cd hydra-paper
 uv sync --group dev
 ```
 
@@ -44,6 +44,10 @@ make test_fast   # unit tests, minutes
 make golden      # pinned end-to-end numbers on GPT-2
 make lint
 ```
+
+## Acknowledgments
+
+Michelangelo Naim wrote the induction and greater-than dataset loaders and the backup-head, preemption and superadditivity analyses.
 
 ## Citation
 
