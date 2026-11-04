@@ -72,11 +72,13 @@ def test_hard_mask_selects_the_perturbed_top_k() -> None:
     assert mask.nonzero().squeeze(-1).tolist() == sorted(scores.topk(3).indices.tolist())
 
 
-def test_soft_mask_sums_to_k_and_is_not_binary() -> None:
+def test_relaxed_mask_sums_to_k_and_is_not_binary() -> None:
     pyro.set_rng_seed(0)
-    mask = soft_topk("s", torch.randn(10), 3, hard=False)
-    torch.testing.assert_close(mask.sum(-1), torch.tensor(3.0))
-    assert not set(mask.unique().tolist()) <= {0.0, 1.0}
+    with poutine.trace() as tr:
+        soft_topk("s", torch.randn(10), 3)
+    relaxed = tr.trace.nodes["s_relaxed"]["value"]
+    torch.testing.assert_close(relaxed.sum(-1), torch.tensor(3.0))
+    assert not set(relaxed.unique().tolist()) <= {0.0, 1.0}
 
 
 def test_emits_expected_sites() -> None:
@@ -410,7 +412,9 @@ def test_varying_k_matches_fixed_soft_topk_when_every_row_agrees() -> None:
 
 def test_varying_k_relaxed_rows_sum_to_their_own_k() -> None:
     k = torch.tensor([0, 2, 5, 9])
-    relaxed = soft_topk_varying("v", torch.randn(4, 9), k, hard=False)
+    with poutine.trace() as tr:
+        soft_topk_varying("v", torch.randn(4, 9), k)
+    relaxed = tr.trace.nodes["v_relaxed"]["value"]
     assert torch.allclose(relaxed.sum(-1), k.float(), atol=1e-4)
 
 

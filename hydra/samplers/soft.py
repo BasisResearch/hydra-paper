@@ -1,65 +1,40 @@
-"""Relaxed top-k subset selection, as a Pyro model fragment.
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 4f7a269d: future changes need to be made in small steps, and each needs to be approved by a human
+"""Draw random ``k``-subsets of candidates as 0/1 masks that carry gradients.
 
-Draws a ``k``-subset of ``C`` candidates (heads, positions, whole sites) as a
-0/1 mask that gradients flow through, so a search over *which* activations to
-patch runs on SGD instead of enumeration.  Use a mask entry as the blend weight
-between a clean and an alternative activation::
+With these masks, the choice of which heads, positions or activations to
+patch becomes a gradient problem. For example, to patch 3 of 12 heads,
+``logits`` holds one score per head, shape ``(12,)``. ``head_sites`` names the
+12 heads, and ``clean[site]`` and ``alternative[site]`` are a head's
+activation on the clean and the alternative input::
 
-    m = soft_topk("heads", logits, k=3)                  # (..., C), k-hot
-    act = m[i] * D[site] + (1 - m[i]) * d[site]
+    mask = soft_topk("heads", logits, k=3)  # shape (12,): three 1s, nine 0s
+    for i, site in enumerate(head_sites):
+        # mask[i] == 1 takes the alternative activation, 0 keeps the clean one
+        patched[site] = mask[i] * alternative[site] + (1 - mask[i]) * clean[site]
+
+Exactly 3 heads take the alternative activation. Gradients of a loss on the
+patched model reach ``logits``, so SGD can learn which heads to pick.
 
 Sites
 -----
-Everything stochastic is a ``pyro.sample``; every derived quantity is a
-``pyro.deterministic``.  Each level reads the one above it, so ``do`` or
-``condition`` at any level propagates downward.
+====================  =============  =========================================
+site                  kind           value
+====================  =============  =========================================
+``{name}_noise``      sample         Gumbel(0, 1) noise; the only sample site
+``{name}_scores``     deterministic  ``logits + noise``
+``{name}_relaxed``    deterministic  the relaxed mask: a continuous
+                                     approximation of the 0/1 mask, summing
+                                     to ``k``
+``{name}``            deterministic  the returned 0/1 mask, with ``k`` ones
+====================  =============  =========================================
 
-====================  ==========  ============================================
-site                  kind        what it holds
-====================  ==========  ============================================
-``{name}_noise``      sample      the only randomness, Gumbel(0, 1)
-``{name}_scores``     det         ``logits + noise``; bias a candidate in or out
-``{name}_relaxed``    det         soft selection, sums to ``k``
-``{name}``            det         the returned mask
-====================  ==========  ============================================
-
-Pinning through ``{name}_scores`` wants a *finite* offset: roughly 4 to 15 for
-unit-scale scores.  It has to beat the other scores by enough to win a round,
-but stay under the ~15.9 penalty (``log`` of float32 ``eps``) that winning
-incurs, or the same entry wins every round and burns the whole subset.  ``±inf``
-returns NaN: ``softmax`` computes ``inf - inf``.
-
-Why the noise is the sample site and the mask is not
-----------------------------------------------------
-The mask is a deterministic function of exogenous noise, the reparameterisation
-trick.  Registering the noise buys three things the mask would not:
-
-* Counterfactual coupling: ``BatchedWorldCounterfactual`` does not
-  world-expand an un-intervened sample site, so every world shares one noise
-  draw and the worlds differ only through ``logits``.  Sampling the mask
-  directly would hand each world its own subset.
-* Pathwise gradients: ``Gumbel`` reparameterises and the mask is
-  downstream of it, so ``d mask / d logits`` needs no score-function estimator.
-* Replay: ``poutine.condition(data={f"{name}_noise": g})`` repeats one draw
-  under different logits.
-
-The cost: this is a relaxation of a discrete latent, never an exact score for
-one.
-``{name}_noise`` carries the only ``log_prob`` and it does not depend on
-``logits``, so an ELBO over these sites picks up no score-function term.
-Optimise a loss with it; do not read a marginal likelihood over subsets off it.
-
-Two handler gotchas
--------------------
-* ``do`` fires in ``_pyro_post_sample``, after an enclosing ``poutine.trace``
-  has already recorded the node.  With ``trace`` outside ``do`` (the usual
-  nesting), ``tr.trace.nodes[name]["value"]`` holds the *pre*-intervention mask.
-  Read the effective value downstream, or put the ``trace`` inside the ``do``.
-* Under ``BatchedWorldCounterfactual`` an intervention must be a
-  ``BatchedAction``.  A bare tensor silently fails to split worlds.
+An intervention on a site changes the sites below it in the table. On
+``{name}_relaxed`` it changes only the gradient of ``{name}``.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterator
 
 import pyro
 import pyro.distributions as dist
@@ -69,199 +44,195 @@ __all__ = ["relaxed_topk", "relaxed_topk_prefix", "soft_topk", "soft_topk_varyin
 
 
 def relaxed_topk(scores: torch.Tensor, k: int, tau: float) -> torch.Tensor:
-    """Differentiable relaxation of top-``k`` selection over the last axis.
+    """Return a soft top-``k`` mask over the last axis of ``scores``.
 
-    Xie & Ermon (2019), *Reparameterizable Subset Sampling via Continuous
-    Relaxations*: sum ``k`` successive softmaxes, each suppressing the mass
-    earlier rounds claimed by adding ``log(1 - alpha)`` to the scores.  The
-    result sums to exactly ``k``.
+    The mask sums to ``k``. Its values are near 1 on the ``k`` highest scores and
+    near 0 elsewhere, and it is differentiable in ``scores``. It is the
+    successive-softmax relaxation of Xie & Ermon (2019), *Reparameterizable
+    Subset Sampling via Continuous Relaxations*. ``C`` is the number of
+    candidates. With a large ``tau`` every value approaches ``k / C``, and with a
+    small ``tau`` the gradients are noisy. :func:`soft_topk` lists values that work.
 
-    ``tau`` fails at both ends, though not for the reasons folklore gives
-    (measured on this implementation; :func:`soft_topk` states the usable range):
-
-    * Large ``tau`` is supposed to keep the ordering, near-uniform softmaxes
-      making the result a monotone perturbation of ``k/C``.  It flattens
-      instead: at ``tau=3`` every entry collapses toward ``k/C`` and away from
-      0 and 1, which is what biases :func:`soft_topk`'s straight-through
-      estimator.
-    * Small ``tau`` leaves the mean gradient intact but explodes its per-draw
-      variance, roughly as ``1/tau``.  Most draws saturate to no gradient at all
-      and a few near-ties dominate: at ``tau=0.001``, 92% of draws carry zero
-      gradient.
-    * Small ``tau`` also scrambles the ordering, and that failure resonates
-      rather than worsening monotonically.  The round-1 winner saturates and
-      takes the full ``clamp_min`` suppression while closely-bunched runners-up
-      take partial, unequal suppression that reorders them among *themselves*.
-      At ``C=12``, ``k=3`` the relaxed top-``k`` disagrees with the true top-``k``
-      on 0% of draws at ``tau >= 0.3``, 14% at ``tau=0.1``, then back down to
-      0.4% at ``tau=0.001``, where every round is one-hot again.  float64
-      reproduces this exactly, so the cause is structural.
-
-    :param scores: ``(..., C)`` selection scores; larger means more selected.
-    :param k: How many entries to select, ``0 <= k <= C``.
+    :param scores: ``(..., C)`` scores; a higher score gets a larger mask value.
+    :param k: Number of entries to pick, ``0 <= k <= C``.
     :param tau: Softmax temperature, positive.
-    :returns: ``(..., C)`` non-negative tensor summing to ``k`` on the last axis.
+    :returns: ``(..., C)``, non-negative, summing to ``k`` on the last axis.
     """
-    _validate(scores, k, tau)
-    suppression = torch.zeros_like(scores)
-    relaxed = torch.zeros_like(scores)
-    for _ in range(k):
-        alpha = torch.softmax((scores + suppression) / tau, dim=-1)
-        relaxed = relaxed + alpha
-        # Push this round's winners toward -inf for later rounds.  clamp_min
-        # keeps log() finite once alpha saturates; it also zeroes that entry's
-        # gradient, which is what a fully-selected entry should contribute.
-        suppression = suppression + (1 - alpha).clamp_min(torch.finfo(scores.dtype).eps).log()
-    return relaxed
+    _validate(scores, tau)
+    _validate_k(scores, k)
+    approx_mask = torch.zeros_like(scores)  # the top-0 mask, returned when k == 0
+    for approx_mask in _approx_topk_masks(scores, k, tau):
+        pass  # keep only the last one, the top-k approximation
+    return approx_mask
 
 
 def relaxed_topk_prefix(scores: torch.Tensor, k: int, tau: float) -> torch.Tensor:
-    """Every relaxed top-``j`` mask for ``j <= k``, stacked on a new axis.
+    """Return the :func:`relaxed_topk` mask for every ``j`` from 0 to ``k``.
 
-    :func:`relaxed_topk` accumulates one softmax per round, so its accumulator
-    after ``j`` rounds already *is* ``relaxed_topk(scores, j, tau)``. Keeping
-    the partial sums costs one extra tensor per round and yields the whole
-    prefix in a single pass, which is what lets a caller give each row its own
-    ``k`` without running the loop once per distinct value.
+    It costs as much as one :func:`relaxed_topk` call with this ``k``.
 
-    :param scores: ``(..., C)`` selection scores; larger means more selected.
-    :param k: Largest subset size to accumulate to, ``0 <= k <= C``.
+    :param scores: ``(..., C)`` scores; a higher score gets a larger mask value.
+    :param k: Largest number of entries to pick, ``0 <= k <= C``.
     :param tau: Softmax temperature, positive.
-    :returns: ``(..., k + 1, C)``; index ``j`` is the relaxed top-``j`` mask, so
-        index 0 is all zeros and index ``k`` matches :func:`relaxed_topk`.
+    :returns: ``(..., k + 1, C)``. Entry ``j`` on the new axis is the top-``j``
+        mask, and entry 0 is all zeros.
     """
-    _validate(scores, k, tau)
-    suppression = torch.zeros_like(scores)
-    relaxed = torch.zeros_like(scores)
-    prefix = [relaxed]
+    _validate(scores, tau)
+    _validate_k(scores, k)
+    return torch.stack([torch.zeros_like(scores), *_approx_topk_masks(scores, k, tau)], dim=-2)
+
+
+def _approx_topk_masks(scores: torch.Tensor, k: int, tau: float) -> Iterator[torch.Tensor]:
+    """Return approximations of the top-1, top-2, ..., top-``k`` masks of ``scores``.
+
+    The top-``j`` mask has a 1 at the positions of the ``j`` largest scores and
+    a 0 elsewhere. For ``scores = [3, 1, 0]`` the top-2 mask is ``[1, 1, 0]``.
+    Small changes to ``scores`` do not change the mask, so its gradient with
+    respect to ``scores`` is zero, and training cannot learn ``scores``.
+
+    For the same scores, one approximation of the top-2 mask is
+    ``[1.00, 0.88, 0.12]``. In each approximation the values are between 0 and
+    1 and add up to ``j``. Every value changes a little when ``scores`` change
+    a little, so the gradient with respect to ``scores`` is not zero.
+
+    The method is the relaxed top-``k`` of Xie & Ermon (2019), *Reparameterizable Subset
+    Sampling via Continuous Relaxations*, IJCAI. It takes ``k`` steps, one for
+    each mask from top-1 to top-``k``. Each step takes a softmax of the scores and
+    adds it to ``approx_mask``, the current approximation. The softmax 
+    puts most of its weight on the largest score, so it picks about one position.
+    Repeating the same softmax would pick the same position every time.
+
+    So that the next step picks a different position, each step ends by
+    lowering every score by ``-log(1 - w)``, where ``w`` is the weight that
+    position just got. A position with weight near 1 is lowered a lot. A
+    position with weight near 0 is barely lowered. With ``scores = [3, 1, 0]``
+    and ``tau = 0.5``, step 1 gives position 0 weight 0.98, which lowers its
+    score from 3 to -0.9. Position 1 now has the largest score, 0.98, 
+    so step 2 picks it. ``shift`` is the total amount each score 
+    has been lowered so far, stored
+    as a negative number.
+
+    ``approx_mask`` and ``shift`` start at 0. Each step:
+
+    1. sets ``weights = softmax((scores + shift) / tau)``. The weights sum to 1,
+       and the largest one is at the largest value of ``scores + shift``;
+    2. adds ``weights`` to ``approx_mask`` and returns ``approx_mask``;
+    3. adds ``log(1 - weights)`` to ``shift``. A position whose weight was near 1
+       gets a large negative shift, so later steps give it weight near 0 and
+       give the most weight to the next-largest score.
+
+    Both steps for ``scores = [3, 1, 0]`` and ``k = 2``, at two values of
+    ``tau``. Each row is one step. The last column is the exact mask that
+    ``approx_mask`` approximates::
+
+        tau  step  scores + shift        weights             approx_mask         exact mask
+        0.5  1     [ 3.00, 1.00,  0.00]  [0.98, 0.02, 0.00]  [0.98, 0.02, 0.00]  [1, 0, 0]
+        0.5  2     [-0.89, 0.98,  0.00]  [0.02, 0.86, 0.12]  [1.00, 0.88, 0.12]  [1, 1, 0]
+        5    1     [ 3.00, 1.00,  0.00]  [0.45, 0.30, 0.25]  [0.45, 0.30, 0.25]  [1, 0, 0]
+        5    2     [ 2.40, 0.64, -0.28]  [0.44, 0.31, 0.26]  [0.89, 0.61, 0.50]  [1, 1, 0]
+
+    With ``tau = 0.5``, ``approx_mask`` is close to the exact mask. With
+    ``tau = 5`` it is not.
+
+    :param scores: Tensor whose last axis holds the ``C`` scores. Each earlier
+        axis is a batch axis, and each batch element gets its own masks.
+    :param k: Number of approximations to return, ``0 <= k <= C``.
+    :param tau: Positive number that divides the scores before the softmax. A
+        smaller ``tau`` gives values closer to 0 and 1, and gradients that are
+        near zero except close to ties between scores.
+    """
+    shift = torch.zeros_like(scores)
+    approx_mask = torch.zeros_like(scores)
     for _ in range(k):
-        alpha = torch.softmax((scores + suppression) / tau, dim=-1)
-        relaxed = relaxed + alpha
-        prefix.append(relaxed)
-        suppression = suppression + (1 - alpha).clamp_min(torch.finfo(scores.dtype).eps).log()
-    return torch.stack(prefix, dim=-2)
+        weights = torch.softmax((scores + shift) / tau, dim=-1)
+        approx_mask = approx_mask + weights
+        yield approx_mask
+        # clamp_min keeps the log finite where a weight reaches 1, and zeroes
+        # the gradient there.
+        shift = shift + (1 - weights).clamp_min(torch.finfo(scores.dtype).eps).log()
 
 
-def soft_topk(
-    name: str,
-    logits: torch.Tensor,
-    k: int,
-    *,
-    tau: float = 0.5,
-    hard: bool = True,
-) -> torch.Tensor:
-    """Sample a differentiable ``k``-subset mask, emitting the sites above.
+def soft_topk(name: str, logits: torch.Tensor, k: int, *, tau: float = 0.5) -> torch.Tensor:
+    """Sample ``k`` of the ``C`` candidates on the last axis of ``logits`` as a 0/1 mask with a gradient.
 
-    Perturbing ``logits`` with i.i.d. Gumbel(0, 1) noise and taking the top ``k``
-    draws ``k`` categories without replacement from ``softmax(logits)``, exactly
-    (Vieira 2014; Kool et al. 2019).  ``hard=True`` returns that exact k-hot
-    sample and borrows :func:`relaxed_topk`'s gradient (straight-through);
-    ``hard=False`` returns the relaxed vector, whose entries sum to ``k`` and
-    exceed 1 for ``tau <= 1``.
+    The function adds Gumbel noise to ``logits`` and takes the ``k`` highest.
+    This draws ``k`` candidates without replacement, each in turn with
+    probability proportional to ``exp(logits)`` among those left (Kool et al.,
+    2019). The returned mask has the 0/1 values of that top ``k`` and the
+    gradient of :func:`relaxed_topk` on the same scores (a straight-through
+    estimator). The module docstring lists the sites it emits.
 
-    Leading dimensions of ``logits`` are batch dimensions and belong in the
-    caller's ``pyro.plate``s; the last axis is the candidate axis and the event
-    dimension of every site here.  To draw ``B`` masks per step, expand the
-    logits inside a plate, since repeat calls collide on site names::
+    Leading dims of ``logits`` are batch dims; put them in a ``pyro.plate``. To
+    draw ``B`` masks, expand ``logits`` of shape ``(C,)`` inside a plate. Pyro
+    rejects two sites with the same name in one trace, so a second call with
+    the same ``name`` fails::
 
         with pyro.plate("draws", B):
             m = soft_topk("heads", logits.expand(B, C), k)
 
-    Choosing ``tau``.  How much it matters depends on the loss.
+    Use ``tau`` from 0.5 to 0.7. For a loss that is a sum of one term per
+    candidate, ``tau`` up to 3 also works. Below 0.3 the gradients are noisy.
 
-    * Additive across sites: only the gradient's ranking matters, and large
-      ``tau`` ranks correctly at low variance.  Recovering a known best subset by
-      SGD, ``tau`` of 2–3 did as well as anything.
-    * Interacting (where a circuit search belongs, since additive effects
-      need no subset search at all): large ``tau`` misdirects.  Measured
-      against the exactly-enumerated gradient of ``E[loss]`` under the true
-      Gumbel-top-k subset distribution on a quadratic loss, ``tau`` of 1–3 with
-      sharp ``logits`` yields a gradient whose cosine against the exact one goes
-      *negative*.  Bias² + variance bottoms out at ``tau`` of 0.5–0.7 across
-      flat, mild and sharp ``logits`` alike.
-
-    So 0.5–0.7 is the safe default: near-optimal when sites interact, cheap when
-    they do not.  Below ~0.3 the variance and ordering problems in
-    :func:`relaxed_topk` set in with no bias left to trade for them: subset
-    recovery fell from ~90% to 67% at ``tau=0.1``.
-
-    The useful ``tau`` drifts down as ``logits`` sharpen, which is the honest
-    case for annealing, but no geometric or linear ``1.5 -> 0.5`` schedule beat a
-    well-chosen fixed ``tau`` in these runs.  Staying out of both extremes
-    matters more than the schedule.  Anneal only if the search stalls early
-    (raise ``tau``) or thrashes late (lower it).
-
-    :param name: Site-name prefix.
-    :param logits: ``(..., C)`` unnormalised log-probabilities over candidates.
-        Pass a ``pyro.param`` to learn the selection.
-    :param k: Subset size, ``0 <= k <= C``.
-    :param tau: Relaxation temperature, positive.
-    :param hard: Return the exact k-hot mask with straight-through gradients
-        (default), or the raw relaxed vector.
-    :returns: ``(..., C)`` mask, differentiable in ``logits``.
-    :raises ValueError: If ``k`` is out of range or ``tau`` is not positive.
+    :param name: Prefix of the site names.
+    :param logits: ``(..., C)`` unnormalized log-weights of the candidates.
+        Pass a ``pyro.param`` to learn them.
+    :param k: Number of candidates to pick, ``0 <= k <= C``.
+    :param tau: Temperature of the relaxation, positive.
+    :returns: ``(..., C)`` 0/1 mask with ``k`` ones, differentiable in ``logits``.
+    :raises ValueError: If ``logits`` is 0-dim, ``k`` is out of range, or ``tau``
+        is not positive.
     """
-    _validate(logits, k, tau)
-
-    # zeros_like/ones_like carry dtype and device; to_event(1) makes the
-    # candidate axis an event dim, so plates, chirho's event_dim bookkeeping and
-    # gather() all see one draw per batch element.
-    noise = pyro.sample(
-        f"{name}_noise",
-        dist.Gumbel(torch.zeros_like(logits), torch.ones_like(logits)).to_event(1),
-    )
-    scores = pyro.deterministic(f"{name}_scores", logits + noise, event_dim=1)
+    _validate(logits, tau)
+    _validate_k(logits, k)
+    scores = _sample_scores(name, logits)
     relaxed = pyro.deterministic(f"{name}_relaxed", relaxed_topk(scores, k, tau), event_dim=1)
-
-    if hard:
-        k_hot = torch.zeros_like(relaxed).scatter_(-1, scores.topk(k, dim=-1).indices, 1.0)
-        # Straight-through: k_hot's value, relaxed's gradient.  Reading
-        # `relaxed` back routes an intervention on {name}_relaxed into the
-        # gradient path; recomputing it here would not.
-        mask = k_hot + (relaxed - relaxed.detach())
-    else:
-        mask = relaxed
-
-    return pyro.deterministic(name, mask, event_dim=1)
+    k_hot = torch.zeros_like(relaxed).scatter_(-1, scores.topk(k, dim=-1).indices, 1.0)
+    return _straight_through(name, k_hot, relaxed)
 
 
-def soft_topk_varying(
-    name: str,
-    logits: torch.Tensor,
-    k: torch.Tensor,
-    *,
-    tau: float = 0.5,
-    hard: bool = True,
-) -> torch.Tensor:
-    """:func:`soft_topk` with a per-row subset size.
+def soft_topk_varying(name: str, logits: torch.Tensor, k: torch.Tensor, *, tau: float = 0.5) -> torch.Tensor:
+    """:func:`soft_topk` with a different ``k`` for each row of ``logits``.
 
-    Gumbel top-``k`` is nested: one perturbation of ``logits`` orders the
-    candidates once, and the top-``j`` set for any smaller ``j`` is a prefix of
-    that order. So a row-varying ``k`` needs no extra noise and no extra pass:
-    each row reads its own entry out of :func:`relaxed_topk_prefix`. Rows share
-    a single ``{name}_noise`` draw, which is what preserves the counterfactual
-    coupling :func:`soft_topk` documents.
+    Each row of ``logits`` is one independent draw, and row ``i`` samples
+    ``k[i]`` candidates. For example, ``k = torch.tensor([1, 3])`` picks one
+    candidate in row 0 and three in row 1. :class:`~hydra.samplers.witnesses.WitnessSampler`
+    uses this when ``fractions`` is set: each world pins a share of its own
+    eligible witnesses, so worlds with more eligible witnesses get a larger
+    ``k``.
 
-    Use this where the natural budget is relative rather than absolute: pinning
-    half of what each world can reach means a different count per world, and a
-    fixed ``k`` would pin all of a shallow world's reach and none of a deep
-    one's.
+    The steps are those of :func:`soft_topk`, done per row:
 
-    :param name: Site-name prefix. Sites match :func:`soft_topk`'s.
-    :param logits: ``(..., C)`` unnormalised log-probabilities over candidates.
-    :param k: Integer tensor of shape ``(...)``, one subset size per row,
-        broadcasting against ``logits`` without its candidate axis. Every entry
-        must lie in ``[0, C]``.
-    :param tau: Relaxation temperature, positive.
-    :param hard: Return the exact k-hot mask with straight-through gradients
-        (default), or the raw relaxed vector.
-    :returns: ``(..., C)`` mask, differentiable in ``logits``. Row ``i`` has
-        exactly ``k[i]`` entries set on its forward pass.
-    :raises ValueError: If ``k`` is not integral, is out of range, has a shape
-        that is not ``logits``' batch shape, or if ``tau`` is not positive.
+    1. :func:`_sample_scores` adds Gumbel noise to ``logits``.
+    2. :func:`relaxed_topk_prefix` computes the approximate top-``j`` mask for
+       every ``j`` from 0 to the largest ``k``. Each row takes the one for its
+       own ``k[i]``. This costs one :func:`relaxed_topk` call at the largest
+       ``k``.
+    3. The exact mask marks the ``k[i]`` largest scores of row ``i``.
+       ``torch.topk`` takes one ``k`` for all rows, so the code ranks the
+       scores of each row instead, with rank 0 for the largest, and marks the
+       positions with rank below ``k[i]``. For scores ``[0.2, 1.5, -0.3, 0.9]``
+       the ranks are ``[2, 0, 3, 1]``, and ``k = 3`` gives the mask
+       ``[1, 1, 0, 1]``.
+    4. :func:`_straight_through` returns the exact mask with the gradient of
+       the approximation from step 2.
+
+    The function records the same Pyro sites as :func:`soft_topk`.
+
+    :param name: Prefix of the site names.
+    :param logits: Tensor whose last axis holds one logit per candidate, ``C``
+        candidates in all. Each earlier axis is a batch axis, and each batch
+        element is one row.
+    :param k: Integer tensor with one entry per row, so its shape is the shape
+        of ``logits`` without the last axis. Each entry is in ``[0, C]``.
+    :param tau: Positive number that divides the scores before each softmax in
+        :func:`relaxed_topk_prefix`.
+    :returns: Tensor with the shape of ``logits``. Row ``i`` is a 0/1 mask with
+        ``k[i]`` ones, and its gradient with respect to ``logits`` is that of
+        the approximation.
+    :raises ValueError: If ``k`` is not an integer tensor of that shape, is out
+        of range, or if ``tau`` is not positive.
     """
-    if logits.ndim == 0:
-        raise ValueError("logits need a candidate axis; got a 0-dim tensor.")
+    _validate(logits, tau)
     n_candidates = logits.shape[-1]
     if not torch.is_tensor(k) or k.dtype.is_floating_point or k.dtype.is_complex:
         raise ValueError(f"k must be an integer tensor, got {k!r}.")
@@ -269,41 +240,135 @@ def soft_topk_varying(
         raise ValueError(f"k must have logits' batch shape {tuple(logits.shape[:-1])}, got {tuple(k.shape)}.")
     if int(k.min()) < 0 or int(k.max()) > n_candidates:
         raise ValueError(f"every k must lie in [0, {n_candidates}], got [{int(k.min())}, {int(k.max())}].")
-    if not tau > 0:
-        raise ValueError(f"tau must be positive, got {tau!r}.")
 
+    scores = _sample_scores(name, logits)
+    prefix = relaxed_topk_prefix(scores, int(k.max()), tau)  # (..., k_max + 1, C)
+    index = k.long().reshape(*k.shape, 1, 1).expand(*k.shape, 1, n_candidates)
+    relaxed = pyro.deterministic(f"{name}_relaxed", prefix.gather(-2, index).squeeze(-2), event_dim=1)
+    # torch.topk takes one k for all rows; rank 0 is the highest score.
+    rank = scores.argsort(dim=-1, descending=True).argsort(dim=-1)
+    k_hot = (rank < k.unsqueeze(-1)).to(relaxed.dtype)
+    return _straight_through(name, k_hot, relaxed)
+
+
+def _sample_scores(name: str, logits: torch.Tensor) -> torch.Tensor:
+    """Add random noise to ``logits`` and return the sum, the scores whose ``k`` largest
+      are the sampled candidates.
+
+    Without noise, the ``k`` largest logits would pick the same candidates
+    every time. The noise makes the pick random, while candidates with larger
+    logits are still picked more often.
+
+    The noise is one independent draw from the Gumbel(0, 1) distribution per
+    logit, computed as ``-log(-log(u))`` with ``u`` uniform on ``(0, 1)``.
+    Gumbel noise is used because of the following theorem.
+
+    **Theorem (Gumbel-top-k).** Let ``l_1, ..., l_C`` be logits and
+    ``g_1, ..., g_C`` independent Gumbel(0, 1) draws. List the candidates in
+    decreasing order of ``l_i + g_i`` and keep the first ``k``. This list has
+    exactly the same distribution as the following procedure. Draw one
+    candidate, picking ``i`` with probability ``exp(l_i) / sum_j exp(l_j)``.
+    Remove it, and draw the next one the same way from the candidates left,
+    with the sum over those candidates only. Stop after ``k`` draws. Kool,
+    van Hoof & Welling (2019), *Stochastic Beams and Where to Find
+    Them*, ICML.
+
+    In plain terms: adding Gumbel noise to the logits and taking the ``k``
+    largest is a way to sample ``k`` different candidates, where candidates
+    with larger logits are more likely to be picked.
+
+    This matters for training. In the procedure, the logits decide the
+    probabilities of each draw, and there is no gradient through a random
+    draw. In the theorem, the randomness is all in the noise, which does not
+    depend on the logits. Once the noise is drawn, the scores
+    ``logits + noise`` are a plain sum, and their gradient with respect to
+    ``logits`` is 1. Picking the ``k`` largest scores still has zero gradient.
+    :func:`soft_topk` takes its gradient from :func:`relaxed_topk` on these
+    same scores.
+
+    For ``logits = log([0.6, 0.3, 0.1])``, ``exp(logits)`` is
+    ``[0.6, 0.3, 0.1]``. The procedure:
+
+    - picks candidate 0 first with probability 0.6;
+    - after picking 0, picks candidate 1 with probability
+      ``0.3 / (0.3 + 0.1) = 0.75`` and candidate 2 with probability
+      ``0.1 / (0.3 + 0.1) = 0.25``.
+
+    Example with ``logits = log([0.6, 0.3, 0.1])``. One draw of noise,
+    ``[0.36, 1.33, -0.89]``, gives scores ``[-0.16, 0.13, -3.19]``. The largest
+    is at position 1, so this draw picks candidate 1. Over many draws::
+
+        largest score at position:   0      1      2
+        frequency:                   0.60   0.30   0.10
+
+        two largest at positions:    {0, 1}  {0, 2}  {1, 2}
+        frequency:                   0.71    0.22    0.08
+
+    The function records the noise in the Pyro trace as the sample site
+    ``{name}_noise``, and the scores as the deterministic site
+    ``{name}_scores``. Conditioning on ``{name}_noise`` fixes which candidates
+    are drawn.
+
+    :param name: Prefix of the site names.
+    :param logits: Tensor whose last axis holds one logit per candidate.
+    """
+    # to_event(1) makes the candidate axis the event dim, so plates and ChiRho
+    # see one draw per batch element.
     noise = pyro.sample(
         f"{name}_noise",
         dist.Gumbel(torch.zeros_like(logits), torch.ones_like(logits)).to_event(1),
     )
-    scores = pyro.deterministic(f"{name}_scores", logits + noise, event_dim=1)
-
-    k_max = int(k.max())
-    prefix = relaxed_topk_prefix(scores, k_max, tau)  # (..., k_max + 1, C)
-    index = k.long().reshape(*k.shape, 1, 1).expand(*k.shape, 1, n_candidates)
-    relaxed = pyro.deterministic(f"{name}_relaxed", prefix.gather(-2, index).squeeze(-2), event_dim=1)
-
-    if hard:
-        # rank 0 is the highest score, so "rank < k" is exactly this row's
-        # top-k. argsort twice, because topk cannot take a per-row k.
-        rank = scores.argsort(dim=-1, descending=True).argsort(dim=-1)
-        k_hot = (rank < k.unsqueeze(-1)).to(relaxed.dtype)
-        mask = k_hot + (relaxed - relaxed.detach())
-    else:
-        mask = relaxed
-
-    return pyro.deterministic(name, mask, event_dim=1)
+    return pyro.deterministic(f"{name}_scores", logits + noise, event_dim=1)
 
 
-def _validate(scores: torch.Tensor, k: int, tau: float) -> None:
-    """Check ``k`` against the candidate axis and ``tau`` for positivity.
+def _straight_through(name: str, k_hot: torch.Tensor, relaxed: torch.Tensor) -> torch.Tensor:
+    """Return a tensor equal to ``k_hot`` whose gradient is the gradient of ``relaxed``.
 
-    :raises ValueError: If ``k`` is not an int in ``[0, C]``, or ``tau <= 0``.
+    ``k_hot`` is the exact 0/1 mask of the ``k`` picked candidates, and
+    ``relaxed`` is its approximation from :func:`relaxed_topk` or
+    :func:`relaxed_topk_prefix`. Neither one
+    works alone:
+
+    - ``k_hot`` picks real candidates, but its gradient is zero, so training
+      cannot learn the logits through it;
+    - ``relaxed`` has a nonzero gradient, but its values are fractions. With
+      ``relaxed = [1.00, 0.88, 0.12]``, patching would take 88% of one
+      candidate's alternative activation and 12% of another's. The loss would
+      then be measured on a mixture of activations, which a real 0/1 pick
+      never produces.
+
+    The straight-through estimator uses each one where it works. The forward
+    pass uses ``k_hot``, so the loss is measured on a real pick. The backward
+    pass uses the gradient of ``relaxed``, as if ``relaxed`` had been used.
+    The code computes ``k_hot + (relaxed - relaxed.detach())``. The bracket is
+    0, so the value is ``k_hot``. ``k_hot`` and ``relaxed.detach()`` have no
+    gradient, so the gradient is that of ``relaxed``. In the example the
+    returned value is ``[1, 1, 0]``, and its gradient is the gradient of
+    ``[1.00, 0.88, 0.12]``.
+
+    This gradient is an approximation. It is the gradient of the loss at
+    ``relaxed``, used for a loss measured at ``k_hot``. The method is from
+    Bengio, Léonard & Courville (2013), *Estimating or Propagating Gradients
+    Through Stochastic Neurons for Conditional Computation*. Jang, Gu & Poole
+    (2017), *Categorical Reparameterization with Gumbel-Softmax*, ICLR,
+    combine it with Gumbel noise as this module does.
+
+    The result is recorded in the Pyro trace as the deterministic site
+    ``{name}``.
     """
+    return pyro.deterministic(name, k_hot + (relaxed - relaxed.detach()), event_dim=1)
+
+
+def _validate(scores: torch.Tensor, tau: float) -> None:
+    """Raise ``ValueError`` if ``scores`` has no candidate axis or ``tau`` is not positive."""
     if scores.ndim == 0:
         raise ValueError("scores/logits need a candidate axis; got a 0-dim tensor.")
+    if not tau > 0:
+        raise ValueError(f"tau must be positive, got {tau!r}.")
+
+
+def _validate_k(scores: torch.Tensor, k: int) -> None:
+    """Raise ``ValueError`` unless ``k`` is an int in ``[0, C]``."""
     n_candidates = scores.shape[-1]
     if not isinstance(k, int) or isinstance(k, bool) or not 0 <= k <= n_candidates:
         raise ValueError(f"k must be an int in [0, {n_candidates}] (the candidate-axis size), got {k!r}.")
-    if not tau > 0:
-        raise ValueError(f"tau must be positive, got {tau!r}.")
