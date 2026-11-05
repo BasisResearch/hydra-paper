@@ -409,11 +409,7 @@ class JuntaLearner:
             nothing else; a world reaching only part of it pins that part, and
             :attr:`StepRecord.witness_mask` says which.
 
-            ``"learned"`` trains whatever ``pci``'s sampler exposes through
-            ``witness_parameters()``, so a
-            :class:`~hydra.samplers.witnesses.ConditionalWitnessSampler` trains
-            its embeddings through the same argument that trains a plain
-            sampler's one vector.
+            ``"learned"`` trains the witness sampler's logits.
         :param clip_norm: Bound on each gradient element, applied by
             :class:`~pyro.optim.clipped_adam.ClippedAdam` before the update.
             The name comes from pyro; the operation is an element-wise clamp to
@@ -705,7 +701,7 @@ class JuntaLearner:
                 "witness_gamma='learned' with witness_k=0: no world pins anything, so the witness "
                 "parameters have no path to the objective and the run trains the candidate logits alone"
             )
-        return sampler.witness_parameters()
+        return list(sampler.parameters())
 
     @property
     def logits(self) -> torch.nn.Parameter:

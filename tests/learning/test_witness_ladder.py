@@ -92,25 +92,6 @@ def test_the_rung_reaches_the_recorded_mask(make_pci):
     assert second.pinned.max().item() > 0
 
 
-def test_learned_gamma_trains_a_conditional_samplers_embeddings(make_pci):
-    from hydra.samplers.witnesses import ConditionalWitnessSampler
-
-    pci = make_pci(k=4, witnesses=None, witness_mode="keep")
-    plain = pci.witness_sampler
-    pci.witness_sampler = ConditionalWitnessSampler(
-        graph=pci.graph, candidate_names=pci.candidates, k=plain.k, mode="keep", rank=4
-    ).to(pci.device)
-
-    learner = _learner(pci, witness_gamma="learned", witness_k=2)
-    params = pci.witness_sampler.witness_parameters()
-    assert any(p is pci.witness_sampler.candidate_embedding for p in params)
-
-    before = pci.witness_sampler.candidate_embedding.detach().clone()
-    learner.step()
-    assert pci.witness_sampler.candidate_embedding.grad is not None
-    assert not torch.equal(before, pci.witness_sampler.candidate_embedding)
-
-
 def test_learned_gamma_warns_when_nothing_is_pinned(make_pci):
     """At witness_k=0 the witness parameters get no gradient, so only the candidate logits train."""
     from loguru import logger

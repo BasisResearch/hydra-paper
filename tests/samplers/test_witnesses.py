@@ -12,7 +12,7 @@ from chirho.indexed.ops import IndexSet, gather
 from chirho.interventional.handlers import do
 
 from hydra.samplers.candidates import CausalCandidateSampler
-from hydra.samplers.witnesses import ConditionalWitnessSampler, WitnessSampler
+from hydra.samplers.witnesses import WitnessSampler
 from tests.samplers._support import pool_model
 
 requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no GPU available")
@@ -736,92 +736,6 @@ def test_keep_mode_at_k_equals_zero_activates_nothing() -> None:
         assert tensor.item() == 0.0
 
 
-class TestConditionalWitnessSampler:
-    """Witness preferences computed from the active candidates.
-
-    The plain sampler learns one preference vector over every candidate
-    combination. This one scores a compatibility between each active candidate
-    and each witness. ``_two_candidate_graph`` gives c1 and c2 disjoint reach,
-    so a preference that changes with the active candidate shows directly.
-    """
-
-    @staticmethod
-    def _sampler(graph=None, candidates=("c1", "c2"), **kwargs):
-        defaults = {"k": 1, "mode": "keep", "rank": 4}
-        return ConditionalWitnessSampler(
-            graph=graph if graph is not None else _two_candidate_graph(),
-            candidate_names=list(candidates),
-            **{**defaults, **kwargs},
-        )
-
-    @staticmethod
-    def _spread(sampler, scale=2.0):
-        torch.nn.init.normal_(sampler.candidate_embedding, std=scale)
-        torch.nn.init.normal_(sampler.witness_embedding, std=scale)
-
-    def test_the_pool_matches_the_plain_sampler(self) -> None:
-        graph = _two_candidate_graph()
-        conditional = self._sampler(graph)
-        plain = WitnessSampler(graph=graph, candidate_names=["c1", "c2"], k=1, mode="keep")
-        assert isinstance(conditional, WitnessSampler)
-        assert conditional.witness_names == plain.witness_names
-
-    def test_rank_must_be_positive(self) -> None:
-        with pytest.raises(ValueError, match="rank must be at least 1"):
-            self._sampler(rank=0)
-
-    def test_two_candidate_sets_get_different_preferences(self) -> None:
-        sampler = self._sampler()
-        self._spread(sampler)
-        rows = sampler._logits_for(torch.tensor([[1.0, 0.0], [0.0, 1.0]]))
-        assert not torch.allclose(rows[0], rows[1])
-
-    def test_an_empty_world_falls_back_to_the_bias(self) -> None:
-        sampler = self._sampler()
-        self._spread(sampler)
-        assert torch.allclose(sampler._logits_for(torch.zeros(1, 2))[0], sampler.logits)
-
-    def test_a_candidate_that_cannot_reach_a_witness_does_not_move_it(self) -> None:
-        sampler = self._sampler()
-        self._spread(sampler)
-        row = sampler._logits_for(torch.tensor([[0.0, 1.0]]))[0].detach()
-        reach = nx.descendants(_two_candidate_graph(), "c2")
-        for j, name in enumerate(sampler.witness_names):
-            if name not in reach:
-                assert row[j].item() == pytest.approx(sampler.logits[j].item())
-
-    def test_masks_still_obey_eligibility(self) -> None:
-        """The embeddings set preference only; eligibility decides which sites are allowed."""
-        sampler = self._sampler(k=5)  # the whole pool, so eligibility is the only filter
-        self._spread(sampler, scale=3.0)
-        masks = sampler.sample({"c1": torch.tensor([1.0, 0.0]), "c2": torch.tensor([0.0, 1.0])})
-        reach_c1 = nx.descendants(_two_candidate_graph(), "c1")
-        for name, mask in masks.items():
-            if name not in reach_c1:
-                assert mask[0] == 0.0
-
-    def test_masks_are_still_zero_or_one(self) -> None:
-        sampler = self._sampler(k=2)
-        self._spread(sampler)
-        masks = sampler.sample({"c1": torch.ones(4), "c2": torch.ones(4)})
-        stacked = torch.stack(list(masks.values()))
-        assert torch.isin(stacked, torch.tensor([0.0, 1.0])).all()
-
-    def test_gradient_reaches_both_embeddings(self) -> None:
-        sampler = self._sampler(k=2)
-        masks = sampler.sample({"c1": torch.ones(3), "c2": torch.ones(3)})
-        torch.stack(list(masks.values())).sum().backward()
-        assert sampler.candidate_embedding.grad is not None
-        assert sampler.witness_embedding.grad is not None
-        assert sampler.candidate_embedding.grad.abs().sum() > 0
-
-    def test_witness_parameters_covers_what_an_optimizer_needs(self) -> None:
-        sampler = self._sampler()
-        params = sampler.witness_parameters()
-        expected = (sampler.logits, sampler.candidate_embedding, sampler.witness_embedding)
-        assert all(any(p is q for q in params) for p in expected)
-
-
 # --- fractional witness budgets -------------------------------------------------
 
 
@@ -921,10 +835,3 @@ def test_fractions_carry_gradient_to_the_witness_logits() -> None:
     torch.stack(list(mask.values()), dim=-1).sum().backward()
     assert sampler.logits.grad is not None and torch.isfinite(sampler.logits.grad).all()
 
-
-def test_conditional_sampler_takes_fractions_too() -> None:
-    sampler = ConditionalWitnessSampler(
-        graph=_uneven_depth_graph(), candidate_names=["shallow", "deep"], k=1, mode="keep", fractions=(0.5, 1.0)
-    )
-    counts = _held_counts(sampler, "shallow", 40)
-    assert set(counts.unique().tolist()) <= {2.0, 4.0}
