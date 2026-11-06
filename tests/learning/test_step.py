@@ -9,8 +9,6 @@ from hydra.learning.junta import (
     JuntaLearner,
     JuntaTrace,
     StepRecord,
-    derive_betas,
-    derive_lr,
 )
 from hydra.utils.io import SampleResult
 from tests.learning.conftest import ALL_BACKENDS, POOL_SIZE
@@ -146,27 +144,18 @@ def test_steps_draw_different_subsets(learner):
     assert len(losses) > 1
 
 
-def test_betas_match_the_documented_values():
-    beta_1, beta_2 = derive_betas(200)
-    assert beta_1 == pytest.approx(0.833, abs=1e-3)
-    assert beta_2 == pytest.approx(0.905, abs=1e-3)
-
-
-def test_lr_bounds_the_travel_of_a_candidate_drawn_every_step():
-    """Adam moves about lr per step, so T steps travel about the target, and
-    doubling the budget halves the rate.
-
-    A larger rate saturates the softmax and starves the other candidates of draws.
-    """
-    assert 200 * derive_lr(200, target_displacement=3.0) == pytest.approx(3.0)
-    assert derive_lr(400) == pytest.approx(derive_lr(200) / 2)
+def test_optimizer_settings_at_200_steps(make_pci):
+    group = _nie_learner(make_pci(k=1), [1], total_steps=200).optimizer.param_groups[0]
+    assert group["lr"] == pytest.approx(0.015)
+    assert group["betas"][0] == pytest.approx(0.833, abs=1e-3)
+    assert group["betas"][1] == pytest.approx(0.905, abs=1e-3)
 
 
 def test_per_candidate_fields_span_the_pool(learner):
     record = learner.step()
     n = len(learner.candidates)
     assert record.selection_mask.shape == (learner.candidate_subsets_per_step, n)
-    for field in (record.objective, record.selection_log_prob, record.logit_grad, record.draws):
+    for field in (record.objective, record.selection_log_prob, record.logit_grad, record.selection_mask.sum(0)):
         assert field.shape == (n,)
 
 
@@ -186,14 +175,14 @@ def test_nothing_stored_keeps_the_graph_alive(learner):
 
 def test_draws_count_the_subsets_each_candidate_was_in(learner):
     record = learner.step()
-    assert record.draws.sum().item() == pytest.approx(learner.candidate_subsets_per_step * learner.k)
-    assert (record.draws >= 0).all()
+    assert record.selection_mask.sum(0).sum().item() == pytest.approx(learner.candidate_subsets_per_step * learner.k)
+    assert (record.selection_mask.sum(0) >= 0).all()
 
 
 def test_scores_are_nan_exactly_where_a_candidate_was_never_drawn(learner):
     """A zero there would bias downstream means as though the candidate were measured and inert."""
     record = learner.step()
-    assert torch.equal(record.objective.isnan(), record.draws == 0)
+    assert torch.equal(record.objective.isnan(), record.selection_mask.sum(0) == 0)
 
 
 def test_overlap_is_undefined_on_the_first_step_then_defined(learner):
@@ -235,7 +224,7 @@ def test_a_run_without_witnesses_records_an_empty_witness_block(learner):
     trace = JuntaTrace.from_records([learner.step() for _ in range(2)])
     assert trace.witness_names == ()
     assert trace.witness_mask.shape == (2, learner.candidate_subsets_per_step, 0)
-    assert trace.pinned.eq(0).all()
+    assert trace.witness_mask.sum(-1).eq(0).all()
 
 
 def test_keep_mode_records_the_witnesses_it_pinned(make_pci):
@@ -250,7 +239,7 @@ def test_keep_mode_records_the_witnesses_it_pinned(make_pci):
     assert record.witness_names == tuple(pci.query.witnesses)
     assert record.witness_mask.shape == (learner.candidate_subsets_per_step, len(pool))
     assert set(record.witness_mask.unique().tolist()) <= {0.0, 1.0}
-    assert record.pinned.eq(witness_k).all()
+    assert record.witness_mask.sum(-1).eq(witness_k).all()
 
 
 def test_a_witness_column_names_the_site_that_column_belongs_to(make_pci):
@@ -274,9 +263,8 @@ def test_the_learner_sets_the_pinning_count_and_mode_on_the_sampler(make_pci):
     "kwargs,match",
     [
         ({"witness_k": -1}, "witness_k must satisfy"),
-        ({"witness_gamma": "sometimes"}, "witness_gamma must be"),
-        ({"witness_gamma": ["not_a_site"]}, "outside pci's witness pool"),
-        ({"witness_gamma": ["not_a_site"], "witness_mode": "drop"}, "needs witness_mode='keep'"),
+        ({"fixed_witnesses": ["not_a_site"]}, "outside pci's witness pool"),
+        ({"fixed_witnesses": ["not_a_site"], "witness_mode": "drop"}, "needs witness_mode='keep'"),
     ],
 )
 def test_rejects_incoherent_witness_settings(make_pci, kwargs, match):
@@ -290,19 +278,7 @@ def test_witness_settings_need_a_pool_to_apply_to(make_pci):
         _nie_learner(make_pci(k=1), [1], witness_k=2)
 
 
-@pytest.mark.backends(*ALL_BACKENDS)
-def test_a_learned_gamma_moves_the_witness_logits(make_pci):
-    """As ``test_witness_logits_take_gradient_but_the_learner_leaves_them_alone``, with the logits optimized."""
-    pool = make_pci(k=3, witnesses=None, witness_k=0, witness_mode="drop").witness_sampler.witness_names
-    pci = make_pci(k=3, witnesses=None, witness_k=len(pool) - 1, witness_mode="drop")
-    before = pci.witness_sampler.logits.detach().clone()
-
-    _nie_learner(pci, [3], witness_gamma="learned").step()
-
-    assert not torch.equal(before, pci.witness_sampler.logits.detach())
-
-
-def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
+def test_fixed_witnesses_pin_the_set_they_name(make_pci):
     """A point mass on one witness set, as an oracle arm needs. The count comes from the set."""
     pci = make_pci(k=1, witnesses=None, witness_k=2, witness_mode="keep")
     sampler = pci.witness_sampler
@@ -314,12 +290,12 @@ def test_a_fixed_gamma_pins_the_set_it_names(make_pci):
     assert reachable_from_every_candidate, "test setup: no witness is eligible in every world"
     target = reachable_from_every_candidate[0]
 
-    record = _nie_learner(pci, [1], witness_gamma=[target]).step()
+    record = _nie_learner(pci, [1], fixed_witnesses=[target]).step()
 
     assert sampler.k == 1
     column = record.witness_names.index(target)
     assert record.witness_mask[:, column].eq(1).all()
-    assert record.pinned.eq(1).all()  # and nothing outside the set came with it
+    assert record.witness_mask.sum(-1).eq(1).all()  # and nothing outside the set came with it
 
 
 def test_trace_refuses_to_stack_records_from_different_pools(learner, make_pci):

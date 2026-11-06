@@ -532,7 +532,7 @@ def _settled(
     overlap_threshold: float,
     oscillation_tolerance: float,
 ) -> bool:
-    """Same three conditions as :func:`~hydra.learning.junta._has_earned`
+    """Same three conditions as :func:`~hydra.learning.junta.stage_should_end`
     (EMA of the overlap history clears ``overlap_threshold``, no recent dip
     below it by more than ``oscillation_tolerance``, and the separation
     margin hasn't shrunk over the same window), ported to work on plain

@@ -14,11 +14,14 @@ import statistics
 import pytest
 import torch
 
+from hydra.evaluation.nie_witness_scorer import training_readout_scores
 from hydra.learning.junta import (
     JuntaLearner,
     JuntaTrace,
     MeasurementStage,
     StepRecord,
+    derive_k_ladder,
+    derive_n_stages,
     jaccard_overlap,
     separation_margin,
 )
@@ -149,9 +152,47 @@ def test_the_stage_measures_and_the_logit_is_the_running_mean(make_pci):
     means = trace.objective[rows].nanmean(dim=0)
     assert torch.allclose(logits[covered], means[covered], atol=1e-6)
     assert torch.allclose(logits[covered], weights[covered], atol=1e-6)
-    assert torch.equal(logits[uncovered], report.logits_at_entry[uncovered])
+    # uncovered candidates rank below every covered one and keep their order
+    entry = report.logits_at_entry
+    assert logits[uncovered].max() < logits[covered].min()
+    assert torch.allclose(logits[uncovered] - logits[uncovered][0], entry[uncovered] - entry[uncovered][0], atol=1e-6)
     assert torch.allclose(trace.selection_log_prob[-1], torch.log_softmax(logits, dim=-1), atol=1e-6)
-    assert learner.signal_to_noise() > MeasurementStage().min_snr
+    assert learner.signal_to_noise() > MeasurementStage().min_signal_to_noise
+
+
+def test_measured_candidates_rank_above_unmeasured_ones_when_every_score_is_negative(make_pci):
+    """Measured logits are objective scores, here near -10. Trained logits move at
+    most about 3 from 0, so without the shift every unmeasured candidate would
+    outrank every measured one."""
+    pci = make_pci(k=4)
+    weights = -10.0 - torch.linspace(0.0, 1.0, len(pci.candidates))
+    learner = _learner(pci, _weighted(weights, pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS))
+    learner.fit()
+    report = learner.measurement_report
+    assert report is not None and not report.reverted
+    covered = report.covered.tolist()
+    uncovered = [i for i in range(len(pci.candidates)) if i not in set(covered)]
+    assert report.logits_at_entry[uncovered].max() > weights[covered].max()  # the case the shift fixes
+    expected = sorted(covered, key=lambda i: -float(weights[i]))
+    assert learner.support(len(covered)) == [pci.candidates[i] for i in expected]
+
+
+def test_the_shift_leaves_the_training_readout_unchanged(make_pci):
+    """``training_readout_scores``, the readout experiments report, must give the same
+    scores for traces written before and after the shift. The shift changes only the
+    last record's ``selection_log_prob``, ``set_overlap`` and ``separation_margin``,
+    so replacing those must not change the readout."""
+    pci = make_pci(k=4)
+    learner = _learner(pci, _weighted(_weights(pci), pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS))
+    trace = JuntaTrace.from_records(learner.fit())
+    assert learner.measurement_report is not None and not learner.measurement_report.reverted
+    unshifted = dataclasses.replace(
+        trace,
+        selection_log_prob=torch.randn_like(trace.selection_log_prob),
+        set_overlap=torch.rand_like(trace.set_overlap),
+        separation_margin=torch.randn_like(trace.separation_margin),
+    )
+    assert torch.equal(training_readout_scores(trace), training_readout_scores(unshifted))
 
 
 def test_the_stage_covers_the_top_of_the_logits_at_entry(make_pci):
@@ -174,7 +215,9 @@ def test_the_stage_covers_the_top_of_the_logits_at_entry(make_pci):
 
 def test_the_guard_reverts_a_stage_that_measured_noise(make_pci):
     pci = make_pci(k=4)
-    learner = _learner(pci, _noisy(pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS, min_snr=3.0))
+    learner = _learner(
+        pci, _noisy(pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS, min_signal_to_noise=3.0)
+    )
     trace = JuntaTrace.from_records(learner.fit())
     report = learner.measurement_report
     assert report is not None
@@ -277,14 +320,16 @@ def test_the_stage_records_the_witnesses_it_pinned(make_pci):
     assert trace.witness_names == tuple(pci.query.witnesses)
     assert trace.witness_mask[rows].shape[1:] == (SUBSETS, len(pool))
     assert set(trace.witness_mask[rows].unique().tolist()) <= {0.0, 1.0}
-    assert trace.pinned[rows].le(witness_k).all()
+    assert trace.witness_mask.sum(-1)[rows].le(witness_k).all()
     logits = learner.logits.detach().cpu()
     assert torch.allclose(logits[report.covered], _weights(pci)[report.covered], atol=1e-6)
 
 
 def test_the_guard_can_be_switched_off(make_pci):
     pci = make_pci(k=4)
-    learner = _learner(pci, _noisy(pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS, min_snr=0.0))
+    learner = _learner(
+        pci, _noisy(pci.candidates), measurement=MeasurementStage(min_draws=MIN_DRAWS, min_signal_to_noise=0.0)
+    )
     learner.fit()
     report = learner.measurement_report
     assert report is not None and not report.reverted
@@ -329,20 +374,19 @@ def test_rejects_a_one_rung_ladder(make_pci):
         _learner(make_pci(k=1), lambda r: None, measurement=MeasurementStage(), k_ladder=[1])
 
 
-@pytest.mark.parametrize("kwargs", [{"min_draws": 1}, {"min_snr": -1.0}])
+@pytest.mark.parametrize("kwargs", [{"min_draws": 1}, {"min_signal_to_noise": -1.0}])
 def test_rejects_settings_the_guard_cannot_read(kwargs):
     with pytest.raises(ValueError):
         MeasurementStage(**kwargs)
 
 
-def test_annealed_forwards_the_stage(make_pci):
+def test_a_derived_ladder_keeps_the_stage(make_pci):
     pci = make_pci(k=4)
-    learner = JuntaLearner.annealed(
+    learner = JuntaLearner(
         pci,
         _weighted(_weights(pci), pci.candidates),
         total_steps=STEPS,
-        k_init=4,
-        k_final=1,
+        k_ladder=derive_k_ladder(4, 1, derive_n_stages(STEPS)),
         candidate_subsets_per_step=SUBSETS,
         prompts_per_step=2,
         measurement=MeasurementStage(min_draws=MIN_DRAWS),

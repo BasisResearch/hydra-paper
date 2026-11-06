@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from hydra.learning.junta import JuntaLearner, derive_n_stages
+from hydra.learning.junta import JuntaLearner, derive_k_ladder, derive_n_stages
 from hydra.utils.io import SampleResult
 
 
@@ -11,9 +11,11 @@ def _objective(result: SampleResult | tuple[SampleResult, SampleResult]) -> torc
     raise AssertionError("the objective ran during construction")
 
 
-def _learner(pci, **kwargs) -> JuntaLearner:
-    defaults = {"total_steps": 200, "k_init": 4, "k_final": 1, "prompts_per_step": 2}
-    return JuntaLearner.annealed(pci, _objective, **{**defaults, **kwargs})
+def _learner(pci, k_init: int = 4, k_final: int = 1, **kwargs) -> JuntaLearner:
+    defaults = {"total_steps": 200, "prompts_per_step": 2}
+    kwargs = {**defaults, **kwargs}
+    ladder = derive_k_ladder(k_init, k_final, derive_n_stages(kwargs["total_steps"]))
+    return JuntaLearner(pci, _objective, k_ladder=ladder, **kwargs)
 
 
 def test_construction_draws_nothing(make_pci, monkeypatch):
@@ -77,8 +79,13 @@ def test_step_hands_base_both_a_factual_alternative_pair(make_pci):
         assert isinstance(alternative, SampleResult)
         return factual.target_logits[..., 0].mean(dim=-1) + alternative.target_logits[..., 0].mean(dim=-1)
 
-    learner = JuntaLearner.annealed(
-        pci, objective, total_steps=200, k_init=4, k_final=1, prompts_per_step=2, base="both"
+    learner = JuntaLearner(
+        pci,
+        objective,
+        total_steps=200,
+        k_ladder=derive_k_ladder(4, 1, derive_n_stages(200)),
+        prompts_per_step=2,
+        base="both",
     )
     record = learner.step()
     assert record.logit_grad.numel() == len(learner.candidates)

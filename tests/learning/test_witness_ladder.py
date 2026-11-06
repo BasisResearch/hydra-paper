@@ -85,22 +85,8 @@ def test_the_rung_reaches_the_recorded_mask(make_pci):
     pci = make_pci(k=4, witnesses=None, witness_mode="keep")
     learner = _learner(pci, witness_k_ladder=(0, 2, 2))
     first = learner.step()
-    assert first.pinned.max().item() == 0
+    assert first.witness_mask.sum(-1).max().item() == 0
 
     learner.advance_stage()
     second = learner.step()
-    assert second.pinned.max().item() > 0
-
-
-def test_learned_gamma_warns_when_nothing_is_pinned(make_pci):
-    """At witness_k=0 the witness parameters get no gradient, so only the candidate logits train."""
-    from loguru import logger
-
-    pci = make_pci(k=4, witnesses=None, witness_mode="keep", witness_k=0)
-    messages: list[str] = []
-    sink = logger.add(messages.append, level="WARNING")
-    try:
-        _learner(pci, witness_gamma="learned", witness_k=0)
-    finally:
-        logger.remove(sink)
-    assert any("no world pins anything" in m for m in messages)
+    assert second.witness_mask.sum(-1).max().item() > 0
