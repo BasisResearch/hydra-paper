@@ -1,11 +1,26 @@
-"""Ranking stages of :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
+"""Rank the heads, by every method the experiment compares.
 
-:class:`_ScorerMixin` produces the sampled sweeps, the trained junta arms and
-the baselines (per-head grid, attribution patching, sliced Wasserstein, the
-published IOI circuit, random orders), and :meth:`_ScorerMixin._assemble` turns
-each into a :class:`~hydra.evaluation.nie_witness.Ranking`.
-:func:`gradient_readout_scores` and :func:`training_readout_scores` read a
-ranking off a trained junta's trace.
+:class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment` uses
+this module to produce one ranking of the heads per method:
+
+- JuntaLearner: :meth:`_ScorerMixin._train` trains it, and
+  :func:`training_readout_scores` turns a training run into scores.
+- WISE, no training: :meth:`_ScorerMixin._sweep` patches random sets of
+  heads, measures each set's NIE, and scores a head by the mean NIE of
+  sets that contain it minus the mean of sets of the same size that do not.
+- Per-head NIE: :meth:`_ScorerMixin._grid` patches each head alone.
+- Attribution patching (EAP, EAP-IG): :meth:`_ScorerMixin._eap`.
+- Sliced Wasserstein distance: :meth:`_ScorerMixin._wasserstein`.
+- The IOI circuit of Wang et al. and random orders, as references.
+
+We do not rank by JuntaLearner's final logits. Adam scales each logit's
+step separately, to about ``lr`` whatever that logit's gradient size, so a
+logit records how often its gradient pointed up, not how large it was
+compared with other candidates' gradients. :func:`gradient_readout_scores`
+keeps those relative sizes: it scales each step's gradient as a whole.
+
+:meth:`_ScorerMixin._assemble` sorts each method's scores into a
+:class:`~hydra.evaluation.nie_witness.Ranking`.
 """
 
 from __future__ import annotations
@@ -43,13 +58,11 @@ GRADIENT_READOUT_CAP = 3.0
 
 
 def gradient_readout_scores(trace: JuntaTrace, cap: float = GRADIENT_READOUT_CAP) -> torch.Tensor:
-    """Score candidates by their summed per-step gradient, with each step and each spike capped.
+    """Score candidates by their summed per-step gradient, with stepwise normalization.
 
     Each step's gradient vector is divided by its L2 norm, floored at a quarter
-    of the median step norm, so every step casts one vote however the
-    gradient scale changes along the ladder. Each candidate's per-step value is
-    then clipped to ``cap`` times its own median ``|gradient|`` over all steps,
-    so one spike adds at most ``cap`` medians.
+    of the median step norm. Each candidate's per-step value is
+    then clipped to ``cap`` times its own median ``|gradient|`` over all steps.
 
     :param trace: A trained junta's trace; reads ``trace.logit_grad``, shape ``(steps, candidates)``.
     :param cap: Clip per step, in multiples of the candidate's median ``|gradient|``.
@@ -63,39 +76,52 @@ def gradient_readout_scores(trace: JuntaTrace, cap: float = GRADIENT_READOUT_CAP
 
 
 def training_readout_scores(trace: JuntaTrace) -> torch.Tensor:
-    """Score candidates by their final-stage measurement where the ladder ends at k=1.
+    """Rank the candidates after a JuntaLearner run, by measured effect where there is one.
 
-    At k=1 each final-stage subset patches one candidate, so ``trace.objective``
-    there is that candidate's own effect. Each candidate drawn in that stage
-    scores its mean measurement minus one standard error: the stage's pooled sd
-    (over candidates drawn at least twice) divided by the square root of its
-    draw count. Measured candidates rank above all others. The others keep
-    their :func:`gradient_readout_scores` order.
+    If the run's last stage is at ``k = 1``, every world in that stage
+    patched a single candidate, so the world's score is that candidate's
+    own effect. Each candidate patched in that stage scores its mean score
+    in the stage minus one standard error, ``pooled_sd / sqrt(n)``:
 
-    On a ladder that does not end at k=1, this returns :func:`gradient_readout_scores`.
+    - ``n`` is the number of times the candidate was scored;
+    - ``pooled_sd`` is the spread of scores around each candidate's own
+      mean, pooled over the candidates scored at least twice.
+
+    The standard error puts a candidate scored few times below one with
+    the same mean scored more often. Example: A and B both average 0.5,
+    A over 4 scores and B over 1. With ``pooled_sd = 0.2``, A gets
+    ``0.5 - 0.1 = 0.4`` and B gets ``0.5 - 0.2 = 0.3``.
+
+    Ranking by the raw mean would favor candidates that got one lucky score.
+
+    Candidates measured in the last stage rank above all others. The others
+    keep their :func:`gradient_readout_scores` order. If the last stage is
+    above ``k = 1``, this returns :func:`gradient_readout_scores`.
+
+
 
     :returns: ``(candidates,)`` scores, higher meaning a stronger effect.
     """
-    fallback = gradient_readout_scores(trace)
-    stage = trace.stage_index
-    final = stage == stage.max()
-    if int(trace.k[final][0]) != 1:
-        return fallback
-    obj = trace.objective[final].detach().cpu().double()
-    drawn = ~obj.isnan()
-    draws = drawn.sum(dim=0)
-    measured = obj.nanmean(dim=0)
-    has_measurement = draws > 0
+    gradient_scores = gradient_readout_scores(trace)
+    in_last_stage = trace.stage_index == trace.stage_index.max()
+    if int(trace.k[in_last_stage][0]) != 1:
+        return gradient_scores
+    # (steps, candidates): each candidate's score at each step, nan where it was not patched.
+    stage_scores = trace.objective[in_last_stage].detach().cpu().double()
+    was_scored = ~stage_scores.isnan()
+    n_scores = was_scored.sum(dim=0)
+    mean_score = stage_scores.nanmean(dim=0)
+    measured = n_scores > 0
 
-    # Pooled over candidates drawn at least twice. With none, the clamp makes the discount zero.
-    repeated = draws >= 2
-    residual = torch.where(drawn, obj - measured, torch.zeros_like(obj))
-    pooled_variance = (residual[:, repeated] ** 2).sum() / (draws[repeated] - 1).sum().clamp_min(1)
-    discount = pooled_variance.sqrt() / draws.double().clamp_min(1).sqrt()
+    # Pooled over candidates scored at least twice. With none, the clamp makes the standard error zero.
+    scored_twice = n_scores >= 2
+    deviation = torch.where(was_scored, stage_scores - mean_score, torch.zeros_like(stage_scores))
+    pooled_variance = (deviation[:, scored_twice] ** 2).sum() / (n_scores[scored_twice] - 1).sum().clamp_min(1)
+    standard_error = pooled_variance.sqrt() / n_scores.double().clamp_min(1).sqrt()
 
-    scores = fallback.double().clone()
-    # shift the measured scores above the fallback's maximum
-    scores[has_measurement] = fallback.max().double() + 1.0 + measured[has_measurement] - discount[has_measurement]
+    scores = gradient_scores.double().clone()
+    # Put every measured candidate above the highest gradient score.
+    scores[measured] = gradient_scores.max().double() + 1.0 + mean_score[measured] - standard_error[measured]
     return scores
 
 
