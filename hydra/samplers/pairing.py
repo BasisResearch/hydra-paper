@@ -151,7 +151,7 @@ class SharedNoisePartner:
         logits = sampler.logits.expand(len(candidates), draws, -1) - offsets
         name = f"{sampler.name}_pi_shared_excluded"
         with poutine.condition(data={f"{name}_noise": base_noise}):
-            excluded = soft_topk(name, logits, sampler.k, tau=sampler.tau, hard=True)
+            excluded = soft_topk(name, logits, sampler.k, tau=sampler.tau)
         return {site: excluded[..., i] for i, site in enumerate(sampler.candidate_names)}
 
 
@@ -183,7 +183,7 @@ class IndependentPartner:
     ) -> dict[str, torch.Tensor]:
         offsets = _row_offsets(sampler, candidates, self.bias).unsqueeze(1)  # (rows, 1, C)
         logits = sampler.logits.expand(len(candidates), draws, -1) - offsets
-        excluded = soft_topk(f"{sampler.name}_pi_independent_excluded", logits, sampler.k, tau=sampler.tau, hard=True)
+        excluded = soft_topk(f"{sampler.name}_pi_independent_excluded", logits, sampler.k, tau=sampler.tau)
         return {site: excluded[..., i] for i, site in enumerate(sampler.candidate_names)}
 
 
@@ -256,7 +256,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         name = f"{self.cand_sampler.name}_pi_base_included"
         with pyro.plate(f"{self.cand_sampler.name}_pi_draws", draws):
             with poutine.trace() as tr:
-                included = soft_topk(name, base_logits, self.cand_sampler.k, tau=self.cand_sampler.tau, hard=True)
+                included = soft_topk(name, base_logits, self.cand_sampler.k, tau=self.cand_sampler.tau)
         base_noise = tr.trace.nodes[f"{name}_noise"]["value"]
         assert isinstance(base_noise, torch.Tensor)  # soft_topk's noise site is always a Gumbel draw
 
@@ -308,7 +308,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         name = f"{self.cand_sampler.name}_pi_base_included"
         with pyro.plate(f"{self.cand_sampler.name}_pi_draws", draws):
             with poutine.trace() as tr:
-                included = soft_topk(name, base_logits, self.cand_sampler.k, tau=self.cand_sampler.tau, hard=True)
+                included = soft_topk(name, base_logits, self.cand_sampler.k, tau=self.cand_sampler.tau)
             base_noise = tr.trace.nodes[f"{name}_noise"]["value"]
             assert isinstance(base_noise, torch.Tensor)  # soft_topk's noise site is always a Gumbel draw
             excluded_masks = self.partner(self.cand_sampler, candidates=candidates, base_noise=base_noise, draws=draws)

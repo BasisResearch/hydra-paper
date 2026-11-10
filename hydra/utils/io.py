@@ -1,3 +1,4 @@
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 2ef92810: future changes need to be made in small steps, and each needs to be approved by a human
 """Input and output types of a sampler over paired factual and alternative inputs.
 
 ``Query`` is one sampling request. ``SampleResult`` holds the tensors a sampler
@@ -18,24 +19,30 @@ __all__ = ["Query", "SampleResult"]
 
 @dataclasses.dataclass(frozen=True)
 class Query:
-    """One sampling query: paired factual and alternative inputs, and the site
-    pools for candidates (causal suspects) and witnesses (pinned to test for
-    compensation).
+    """The inputs of a run: prompt pairs, target tokens, and the sites to patch and to hold.
 
-    ``candidates`` and ``witnesses`` may overlap. The masks passed to a sampler
-    set each site's role per world, and must keep a site from being
-    witness-active and candidate-active in one row (see ``WitnessSampler``'s
-    self-exclusion). This class does not check it.
+    :param i_s: Factual prompts.
+    :param i_n: Alternative prompts, one per factual prompt: ``i_n[k]`` is
+        the alternative of ``i_s[k]``.
+    :param candidates: Sites the learner can patch, the possible causes.
+    :param witnesses: Sites a world can hold at their factual values, to
+        stop backups from taking over. May overlap ``candidates``. The
+        witness sampler keeps a site from being both in one world.
+    :param target_tokens: The tokens to read the model's logits at, one row
+        per pair. Every row must have the same length.
 
-    ``i_s[k]`` pairs with ``i_n[k]``, e.g. a factual sentence and its
-    counterfactual.
+    Example, one IOI pair::
 
-    ``target_tokens[k]`` is the target-token set for pair ``k``. Every row has
-    the same nonzero length; ``PromptEncoder``, ``LLMSampler`` and
-    ``SampleResult`` rely on it without re-checking.
+        Query(
+            i_s=["When Amber and Lauren went to the store, Amber gave a drink to"],
+            i_n=["When Amber and Lauren went to the store, Rose gave a drink to"],
+            candidates=["transformer.h.9.attn.c_proj:in:head9", ...],
+            witnesses=["transformer.h.10.attn.c_proj:in:head7", ...],
+            target_tokens=[[" Lauren", " Amber"]],
+        )
 
-    Every sequence field is stored as a tuple, so ``Query`` objects built from
-    equal lists compare and hash equal, and their contents are immutable.
+    The fields are stored as tuples, so two queries built from equal lists
+    are equal.
     """
 
     i_s: Sequence[str]

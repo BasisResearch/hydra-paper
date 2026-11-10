@@ -22,14 +22,7 @@ import torch.nn as nn
 import transformers.models.qwen3.modeling_qwen3 as _qwen3
 from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3ForCausalLM, Qwen3Model
 
-from hydra.models._world_safe import (
-    RankAgnosticAttentionMixin,
-    _force_eager_attention,
-    _replace_attention_module,
-    compute_world_safe_position_ids,
-    install_world_safe_lm_head_forward,
-    world_safe_causal_mask_wrapper,
-)
+from hydra.models._world_safe import RankAgnosticAttentionMixin, make_llama_family_rank_agnostic
 from hydra.utils.heads import ARCH_REGISTRY, register_arch, register_rank_agnostic
 
 __all__ = ["RankAgnosticQwen3Attention", "make_rank_agnostic"]
@@ -51,58 +44,24 @@ class RankAgnosticQwen3Attention(RankAgnosticAttentionMixin, Qwen3Attention):
 register_arch("RankAgnosticQwen3Attention", ARCH_REGISTRY["Qwen3Attention"])
 
 
-def _install_world_safe_forward(qwen3_model: Qwen3Model) -> None:
-    """Patch ``Qwen3Model.forward`` to tolerate leading world dims. Idempotent.
-
-    Llama's ``position_ids`` fix, with ``create_causal_mask`` and
-    ``create_sliding_window_causal_mask`` (used on configs with sliding layers)
-    wrapped for the call.
-
-    :param qwen3_model: A ``Qwen3Model`` instance to patch in place.
-    """
-    if getattr(qwen3_model, "_hydra_world_safe", False):
-        return
-    orig_forward = qwen3_model.forward
-
-    def forward(*args: object, **kwargs: object) -> object:
-        position_ids = compute_world_safe_position_ids(args, kwargs)
-        if position_ids is not None:
-            kwargs["position_ids"] = position_ids
-
-        prev_mask = _qwen3.create_causal_mask
-        prev_sliding = _qwen3.create_sliding_window_causal_mask
-        _qwen3.create_causal_mask = world_safe_causal_mask_wrapper(prev_mask)
-        _qwen3.create_sliding_window_causal_mask = world_safe_causal_mask_wrapper(prev_sliding)
-        try:
-            return orig_forward(*args, **kwargs)
-        finally:
-            _qwen3.create_causal_mask = prev_mask
-            _qwen3.create_sliding_window_causal_mask = prev_sliding
-
-    qwen3_model.forward = forward
-    setattr(qwen3_model, "_hydra_world_safe", True)
-
-
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
-    """Swap every ``Qwen3Attention`` for the rank-agnostic variant, in place.
+    """Make every Qwen3 attention, backbone and LM head in ``model`` accept world dims, in place.
 
-    Weight-preserving and idempotent. Installs world-safe forwards on every
-    ``Qwen3Model`` and ``Qwen3ForCausalLM`` inside ``model``. Forces eager
-    attention (see :func:`hydra.models.gpt2.make_rank_agnostic`).
+    Weight-preserving and idempotent; see
+    :func:`~hydra.models._world_safe.make_llama_family_rank_agnostic`.
 
-    :param model: A Qwen3 model or any module containing ``Qwen3Attention``.
-    :returns: The same ``model``, mutated in place.
+    :param model: A Qwen3 model, or any module containing one.
+    :returns: ``model``.
     """
-    _force_eager_attention(model)
-    for module in model.modules():
-        if isinstance(module, Qwen3Model):
-            _install_world_safe_forward(module)
-        if isinstance(module, Qwen3ForCausalLM):
-            install_world_safe_lm_head_forward(module)
-        for name, child in list(module.named_children()):
-            if isinstance(child, Qwen3Attention) and not isinstance(child, RankAgnosticQwen3Attention):
-                _replace_attention_module(module, name, child, RankAgnosticQwen3Attention, layer_idx=child.layer_idx)
-    return model
+    return make_llama_family_rank_agnostic(
+        model,
+        hf_module=_qwen3,
+        backbone_cls=Qwen3Model,
+        causal_lm_cls=Qwen3ForCausalLM,
+        attention_cls=Qwen3Attention,
+        rank_agnostic_cls=RankAgnosticQwen3Attention,
+        mask_fns=("create_causal_mask", "create_sliding_window_causal_mask"),
+    )
 
 
 register_rank_agnostic("Qwen3ForCausalLM", make_rank_agnostic)

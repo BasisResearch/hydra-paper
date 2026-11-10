@@ -20,14 +20,7 @@ import torch.nn as nn
 import transformers.models.gemma2.modeling_gemma2 as _gemma2
 from transformers.models.gemma2.modeling_gemma2 import Gemma2Attention, Gemma2ForCausalLM, Gemma2Model
 
-from hydra.models._world_safe import (
-    RankAgnosticAttentionMixin,
-    _force_eager_attention,
-    _replace_attention_module,
-    compute_world_safe_position_ids,
-    install_world_safe_lm_head_forward,
-    world_safe_causal_mask_wrapper,
-)
+from hydra.models._world_safe import RankAgnosticAttentionMixin, make_llama_family_rank_agnostic
 from hydra.utils.heads import ARCH_REGISTRY, register_arch, register_rank_agnostic
 
 __all__ = ["RankAgnosticGemma2Attention", "make_rank_agnostic"]
@@ -47,50 +40,24 @@ class RankAgnosticGemma2Attention(RankAgnosticAttentionMixin, Gemma2Attention): 
 register_arch("RankAgnosticGemma2Attention", ARCH_REGISTRY["Gemma2Attention"])
 
 
-def _install_world_safe_forward(gemma2_model: Gemma2Model) -> None:
-    """Patch ``Gemma2Model.forward`` to tolerate leading world dims. Idempotent."""
-    if getattr(gemma2_model, "_hydra_world_safe", False):
-        return
-    orig_forward = gemma2_model.forward
-
-    def forward(*args: object, **kwargs: object) -> object:
-        position_ids = compute_world_safe_position_ids(args, kwargs)
-        if position_ids is not None:
-            kwargs["position_ids"] = position_ids
-
-        prev_mask = _gemma2.create_causal_mask
-        prev_sliding_window_mask = _gemma2.create_sliding_window_causal_mask
-        _gemma2.create_causal_mask = world_safe_causal_mask_wrapper(prev_mask)
-        _gemma2.create_sliding_window_causal_mask = world_safe_causal_mask_wrapper(prev_sliding_window_mask)
-        try:
-            return orig_forward(*args, **kwargs)
-        finally:
-            _gemma2.create_causal_mask = prev_mask
-            _gemma2.create_sliding_window_causal_mask = prev_sliding_window_mask
-
-    gemma2_model.forward = forward
-    setattr(gemma2_model, "_hydra_world_safe", True)
-
-
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
-    """Swap every ``Gemma2Attention`` for the rank-agnostic variant, in place.
+    """Make every Gemma-2 attention, backbone and LM head in ``model`` accept world dims, in place.
 
-    Weight-preserving and idempotent. Installs world-safe forwards on every
-    ``Gemma2Model`` and ``Gemma2ForCausalLM`` inside ``model``.
+    Weight-preserving and idempotent; see
+    :func:`~hydra.models._world_safe.make_llama_family_rank_agnostic`.
 
-    :param model: A Gemma-2 model or any module containing ``Gemma2Attention``.
-    :returns: The same ``model``, mutated in place.
+    :param model: A Gemma-2 model, or any module containing one.
+    :returns: ``model``.
     """
-    _force_eager_attention(model)
-    for module in model.modules():
-        if isinstance(module, Gemma2Model):
-            _install_world_safe_forward(module)
-        if isinstance(module, Gemma2ForCausalLM):
-            install_world_safe_lm_head_forward(module)
-        for name, child in list(module.named_children()):
-            if isinstance(child, Gemma2Attention) and not isinstance(child, RankAgnosticGemma2Attention):
-                _replace_attention_module(module, name, child, RankAgnosticGemma2Attention, layer_idx=child.layer_idx)
-    return model
+    return make_llama_family_rank_agnostic(
+        model,
+        hf_module=_gemma2,
+        backbone_cls=Gemma2Model,
+        causal_lm_cls=Gemma2ForCausalLM,
+        attention_cls=Gemma2Attention,
+        rank_agnostic_cls=RankAgnosticGemma2Attention,
+        mask_fns=("create_causal_mask", "create_sliding_window_causal_mask"),
+    )
 
 
 register_rank_agnostic("Gemma2ForCausalLM", make_rank_agnostic)

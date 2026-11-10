@@ -1,26 +1,22 @@
-"""Shared rank-safe utilities for Llama-family model patches.
+"""Patches that let Hugging Face causal LMs accept inputs with leading ChiRho world dims.
 
-These functions are identical across LlamaForCausalLM, Gemma2ForCausalLM,
-and Qwen2ForCausalLM. Each model file imports what it needs; no
-model-specific branching lives here.
+Under a ChiRho counterfactual a site's value gains world dims on the left,
+e.g. ``[World, B, S, H]`` for a ``[B, S, H]`` activation. Stock attention,
+backbone and LM-head code index fixed axes and break on that. The Llama,
+Qwen2, Qwen3 and Gemma-2 modules build their patches from
+:func:`make_llama_family_rank_agnostic`. GPT-2 uses the LM-head patch and the
+helpers at the end of this file.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from types import ModuleType
 from typing import ClassVar, Protocol, cast
 
 import torch
 import torch.nn as nn
 from transformers.cache_utils import Cache
-
-__all__ = [
-    "eager_attention_forward",
-    "world_safe_causal_mask_wrapper",
-    "compute_world_safe_position_ids",
-    "install_world_safe_lm_head_forward",
-    "RankAgnosticAttentionMixin",
-]
 
 
 def _repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
@@ -48,7 +44,7 @@ def eager_attention_forward(
     key: torch.Tensor,
     value: torch.Tensor,
     attention_mask: torch.Tensor | None,
-    scaling: float | None = None,
+    scaling: float,
     dropout: float = 0.0,
     softcap: float | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -68,15 +64,12 @@ def eager_attention_forward(
     :param key: Key states ``[..., kv_heads, S_kv, head_dim]``.
     :param value: Value states ``[..., kv_heads, S_kv, head_dim]``.
     :param attention_mask: Additive bias mask or ``None``.
-    :param scaling: Score scaling; defaults to ``query.size(-1) ** -0.5``.
+    :param scaling: Factor applied to the attention scores.
     :param dropout: Attention dropout probability (training only).
     :param softcap: Gemma2 attention-logit soft-cap value, or ``None``.
     :returns: ``(attn_output, attn_weights)`` with output transposed back to
         ``[..., S, n_heads, head_dim]``.
     """
-    if scaling is None:
-        scaling = query.size(-1) ** -0.5
-
     n_kv_groups = int(getattr(module, "num_key_value_groups"))
     key = _repeat_kv(key, n_kv_groups)
     value = _repeat_kv(value, n_kv_groups)
@@ -98,14 +91,10 @@ def eager_attention_forward(
 
 
 class _RankAgnosticAttentionHost(Protocol):
-    """Structural type for what :class:`RankAgnosticAttentionMixin` needs from ``self``.
+    """The attributes :class:`RankAgnosticAttentionMixin` reads from ``self``, for mypy.
 
-    ``RankAgnosticAttentionMixin`` is mixed in ahead of a stock attention
-    class (``LlamaAttention``, ``Qwen2Attention``, ``Qwen3Attention``), which
-    is where all of these actually come from at runtime; this Protocol exists
-    only so mypy can type-check the mixin's body without redeclaring these
-    attributes on the mixin itself, which would conflict with each stock
-    class's own (slightly different) declared types for them.
+    At runtime they come from the stock attention class the mixin is combined
+    with. Declaring them on the mixin would clash with that class's own types.
     """
 
     head_dim: int
@@ -369,13 +358,11 @@ def _replace_attention_module(
     new_cls: type[nn.Module],
     **ctor_kwargs: object,
 ) -> None:
-    """Swap ``child`` for a freshly constructed, weight-identical ``new_cls``.
+    """Replace ``child`` with a ``new_cls`` built from its config and loaded with its weights.
 
-    ``fork_rng`` isolates the replacement's own random init (immediately
-    overwritten by ``load_state_dict`` below), so building a rank-agnostic
-    model doesn't advance the caller's ambient RNG stream. Without it, two
-    otherwise-identical runs that differ only in whether one of them builds a
-    PCI would diverge in every subsequent random draw.
+    The construction runs under ``fork_rng``, so the random init of the new
+    module, which ``load_state_dict`` then overwrites, does not advance the
+    caller's random number generator.
 
     :param module: Parent module whose child attribute is being replaced.
     :param name: Attribute name of ``child`` on ``module``.
@@ -392,3 +379,77 @@ def _replace_attention_module(
     new.load_state_dict(child.state_dict())
     new.train(child.training)
     setattr(module, name, new)
+
+
+def install_world_safe_backbone_forward(backbone: nn.Module, hf_module: ModuleType, mask_fns: tuple[str, ...]) -> None:
+    """Patch the ``forward`` of a backbone such as ``LlamaModel`` to accept leading world dims. Idempotent.
+
+    The stock forward reads two values off fixed axes. It computes
+    ``position_ids`` from ``inputs_embeds.shape[1]``; the patch passes
+    ``position_ids`` from :func:`compute_world_safe_position_ids`. It builds the
+    causal mask with functions such as ``create_causal_mask`` from
+    ``hf_module``; for each call the patch wraps every function named in
+    ``mask_fns`` with :func:`world_safe_causal_mask_wrapper`.
+
+    :param backbone: The backbone to patch in place.
+    :param hf_module: The ``transformers`` module that defines the backbone,
+        e.g. ``transformers.models.llama.modeling_llama``.
+    :param mask_fns: Names of the mask functions in ``hf_module`` the forward calls.
+    """
+    if getattr(backbone, "_hydra_world_safe", False):
+        return
+    orig_forward = backbone.forward
+
+    def forward(*args: object, **kwargs: object) -> object:
+        position_ids = compute_world_safe_position_ids(args, kwargs)
+        if position_ids is not None:
+            kwargs["position_ids"] = position_ids
+        # The forward looks the mask functions up in hf_module at call time.
+        originals = {name: getattr(hf_module, name) for name in mask_fns}
+        for name, fn in originals.items():
+            setattr(hf_module, name, world_safe_causal_mask_wrapper(fn))
+        try:
+            return orig_forward(*args, **kwargs)
+        finally:
+            for name, fn in originals.items():
+                setattr(hf_module, name, fn)
+
+    backbone.forward = forward
+    setattr(backbone, "_hydra_world_safe", True)
+
+
+def make_llama_family_rank_agnostic(
+    model: nn.Module,
+    *,
+    hf_module: ModuleType,
+    backbone_cls: type[nn.Module],
+    causal_lm_cls: type[nn.Module],
+    attention_cls: type[nn.Module],
+    rank_agnostic_cls: type[nn.Module],
+    mask_fns: tuple[str, ...],
+) -> nn.Module:
+    """Make a Llama-family model accept leading world dims, in place. Weight-preserving and idempotent.
+
+    Forces eager attention (see :func:`_force_eager_attention`), then:
+
+    * replaces every ``attention_cls`` with ``rank_agnostic_cls``;
+    * patches every ``backbone_cls`` with :func:`install_world_safe_backbone_forward`;
+    * patches every ``causal_lm_cls`` with :func:`install_world_safe_lm_head_forward`.
+
+    The Llama, Qwen2, Qwen3 and Gemma-2 modules call this with their own classes.
+
+    :param model: The model, or any module containing one.
+    :param hf_module: The ``transformers`` module that defines the classes.
+    :param mask_fns: Names of the mask functions the backbone's forward calls.
+    :returns: ``model``.
+    """
+    _force_eager_attention(model)
+    for module in model.modules():
+        if isinstance(module, backbone_cls):
+            install_world_safe_backbone_forward(module, hf_module, mask_fns)
+        if isinstance(module, causal_lm_cls):
+            install_world_safe_lm_head_forward(module)
+        for name, child in list(module.named_children()):
+            if isinstance(child, attention_cls) and not isinstance(child, rank_agnostic_cls):
+                _replace_attention_module(module, name, child, rank_agnostic_cls, layer_idx=getattr(child, "layer_idx"))
+    return model

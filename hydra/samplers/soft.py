@@ -186,6 +186,7 @@ def soft_topk(name: str, logits: torch.Tensor, k: int, *, tau: float = 0.5) -> t
     _validate_k(logits, k)
     scores = _sample_scores(name, logits)
     relaxed = pyro.deterministic(f"{name}_relaxed", relaxed_topk(scores, k, tau), event_dim=1)
+    # Hard 0/1 mask with ones at the k highest-scoring candidates.
     k_hot = torch.zeros_like(relaxed).scatter_(-1, scores.topk(k, dim=-1).indices, 1.0)
     return _straight_through(name, k_hot, relaxed)
 
