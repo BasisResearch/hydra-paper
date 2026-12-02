@@ -15,7 +15,7 @@ import torch
 from hydra.evaluation import NieWitnessConfig, NieWitnessExperiment
 from tests.golden import _golden
 
-# the reference scripts' ladder (experiments/rafal/nie_exp_gpt2_low, exp_nie_qwen)
+# the ladder of the paper's GPT-2 and Qwen runs
 REFERENCE_LADDER = (20, 10, 6, 3, 1)
 
 # Sized for a CPU laptop with a few GB free: every stage that ranks or trains, with a
@@ -28,7 +28,7 @@ LEAN: dict[str, Any] = dict(
 CASES: dict[str, dict[str, Any]] = {
     "gpt2_ioi_nie": dict(task="ioi"),
     "gpt2_ioi_and": dict(task="ioi", objective="nie_pie_bottleneck"),
-    # the arms of experiments/rafal/exp_gpt2_meas_nie; a one-rung arm cannot take a measurement stage
+    # the arms of the paper's GPT-2 measurement run; a one-rung arm cannot take a measurement stage
     "gpt2_ioi_measured": dict(
         task="ioi",
         junta_measurement_min_draws=4,

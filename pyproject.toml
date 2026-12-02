@@ -1,45 +1,47 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "hydra"
-version = "0.0.0"
+version = "0.1.0"
 description = "Causal analysis of transformer activations"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Sankaran Vaidyanathan" },
+    { name = "Rafal Urbaniak" },
+    { name = "Emily Bunnapradist" },
+    { name = "Michelangelo Naim" },
+    { name = "Daniel Waxman" },
+]
 requires-python = ">=3.11,<3.15"
 dependencies = [
     "chirho @ git+https://github.com/BasisResearch/chirho.git@master",
     "pyro-ppl>=1.9",
     "torch>=2.0",
     "transformers>=4.40",
-    "einops>=0.6",
     "networkx>=3.0",
     "loguru>=0.7",
-    "catboost>=1.2.10",
     "datasets>=5.0.1",
 ]
+
+[project.optional-dependencies]
+# hydra.visualization and hydra.utils.viz draw with matplotlib and rank with scipy
+plot = ["matplotlib>=3.8", "scipy>=1.11"]
 
 [dependency-groups]
 dev = [
     "ipykernel>=6.29",
     "matplotlib>=3.8",
     "mypy>=1.0",
-    "nbconvert>=7.16",
     "nbval>=0.11",
-    "nnsight>=0.7",
-    "openpyxl>=3.1.5",
     "psutil>=5.9",
-    "pypalettes==0.2.1",
     "pytest>=8.0",
     "pytest-cov",
     "pytest-xdist",
     "ruff>=0.9",
     "scipy>=1.11",
-]
-gp = [
-    "botorch>=0.11",
-    "gpytorch>=1.12",
-    "pandas>=2.2",
 ]
 
 [tool.mypy]
@@ -96,6 +98,8 @@ exclude = ["tests*"]
 [tool.setuptools.package-data]
 "hydra" = [
     "data/sva/*.json",
+    "data/sva/LICENSE",
+    "data/README.md",
     "data/arithmetic_addition/*.json",
     "data/arithmetic_subtraction/*.json",
     "data/greater_than/*.csv",

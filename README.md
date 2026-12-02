@@ -19,7 +19,7 @@ by Sankaran Vaidyanathan, Rafal Urbaniak, Emily Bunnapradist, Michelangelo Naim 
   - [Install](#install)
   - [Quickstart](#quickstart)
   - [Code structure](#code-structure)
-  - [Tests](#tests)
+  - [Development](#development)
   - [Contributors](#contributors)
   - [Citation](#citation)
   - [License](#license)
@@ -36,16 +36,16 @@ Our method, *JuntaLearner*, uses annealed gradient descent, backpropagating effe
 
 <figure>
   <p align="center"><img src="docs/figures/balance-puzzle.gif" alt="Three weighings find the heavier ball among twelve" width="420"></p>
-  <figcaption><b>Figure 1.</b> Three weighings find the heavier ball among twelve. The first compares two groups of four, the second two groups of two, and the third one ball against one. Each weighing rules out the balls on the lighter side and any left off the scale. Analogously, JuntaLearner shrinks its sets of causes over training.</figcaption>
+  <figcaption><b>Figure 1.</b> We find the heavier of twelve balls in three weighings. The first weighing puts four balls against four, the second two against two, and the third one against one. Each time the scale tips, we keep the balls on the heavier pan and discard the rest. Over training, JuntaLearner shrinks its sets of candidate causes in the same way.</figcaption>
 </figure>
 
 <br><br>
 
-The idea of holding contexts comes from Probabilistic Causal Impact (which, to philosophers, is *actual causality* on steroids) ([Urbaniak et al., 2026](https://arxiv.org/abs/2609.04177); [code](https://github.com/rfl-urbaniak/explainable_paper)). A context, also called a *witness*, stays at its original value, and a backup held this way cannot take over:
+The idea of holding contexts comes from Probabilistic Causal Impact (which, to philosophers, is *actual causality* on steroids) ([Urbaniak et al., 2026](https://arxiv.org/abs/2609.04177); [code](https://github.com/rfl-urbaniak/explainable_paper)). We call such a context a *witness*. We keep each witness at its value from the original run, and a backup kept this way cannot compensate for a patched component:
 
 <figure>
   <p align="center"><img src="docs/figures/witness-circuit.gif" alt="Two circuits with a primary switch A and a backup relay B. When A is patched the bulb stays lit if B is free and goes out if B is held." width="100%"></p>
-  <figcaption><b>Figure 2.</b> A backup hides the effect of a patch. The bulb state is the output <i>Y</i>. Switch A (the cause, <i>M</i>) lights the bulb, and if A fails, a backup relay B closes the circuit. So if we patch A open, with no witness (left), the bulb stays lit, and the natural indirect effect (NIE) of A is 1 − 1 = 0. With B held open as a witness <i>W</i> (right), the bulb goes out and the witness-NIE is 1 − 0 = 1. <i>a</i> is the factual prompt and <i>a′</i> the alternative prompt.</figcaption>
+  <figcaption><b>Figure 2.</b> The bulb is the output <i>Y</i>. Switch A, the cause <i>M</i>, lights the bulb, and a backup relay B closes the circuit if A fails. When we patch A open with no witness (left), B closes and the bulb stays lit, so the natural indirect effect (NIE) of A is 1 − 1 = 0. When we hold B open as a witness <i>W</i> (right), the bulb goes out, and the witness-NIE is 1 − 0 = 1. <i>a</i> is the factual prompt and <i>a′</i> is the alternative prompt.</figcaption>
 </figure>
 
 <br><br>
@@ -83,6 +83,12 @@ Python 3.11 to 3.14, with [uv](https://docs.astral.sh/uv/). To add `hydra` to a 
 uv add git+https://github.com/BasisResearch/hydra-paper
 ```
 
+The plotting functions in `hydra.visualization` also need matplotlib, which the `plot` extra installs:
+
+```bash
+uv add "hydra[plot] @ git+https://github.com/BasisResearch/hydra-paper"
+```
+
 For development:
 
 ```bash
@@ -94,7 +100,7 @@ uv sync --group dev
 
 ## Quickstart
 
-This example ranks the 144 attention heads of GPT-2 small on indirect object identification (IOI). Once the IOI prompt pairs are drawn and split into training and test prompts, `run()` ranks the heads in several ways: with JuntaLearner, with WISE scores computed from sampled head sets, and with a handful of baselines (per-head NIE, EAP, EAP-IG, sliced Wasserstein distance, the IOI circuit of Wang et al. (2022), and a random order). (A head's name is its site: `transformer.h.9.attn.c_proj:in:head9` is layer 9, head 9.) To evaluate a ranking, we patch more and more of its top heads on the test prompts and see how much of the correct answer's logit margin is gone, with the other tasks as controls. Figures of these curves are saved in `result.run_dir`.
+This example ranks the 144 attention heads of GPT-2 small on indirect object identification (IOI). Once the IOI prompt pairs are drawn and split into training and test prompts, `run()` ranks the heads in several ways: with JuntaLearner, with WISE scores computed from sampled head sets, and with a handful of baselines (per-head NIE, EAP, EAP-IG, sliced Wasserstein distance, the IOI circuit of Wang et al. (2022), and a random order). (A head's name is its site: `transformer.h.9.attn.c_proj:in:head9` is layer 9, head 9.) To evaluate a ranking, we patch more and more of its top heads on the test prompts and see how much of the correct answer's logit margin is gone, with the other tasks as controls.
 
 ```python
 from hydra.evaluation import NieWitnessConfig, NieWitnessExperiment
@@ -103,7 +109,6 @@ result = NieWitnessExperiment(NieWitnessConfig.smoke_test("ioi")).run()
 for label, ranking in result.rankings.items():
     print(label, ranking.ordering[:5])  # the five top-ranked heads
 print(result.curves[label].margin_removed)  # margin removed at each k
-print(result.run_dir)  # figures
 ```
 
 Mind that `smoke_test` is only there to check that the pipeline runs, which takes minutes on a CPU; its numbers mean nothing. For the full-size run, use `NieWitnessConfig(task="ioi")`.
@@ -112,13 +117,7 @@ Tasks: `ioi`, `sva`, `arithmetic`, `induction`, `greater_than`, `entity_tracking
 
 ## Code structure
 
-Main modules:
-
-- `hydra.pci.PCI`: samples patched worlds.
-- `hydra.estimands`: natural and pure indirect effects.
-- `hydra.learning.junta.JuntaLearner`: ranks components by their effect.
-
-The figures below come from [`docs/structure.ipynb`](docs/structure.ipynb).
+`hydra.pci.PCI` samples the patched worlds. `hydra.estimands` computes natural and pure indirect effects, and `hydra.learning.junta.JuntaLearner` ranks components by these effects. The notebook [`docs/structure.ipynb`](docs/structure.ipynb) draws the figures below. Its last cell checks that every attribute and method in the figures exists in the code.
 
 <figure>
   <p align="center"><img src="docs/figures/build.png" alt="The lines that build PCI and JuntaLearner, and the objects each line creates" width="92%"></p>
@@ -135,13 +134,20 @@ The figures below come from [`docs/structure.ipynb`](docs/structure.ipynb).
   <figcaption><b>Figure 8.</b> The tensors of one JuntaLearner step, with toy sizes. We get S candidate sets (1) by perturbing the selection logits θ with Gumbel noise and taking a soft top k; the forward pass sees a 0/1 mask, while the backward pass uses the gradient of a relaxed one. Another soft top k (2) then chooses witness heads from those downstream of at least one candidate. The frozen model runs on the factual prompts for every candidate/witness selection (3), with candidates taking the activations harvested from the alternative prompt and witnesses keeping those harvested from the factual prompt. The NIE of a candidate set (4) is the margin on the intact run minus the margin on the patched run, averaged over prompts, and by default the loss is the negative mean NIE over sets. Finally, the gradient flows back through the frozen model to θ (5).</figcaption>
 </figure>
 
-## Tests
+## Development
+
+After the development install above:
 
 ```bash
-make test_fast   # unit tests, minutes
-make golden      # pinned end-to-end numbers on GPT-2
+make install-hooks   # run make lint before every push
+make test_fast       # unit tests, minutes
+make golden          # pinned end-to-end numbers on GPT-2
 make lint
 ```
+
+On every pull request to `main`, CI runs these checks, the full test suite and `docs/structure.ipynb`.
+
+A maintainer has reviewed every line of the files that start with `# HUMAN-REFACTORED-AND-APPROVED`. Keep changes to these files small. A maintainer reviews each change before merging it.
 
 ## Contributors
 
@@ -151,15 +157,7 @@ make lint
 <a href="https://github.com/naiimic"><img src="https://github.com/naiimic.png" width="64" alt="Michelangelo Naim"></a>
 <a href="https://github.com/DanWaxman"><img src="https://github.com/DanWaxman.png" width="64" alt="Daniel Waxman"></a>
 
-Contribution statement:
-
-- Sankaran Vaidyanathan and Rafal Urbaniak jointly led the project.
-- Sankaran, Rafal and Emily Bunnapradist developed and implemented the core samplers, forward methods and dataset formatting.
-- Sankaran proposed using witness-based methods for circuit discovery. Sankaran and Rafal jointly proposed the initial mathematical formulation.
-- Rafal designed and implemented the JuntaLearner training algorithm, suggested new metrics, and designed and ran the experiments.
-- Daniel Waxman and Michelangelo Naim contributed to the WISE estimand and its supporting theory.
-
-Michelangelo also wrote the induction and greater-than dataset loaders and the backup-head, preemption and superadditivity analyses. GitHub's contributor list omits Michelangelo because that work predates the published history.
+Sankaran Vaidyanathan and Rafal Urbaniak led the project. Sankaran proposed using witnesses for circuit discovery, and Sankaran and Rafal proposed the initial mathematical formulation. Sankaran, Rafal and Emily Bunnapradist developed and implemented the core samplers, the forward methods and the dataset formatting. Rafal designed and implemented the JuntaLearner training algorithm, suggested the new metrics, and designed and ran the experiments. Daniel Waxman and Michelangelo Naim contributed to the WISE estimand and its theory. Michelangelo also wrote the induction and greater-than dataset loaders and the analyses of backup heads, preemption and superadditivity. GitHub does not list Michelangelo as a contributor, because Michelangelo's commits predate the published history.
 
 ## Citation
 
@@ -167,4 +165,4 @@ See [`CITATION.cff`](CITATION.cff).
 
 ## License
 
-Copyright 2026 Basis Research Institute. Licensed under the Apache License 2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Copyright 2026 Basis Research Institute. The code is under the Apache License 2.0 (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). The bundled datasets have their own licences, listed in [`hydra/data/README.md`](hydra/data/README.md).
