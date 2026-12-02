@@ -30,8 +30,8 @@ __all__ = ["RankAgnosticGemma2Attention", "make_rank_agnostic"]
 class RankAgnosticGemma2Attention(RankAgnosticAttentionMixin, Gemma2Attention):  # type: ignore[misc]
     """``Gemma2Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
-    The mixin's ``forward`` with Gemma-2's ``apply_rotary_pos_emb``. The
-    soft-cap is the stock module's ``attn_logit_softcapping``.
+    Uses the mixin ``forward`` with Gemma-2's ``apply_rotary_pos_emb`` and the
+    stock ``attn_logit_softcapping``.
     """
 
     _apply_rotary_pos_emb = staticmethod(_gemma2.apply_rotary_pos_emb)

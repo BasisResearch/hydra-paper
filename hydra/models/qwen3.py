@@ -4,8 +4,9 @@ Same patches as :mod:`hydra.models.llama`. ``Qwen3Attention`` also normalises
 the query and key views before the transpose
 (``self.q_norm(self.q_proj(h).view(hidden_shape))``).
 
-``Qwen3Model.forward`` returns ``last_hidden_state`` straight off ``self.norm``,
-so GPT-2's fix #5 (:mod:`hydra.models.gpt2`) is not needed.
+``Qwen3Model.forward`` returns the output of ``self.norm`` as
+``last_hidden_state`` and needs no counterpart of GPT-2 fix #5
+(:mod:`hydra.models.gpt2`).
 
 Usage::
 
@@ -32,8 +33,8 @@ class RankAgnosticQwen3Attention(RankAgnosticAttentionMixin, Qwen3Attention):
     """``Qwen3Attention`` whose reshapes tolerate leftmost world/plate dimensions.
 
     Same ``state_dict`` as the stock module, ``q_norm``/``k_norm`` included.
-    ``forward`` is :class:`~hydra.models._world_safe.RankAgnosticAttentionMixin`'s
-    with ``_qk_norm`` set, which applies ``q_norm``/``k_norm`` to the head views
+    ``forward`` comes from :class:`~hydra.models._world_safe.RankAgnosticAttentionMixin`
+    with ``_qk_norm = True`` and applies ``q_norm``/``k_norm`` to the head views
     before the transpose.
     """
 

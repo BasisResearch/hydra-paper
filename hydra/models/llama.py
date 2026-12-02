@@ -47,9 +47,9 @@ class RankAgnosticLlamaAttention(RankAgnosticAttentionMixin, LlamaAttention):
     SDPA/flash kernels assume rank 4). This class supplies only Llama's
     ``apply_rotary_pos_emb``.
 
-    ``cos``/``sin`` come from world-free ``position_ids``, so they are
-    ``(1, S, head_dim)``; ``unsqueeze_dim=1`` makes them ``(1, 1, S, head_dim)``,
-    which broadcasts over any leading dims.
+    ``cos`` and ``sin`` come from world-free ``position_ids`` with shape
+    ``(1, S, head_dim)``. ``unsqueeze_dim=1`` makes them ``(1, 1, S, head_dim)``,
+    broadcastable over any leading dims.
     """
 
     _apply_rotary_pos_emb = staticmethod(_llama.apply_rotary_pos_emb)

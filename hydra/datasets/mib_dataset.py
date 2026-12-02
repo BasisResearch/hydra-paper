@@ -1,10 +1,9 @@
 """The circuit-track tasks of MIB (Mueller et al., 2025), as clean/alternative prompt pairs.
 
 Pairs are formatted and filtered as in MIB's ``HFEAPDataset``
-(``MIB_circuit_track/dataset.py`` at 582fdbc), with the counterfactual its
-evaluator uses by default. Every prompt starts with BOS, or EOS for a
-tokenizer with no BOS (Qwen); the token is written into the prompt text if
-the tokenizer does not add it.
+(``MIB_circuit_track/dataset.py`` at 582fdbc), with the default counterfactual
+of its evaluator. Every prompt starts with BOS, or EOS for a tokenizer with no
+BOS (Qwen). If the tokenizer does not add that token, the prompt text includes it.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ MIB_REPOS = {
 
 @dataclass
 class MIBSide:
-    """One side of a batch of pairs: the prompts, and the answer and foil token each one is read against."""
+    """Prompts of one side of a batch of pairs, with the answer and foil token of each."""
 
     sentences: list[str]
     correct_tokenIDs: list[int]
@@ -61,7 +60,7 @@ def _load(task: str, split: str):
 
 
 def _pair(task: str, row: dict, tokenizer: Any) -> tuple[str, str, int, int] | None:
-    """``(clean, alternative, answer id, foil id)`` for one row, or None where MIB's filter drops it."""
+    """``(clean, alternative, answer id, foil id)`` for one row, or ``None`` if MIB's filter drops the row."""
     if task == "ioi":
         meta = row["metadata"]
         widths = {len(_ids(tokenizer, f" {meta[k]}")) for k in ("indirect_object", "subject", "random_c")}
@@ -93,7 +92,7 @@ def _pair(task: str, row: dict, tokenizer: Any) -> tuple[str, str, int, int] | N
 
 
 def make_mib_dataset(task: str, n: int, tokenizer: Any, seed: int, split: str = "train") -> tuple[MIBSide, MIBSide]:
-    """``n`` pairs drawn at random from one MIB split, after MIB's own filter.
+    """``n`` pairs drawn at random from one MIB split, after MIB's filter.
 
     :param task: A key of :data:`MIB_REPOS`.
     :param n: Pairs wanted; fewer come back if the filtered split is smaller.

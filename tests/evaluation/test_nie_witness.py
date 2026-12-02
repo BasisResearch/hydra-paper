@@ -24,7 +24,6 @@ from hydra.evaluation.nie_witness import (
     LlamaSites,
     Qwen2Sites,
     Qwen3Sites,
-    _slug,
     circuit_necessity_distance,
     circuit_necessity_ratio,
     necessity_curve,
@@ -213,26 +212,11 @@ def test_smoke_run_ranks_and_transfers(task, tmp_path):
     every = NieWitnessExperiment(NieWitnessConfig.smoke_test(task, root=tmp_path, faithfulness_proportions=None))
     assert [k for _, k in every._proportion_grid()] == list(range(1, len(experiment.candidates) + 1))
 
-    for name in [
-        "main_walk_" + task,
-        "main_faith_" + task,
-        "transfer_summary",
-        "kill_k",
-        "triptych",
-        "ranking_agreement",
-    ]:
-        assert result.figures[name].exists()
-        assert tmp_path in result.figures[name].parents
-    for name in ("cpr_summary", "cmd_summary"):
-        assert result.figures[name].exists()
-    for control in controls:
-        assert result.figures["walk_" + control].exists()
-        assert result.figures["faith_" + control].exists()
+    assert result.figures == {}  # the base class draws none
     assert set(result.junta_traces) == {(arm, seed) for arm, _, _ in config.junta_arms for seed in config.junta_seeds}
     # every arm, including k=1 and reverted, walks its own ladder
     pool = len(result.rankings["random order"].ordering)
     for arm, _, rungs in config.junta_arms:
-        assert result.figures[f"junta_{_slug(arm)}_s{config.junta_seeds[0]}"].exists()
         visited = _dedupe(result.junta_traces[arm, config.junta_seeds[0]].k.tolist())
         # FLAT_LADDER and RISING_LADDER are tags resolved against the pool.
         asked = experiment._ladder(rungs)
@@ -314,10 +298,9 @@ def test_cache_resumes_a_run_and_redraw_needs_no_forward_pass(tmp_path):
     ).run()
     assert (cache / "faithful_ioi.pt").stat().st_mtime_ns > stamps[cache / "faithful_ioi.pt"]
 
-    for path in first.figures.values():
-        path.unlink()
-    redrawn = NieWitnessExperiment(config).redraw()
-    assert all(path.exists() for path in redrawn.figures.values())
+    redrawn = _Drawing(config).redraw()
+    assert redrawn.figures == {"pool": first.run_dir / "heads.txt"}
+    assert redrawn.figures["pool"].read_text() == "heads"
 
     # A redraw uses the saved configuration, so an edited script cannot relabel
     # figures with a pool the numbers never used. A named run keeps its directory
@@ -330,9 +313,21 @@ def test_cache_resumes_a_run_and_redraw_needs_no_forward_pass(tmp_path):
         smoke=False,
         candidate_pool="heads_and_mlp",
     )
-    again = NieWitnessExperiment(moved).redraw()
+    again = _Drawing(moved).redraw()
     assert again.config.candidate_pool == "heads"
-    assert all(path.exists() for path in again.figures.values())
+    assert again.figures["pool"].read_text() == "heads"
+
+
+class _Drawing(NieWitnessExperiment):
+    """Writes the candidate pool it was drawn under, and fails on any forward pass."""
+
+    def _build_pci(self, prompts):
+        raise AssertionError("redraw ran a forward pass")
+
+    def _figures(self, result):
+        path = self.run_dir / f"{self.config.candidate_pool}.txt"
+        path.write_text(self.config.candidate_pool)
+        return {"pool": path}
 
 
 def _walk(k, margin=None, top1=None, top5=None, over=None):

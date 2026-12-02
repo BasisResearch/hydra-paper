@@ -1,8 +1,8 @@
 """Entity tracking datasets, in two variants.
 
 **v1** (Kim & Schuster 2023, ``make_entity_tracking_v1_dataset``):
-    Numbered boxes, numops ≥ 1: move/put/remove operations change box
-    contents after the initial context. Context and query both use
+    Numbered boxes, numops ≥ 1. Move, put and remove operations after the
+    initial context change the box contents. Context and query both use
     "Box N contains the OBJECT".
 
 **v2** (from the finetuning paper, ``make_entity_tracking_v2_dataset``):
@@ -27,8 +27,8 @@ from hydra.datasets.patch_dataset import PatchDataset
 def _extract_entity_tracking_v1_record(sentence: str) -> dict | None:
     """Parse a v1 sentence, ``INITIAL_STATE. [Op1. Op2. ...] Box N contains the OBJECT.``
 
-    :returns: ``{prefix, answer, queried_box}``, or ``None`` if the queried box
-        holds more than one item.
+    :returns: ``{prefix, answer, queried_box}``, or ``None`` if parsing fails,
+        e.g. if the queried box contains more than one item.
     """
     idx = sentence.rfind(". ")
     if idx == -1:
@@ -78,10 +78,10 @@ def _is_single_token_entity_tracking(record: dict, tokenizer) -> bool:
 def _make_entity_tracking_pairs(records: list[dict], seed: int) -> tuple[list[dict], list[dict]]:
     """Pair consecutive records within each ``queried_box`` group after a shuffle.
 
-    Pairs with equal answers are skipped.
+    Skips pairs with equal answers.
 
     :returns: ``(clean_records, alt_records)``, matched by index. Each record
-        gains a ``"paired_answer"`` key holding the other side's answer.
+        gets a ``"paired_answer"`` key with the answer of the other side.
     """
     by_box: dict[str, list[dict]] = defaultdict(list)
     for record in records:
@@ -112,8 +112,8 @@ class EntityTrackingDataset(PatchDataset):
 
     :param records: Records with keys ``prefix`` (context and partial query),
         ``answer`` (this side's object, with a leading space) and
-        ``paired_answer`` (the other side's), as ``_make_entity_tracking_pairs``
-        returns them.
+        ``paired_answer`` (the other side's), e.g. from
+        ``_make_entity_tracking_pairs``.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token.
     """

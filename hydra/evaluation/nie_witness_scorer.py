@@ -1,4 +1,4 @@
-"""Rank the heads, by every method the experiment compares.
+"""Ranking methods of the NIE witness experiment.
 
 :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment` uses
 this module to produce one ranking of the heads per method:
@@ -8,16 +8,14 @@ this module to produce one ranking of the heads per method:
 - WISE, no training: :meth:`_ScorerMixin._sweep` patches random sets of
   heads, measures each set's NIE, and scores a head by the mean NIE of
   sets that contain it minus the mean of sets of the same size that do not.
-- Per-head NIE: :meth:`_ScorerMixin._grid` patches each head alone.
+- Per-head NIE: :meth:`_ScorerMixin._grid` patches one head at a time.
 - Attribution patching (EAP, EAP-IG): :meth:`_ScorerMixin._eap`.
 - Sliced Wasserstein distance: :meth:`_ScorerMixin._wasserstein`.
 - The IOI circuit of Wang et al. and random orders, as references.
 
-We do not rank by JuntaLearner's final logits. Adam scales each logit's
-step separately, to about ``lr`` whatever that logit's gradient size, so a
-logit records how often its gradient pointed up, not how large it was
-compared with other candidates' gradients. :func:`gradient_readout_scores`
-keeps those relative sizes: it scales each step's gradient as a whole.
+Trained rankings come from the logged gradients (:func:`gradient_readout_scores`).
+The final logits of JuntaLearner do not order candidates by effect size, because
+Adam moves each logit by about ``lr`` per step whatever the size of its gradient.
 
 :meth:`_ScorerMixin._assemble` sorts each method's scores into a
 :class:`~hydra.evaluation.nie_witness.Ranking`.
@@ -58,11 +56,11 @@ GRADIENT_READOUT_CAP = 3.0
 
 
 def gradient_readout_scores(trace: JuntaTrace, cap: float = GRADIENT_READOUT_CAP) -> torch.Tensor:
-    """Score candidates by their summed per-step gradient, with stepwise normalization.
+    """Score candidates by their gradient summed over training steps, normalized per step.
 
-    Each step's gradient vector is divided by its L2 norm, floored at a quarter
-    of the median step norm. Each candidate's per-step value is
-    then clipped to ``cap`` times its own median ``|gradient|`` over all steps.
+    The method divides the gradient vector of each step by its L2 norm, floored
+    at a quarter of the median step norm. It then clips each per-step value of a
+    candidate to ``cap`` times the median ``|gradient|`` of that candidate.
 
     :param trace: A trained junta's trace; reads ``trace.logit_grad``, shape ``(steps, candidates)``.
     :param cap: Clip per step, in multiples of the candidate's median ``|gradient|``.
@@ -76,29 +74,19 @@ def gradient_readout_scores(trace: JuntaTrace, cap: float = GRADIENT_READOUT_CAP
 
 
 def training_readout_scores(trace: JuntaTrace) -> torch.Tensor:
-    """Rank the candidates after a JuntaLearner run, by measured effect where there is one.
+    """Score the candidates after a JuntaLearner run, by measured effect if available.
 
-    If the run's last stage is at ``k = 1``, every world in that stage
-    patched a single candidate, so the world's score is that candidate's
-    own effect. Each candidate patched in that stage scores its mean score
-    in the stage minus one standard error, ``pooled_sd / sqrt(n)``:
+    If the last stage of the run has ``k = 1``, each world in it patched one
+    candidate. Each candidate patched in that stage scores its mean score there
+    minus one standard error, ``pooled_sd / sqrt(n)``. ``n`` is the number of
+    times the candidate was scored. ``pooled_sd`` is the standard deviation of
+    scores about each candidate's mean, pooled over candidates scored at least
+    twice. Example: A and B both average 0.5, A over 4 scores and B over 1.
+    With ``pooled_sd = 0.2``, A gets ``0.4`` and B gets ``0.3``.
 
-    - ``n`` is the number of times the candidate was scored;
-    - ``pooled_sd`` is the spread of scores around each candidate's own
-      mean, pooled over the candidates scored at least twice.
-
-    The standard error puts a candidate scored few times below one with
-    the same mean scored more often. Example: A and B both average 0.5,
-    A over 4 scores and B over 1. With ``pooled_sd = 0.2``, A gets
-    ``0.5 - 0.1 = 0.4`` and B gets ``0.5 - 0.2 = 0.3``.
-
-    Ranking by the raw mean would favor candidates that got one lucky score.
-
-    Candidates measured in the last stage rank above all others. The others
-    keep their :func:`gradient_readout_scores` order. If the last stage is
-    above ``k = 1``, this returns :func:`gradient_readout_scores`.
-
-
+    Candidates measured in the last stage rank above all others, and the others
+    keep their :func:`gradient_readout_scores` order. If the last stage has
+    ``k > 1``, this returns :func:`gradient_readout_scores`.
 
     :returns: ``(candidates,)`` scores, higher meaning a stronger effect.
     """
@@ -138,16 +126,16 @@ class _ScorerMixin(_WorldRunnerMixin):
     """Ranking stages of :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
 
     Provides ``_sweep``, ``_grid``, ``_grid_nie``, ``_wasserstein``, ``_eap``,
-    ``_train`` and ``_wang_ranking``, and ``_assemble`` turns their output into
-    :class:`~hydra.evaluation.nie_witness.Ranking` objects.
+    ``_train`` and ``_wang_ranking``. ``_assemble`` builds
+    :class:`~hydra.evaluation.nie_witness.Ranking` objects from their output.
     """
 
     def _sweep_block(self, pci: PCI, regime: str, k: int, draws: int) -> list[tuple[frozenset, float]]:
         """Draw ``draws`` candidate sets of size ``k`` and score each under ``regime``.
 
-        The draw is seeded on ``config.seed + k``, so every regime scores the
-        same sets. :class:`~hydra.samplers.configurations.ConfigurationSampler`
-        draws them, leaving the learned sampler untouched.
+        The seed is ``config.seed + k``, and every regime scores the same sets.
+        :class:`~hydra.samplers.configurations.ConfigurationSampler` draws them;
+        the learned sampler is not used.
         """
         torch.manual_seed(self.config.seed + k)
         active = [draw.active for draw in ConfigurationSampler(self.candidates, k=k).sample(draws)]
@@ -164,6 +152,8 @@ class _ScorerMixin(_WorldRunnerMixin):
 
     def _sweep(self, pci: PCI) -> dict[str, torch.Tensor]:
         """Score sets drawn per ``config.draws_per_k`` under each witness regime.
+
+        Sizes at or above the pool size are skipped.
 
         :returns: Regime name to ``(candidates,)`` per-candidate scores.
         """
@@ -199,25 +189,24 @@ class _ScorerMixin(_WorldRunnerMixin):
         return scores
 
     def _grid(self, pci: PCI) -> torch.Tensor:
-        """Score each candidate patched alone, nothing held, under ``config.objective``."""
+        """Score each one-candidate set, with no witnesses fixed, under ``config.objective``."""
         return self._cached("grid.pt", lambda: self._score(pci, [[site] for site in self.candidates], "free"))
 
     def _grid_nie(self, pci: PCI) -> torch.Tensor:
-        """Score each candidate patched alone by NIE, whatever ``config.objective`` is.
+        """Score each one-candidate set by NIE, for any ``config.objective``.
 
-        The per-head NIE baseline then means the same in every run. On an
-        ``"nie"`` run this returns :meth:`_grid`; otherwise it caches ``grid_nie.pt``.
+        On an ``"nie"`` run this returns :meth:`_grid`; otherwise it caches ``grid_nie.pt``.
         """
         if self.config.objective == "nie":
             return self._grid(pci)
         return self._cached("grid_nie.pt", lambda: self._nie(pci, [[site] for site in self.candidates], "free"))
 
     def _wasserstein(self, pci: PCI) -> dict[str, torch.Tensor]:
-        """Score each candidate by how far the prompt swap moves its write.
+        """Score each candidate by the sliced W1 distance between its clean and alternative writes.
 
-        For each candidate, :func:`~hydra.evaluation.nie_witness.sliced_wasserstein`
-        compares its clean and alternative clouds of position vectors, averaged
-        over prompts. The stage reads the PCI's harvests and patches nothing.
+        :func:`~hydra.evaluation.nie_witness.sliced_wasserstein` compares the
+        clouds of position vectors per prompt, and the score is the mean over
+        prompts. This stage reads the harvested activations and patches nothing.
 
         :returns: ``"raw"``, the distance, and ``"scaled"``, the distance
             divided by the mean size of the candidate's clean projections.
@@ -246,7 +235,7 @@ class _ScorerMixin(_WorldRunnerMixin):
         A score is the candidate's clean-to-alternative activation delta dotted
         with the gradient of the logit difference, signed like NIE. The
         gradient is averaged over embeddings at ``alpha = 0, 1/m, ..., (m-1)/m``
-        along the clean-to-alternative path, so ``ig_steps=1`` is plain
+        along the clean-to-alternative path. ``ig_steps=1`` gives plain
         attribution patching.
 
         :returns: ``(candidates,)`` scores, heads first, then MLPs if pooled.
@@ -449,12 +438,12 @@ class _ScorerMixin(_WorldRunnerMixin):
         return traces
 
     def _wang_ranking(self) -> Ranking | None:
-        """Return Wang et al. (2022)'s IOI circuit as a ranking, or ``None`` off GPT-2 IOI.
+        """Return the IOI circuit of Wang et al. (2022) as a ranking, or ``None`` unless the run is GPT-2 on IOI.
 
-        The ranking is walked on the control tasks too. Its scores are positive
-        and descend along the ordering, so both
+        The scores are positive and decrease along the ordering. Both
         :func:`~hydra.evaluation.nie_witness.top_signed` and
         :func:`~hydra.evaluation.nie_witness.top_magnitude` reproduce it.
+
         """
         if self.config.task != "ioi" or self.sites.top_level_class != "GPT2LMHeadModel":
             return None

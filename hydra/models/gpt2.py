@@ -2,9 +2,9 @@
 
 ChiRho counterfactual handlers prepend world / index-plate dimensions on the
 left of a site's value, e.g. ``[World, 1, 1, B, S, H]``. Stock GPT-2 assumes
-rank-3 ``[B, S, H]`` and rank-4 ``[B, heads, S, head_dim]`` and crashes or
-silently corrupts such inputs. Only axis arguments change, so the
-``state_dict`` matches stock GPT-2 and official weights load unchanged.
+rank-3 ``[B, S, H]`` and rank-4 ``[B, heads, S, head_dim]``, and on such inputs
+it raises or returns wrong values. The patches change only axis arguments. The
+``state_dict`` matches stock GPT-2, and official weights load unchanged.
 
 Fixes to ``transformers`` ``modeling_gpt2.py``:
 
@@ -20,13 +20,13 @@ Fixes to ``transformers`` ``modeling_gpt2.py``:
   padding across the batch; mismatched padding raises ``ValueError`` (see
   :func:`~hydra.models._world_safe.world_safe_causal_mask_wrapper`).
 * #5 (model level) ``hidden_states.view((-1,) + input_shape[1:] + (hidden.size(-1),))``
-  folds the world count into the batch axis, so ``last_hidden_state`` comes
-  back wrong-shaped without raising. The world-safe forward
-  (:func:`_install_world_safe_forward`) returns ``ln_f``'s output instead.
+  folds the world count into the batch axis and gives ``last_hidden_state`` the
+  wrong shape without raising. The world-safe forward
+  (:func:`_install_world_safe_forward`) returns the output of ``ln_f``.
 * #6 (model level) ``GPT2LMHeadModel.forward`` slices
   ``hidden_states[:, slice_indices, :]`` before ``lm_head``. Under a world dim
-  this indexes the world and plate axes, and even the default no-op slice drops
-  ChiRho's index tracking, which breaks ``gather`` on ``lm_head:out``.
+  this indexes the world and plate axes. Even the default no-op slice drops
+  ChiRho's index tracking and breaks ``gather`` on ``lm_head:out``.
   :func:`~hydra.models._world_safe.install_world_safe_lm_head_forward` slices
   ``hidden_states[..., slice_indices, :]``. With #5 and #6 fixed,
   ``gather``/``indices_of`` work on the returned ``.logits`` without a trace.
@@ -217,20 +217,18 @@ register_arch("RankAgnosticGPT2Attention", ARCH_REGISTRY["GPT2Attention"])
 def _install_world_safe_forward(gpt2: GPT2Model) -> None:
     """Make ``gpt2.forward`` tolerate leading world dims (fixes #4 and #5). Idempotent.
 
-    ``position_ids`` come from ``input_ids`` or ``inputs_embeds.shape[-2]``,
-    both world-free. ``create_causal_mask`` is wrapped for the call (see
-    :func:`~hydra.models._world_safe.world_safe_causal_mask_wrapper`).
-    ``last_hidden_state`` is replaced by ``ln_f``'s output when that has a world
-    dim. The corrupted ``.view()`` still runs, but nothing later in the call
-    reads it.
+    The patched forward takes ``position_ids`` from ``input_ids`` or
+    ``inputs_embeds.shape[-2]`` and wraps ``create_causal_mask`` for the call
+    (see :func:`~hydra.models._world_safe.world_safe_causal_mask_wrapper`). If
+    the output of ``ln_f`` has a world dim, it becomes ``last_hidden_state``.
+    The broken ``.view()`` still runs, and nothing reads its result.
 
-    The ``ln_f`` hook stays registered for the model's lifetime. Registering one
-    per call inside a ``do()``-nested ``BatchedWorldCounterfactual`` call, as
-    :meth:`~hydra.samplers.llm.LLMSampler.sample` makes, silently zeroes the
-    candidate-mask gradients (reproducible, cause not isolated).
-    :func:`~hydra.models._world_safe.install_world_safe_lm_head_forward`
-    registers two hooks per call without this problem; leave both as they are.
-    ``captured.pop`` drops the tensor after each read.
+    The ``ln_f`` hook stays registered for the model's lifetime. A hook
+    registered per call zeroes the candidate-mask gradients inside the
+    ``do()``-nested ``BatchedWorldCounterfactual`` call of
+    :meth:`~hydra.samplers.llm.LLMSampler.sample` (cause unknown). The per-call
+    hooks of :func:`~hydra.models._world_safe.install_world_safe_lm_head_forward`
+    do not have this problem. ``captured.pop`` drops the tensor after each read.
     """
     if getattr(gpt2, "_hydra_world_safe", False):
         return
@@ -263,16 +261,16 @@ def _install_world_safe_forward(gpt2: GPT2Model) -> None:
 
 
 def make_rank_agnostic(model: nn.Module) -> nn.Module:
-    """Swap every ``GPT2Attention`` for the rank-agnostic variant, in place.
+    """Swap every ``GPT2Attention`` for :class:`RankAgnosticGPT2Attention` in place, keeping weights.
 
-    Weights are kept. Every ``GPT2Model`` and ``GPT2LMHeadModel`` inside
-    ``model`` also gets a world-safe ``forward`` (fixes #4 to #6), a no-op on
-    rank-3 input.
+    Every ``GPT2Model`` and ``GPT2LMHeadModel`` inside ``model`` also gets a
+    world-safe ``forward`` (fixes #4 to #6). These patches are no-ops on rank-3
+    input.
 
-    The attention implementation is forced to ``"eager"`` for correctness.
-    Under the default SDPA, ``create_causal_mask`` returns no additive mask
-    (SDPA uses ``is_causal``), so the eager kernel would attend to future tokens.
-    Under eager the output matches stock GPT-2 to kernel noise.
+    Sets the attention implementation to ``"eager"``. Under the default SDPA,
+    ``create_causal_mask`` returns no additive mask, and the eager kernel would
+    attend to future tokens. Under eager the output matches stock GPT-2 to
+    kernel noise.
 
     .. note::
         Under a world dimension, every prompt in the batch must have identical

@@ -1,21 +1,19 @@
-"""Which activations split into attention heads, and how.
+"""Head layouts of attention activations, and registries of per-model settings.
 
 :class:`~hydra.utils.wrapper.HookedModel` and :func:`~hydra.graph.expand_heads`
 emit one site per head for an activation that splits into heads. The shape
-of a tensor does not say which activations those are:
+of a tensor does not show which activations split:
 
-* ``c_proj:in`` holds the heads' outputs side by side, and ``c_proj:out`` mixes
+* ``c_proj:in`` contains the heads' outputs side by side, and ``c_proj:out`` mixes
   them. Both have the same width, and only ``c_proj:in`` splits into heads.
 * Under grouped-query attention (Llama, Qwen) ``k_proj`` and ``v_proj`` have
   fewer heads than ``q_proj``.
 * ``head_dim`` is not always ``hidden_size // num_heads``.
 
-The head layouts therefore come from a registry, :data:`ARCH_REGISTRY`, keyed
-by the class name of the attention module, e.g. ``"GPT2Attention"``. A lookup
-by name needs no import of the model library.
-
-Three more registries are keyed by the class name of the whole model: its
-base site, its attention class and its rank-agnostic patch.
+:data:`ARCH_REGISTRY` gives the head layouts, keyed by the class name of the
+attention module, e.g. ``"GPT2Attention"``. Three more registries, keyed by the
+class name of the whole model, give its base site, its attention class and its
+rank-agnostic patch.
 """
 
 from __future__ import annotations
@@ -51,7 +49,7 @@ __all__ = [
 
 @dataclasses.dataclass(frozen=True)
 class HeadSpec:
-    """The head layout of one activation: how many heads, how wide, in what order.
+    """Number, width and order of the heads in one activation.
 
     Example, 4 heads of 8 features::
 
@@ -108,7 +106,7 @@ class HeadSpec:
 
 @dataclasses.dataclass(frozen=True)
 class ProjRole:
-    """How the activation of one projection inside an attention module splits into heads.
+    """Head layout of one projection's activation in an attention module.
 
     :param side: ``"in"`` or ``"out"``, the side of the projection whose
         activation splits.
@@ -168,12 +166,7 @@ LAZY_MODEL_MODULES: dict[str, str] = {
 def _load_support(class_name: str) -> None:
     """Import the :mod:`hydra.models` module that registers ``class_name``.
 
-    Each model's registrations sit in its :mod:`hydra.models` module, which
-    imports that model's ``transformers`` code. Lookups call this on a miss, so
-    a model's code is imported only when that model is used.
-
-    An unknown name or a failed import does nothing. The lookup then reports
-    the missing entry itself.
+    Lookups call this on a miss. An unknown name or a failed import does nothing.
     """
     module = LAZY_MODEL_MODULES.get(class_name)
     if module is None:
@@ -190,13 +183,10 @@ BASE_SITE_REGISTRY: dict[str, str] = {}
 def register_base_site(class_name: str, site: str) -> None:
     """Register the base site of a model class.
 
-    The base site is the input of the first transformer block, e.g.
-    ``"transformer.h.0:in"`` for GPT-2. The token and position embeddings are
-    already added there, so replacing it with the activation of another prompt
-    runs the model on that prompt.
+    The base site is the input of the first transformer block, after the token
+    and position embeddings, e.g. ``"transformer.h.0:in"`` for GPT-2.
 
     :param class_name: Class name of the whole model, e.g. ``"GPT2LMHeadModel"``.
-    :param site: The site name.
     """
     BASE_SITE_REGISTRY[class_name] = site
 
@@ -204,8 +194,7 @@ def register_base_site(class_name: str, site: str) -> None:
 def resolve_base_site(model: object) -> str:
     """Return the registered base site of the class of ``model``.
 
-    :raises ValueError: If the class has none. Register one, or pass the site
-        explicitly.
+    :raises ValueError: If the class has no registered base site.
     """
     class_name = type(model).__name__
     if class_name not in BASE_SITE_REGISTRY:
@@ -225,10 +214,8 @@ ATTENTION_CLASS_REGISTRY: dict[str, str] = {}
 def register_attention_class(model_class_name: str, attention_class_name: str) -> None:
     """Register the attention-module class a model class uses.
 
-    :data:`ARCH_REGISTRY` is keyed by the attention class, e.g.
-    ``"LlamaAttention"``. A model's config names only the model class, e.g.
-    ``"LlamaForCausalLM"``. With this link, code can read head counts from a
-    config without loading the model.
+    With this entry, code can read head counts from a model's config without
+    loading the model.
 
     :param model_class_name: Class name of the whole model, as in
         ``config.architectures``.
@@ -250,10 +237,9 @@ RANK_AGNOSTIC_REGISTRY: dict[str, Callable[..., object]] = {}
 def register_rank_agnostic(class_name: str, patch_fn: Callable[..., object]) -> None:
     """Register the function that makes a model class accept leading world dims.
 
-    Under a ChiRho counterfactual a site's value gains world dims on the left.
-    Stock model code breaks on that. The patch, e.g.
-    :func:`~hydra.models.gpt2.make_rank_agnostic`, fixes the model in place and
-    keeps its weights.
+    Under a ChiRho counterfactual a site's value has extra world dims on the
+    left. The patch, e.g. :func:`~hydra.models.gpt2.make_rank_agnostic`, keeps
+    the model's weights.
 
     :param class_name: Class name of the whole model.
     :param patch_fn: Takes a model, patches it in place, and returns it.
@@ -316,7 +302,6 @@ def resolve_head_override(
     ``head_indices`` of ``None`` means every head. The layout is ``None`` if
     neither the entry nor the registry gives one.
 
-    :param override: The entry.
     :param resolve_default: Returns the registered layout. Called only when the
         entry gives none.
     """
@@ -337,9 +322,7 @@ def resolve_head_sites(
 ) -> list[tuple[str, slice]] | None:
     """Return ``(head_site_name, column_slice)`` for each head site of ``base``, or ``None``.
 
-    :class:`~hydra.utils.wrapper.HookedModel` and :func:`~hydra.graph.expand_heads`
-    both call this, so a wrapped model and its graph get the same head sites. A
-    site with no ``split_heads`` entry gets every head of its registered layout.
+    A site with no ``split_heads`` entry gets every head of its registered layout.
     An entry of ``None`` turns head sites off. :func:`resolve_head_override`
     reads any other entry.
 
@@ -398,10 +381,9 @@ def position_entries(site: str, spec: object) -> list[tuple[object, int]]:
     """Read one ``split_positions`` entry as ``(name_tag, token_index)`` pairs.
 
     A list of indices names each position site ``:pos{i}``, with ``i`` as
-    written: ``[-1]`` gives ``:pos-1``. A ``{label: index}`` dict names it
-    ``:pos{label}``. :class:`~hydra.utils.wrapper.HookedModel` and
-    :func:`~hydra.graph.expand_positions` both call this, then check the
-    indices against the token axis.
+    written (``[-1]`` gives ``:pos-1``). A ``{label: index}`` dict names it
+    ``:pos{label}``. The callers, :class:`~hydra.utils.wrapper.HookedModel` and
+    :func:`~hydra.graph.expand_positions`, check the indices against the token axis.
 
     :param site: Full site name, for error messages.
     :param spec: The ``split_positions`` entry.
@@ -512,8 +494,7 @@ class SiteName:
 def parse_site_name(site: str) -> SiteName | None:
     """Split a site name into a :class:`SiteName`, or return ``None`` if it has another form.
 
-    A plain module path, with no ``:in`` or ``:out``, gives ``None``. Graph code
-    calls this on every node, plain modules included.
+    A plain module path, with no ``:in`` or ``:out``, gives ``None``.
     """
     parts = site.split(":")
     if len(parts) < 2 or parts[1] not in ("in", "out"):

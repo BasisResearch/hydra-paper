@@ -1,7 +1,7 @@
 """One figure for a whole junta run.
 
-Stacked panels on a shared step axis: each candidate's selection log prob, the
-transition-trigger statistics, and, given a ground truth, recovery against it.
+The panels share a step axis. They show the selection log prob of each candidate,
+the statistics that trigger stage transitions and, given a ground truth, its recovery.
 """
 
 from collections.abc import Mapping, Sequence
@@ -61,7 +61,8 @@ def _style(ax, *, first: bool, last: bool) -> None:
 def _title(ax, text: str, width: int | None = None) -> None:
     """Left-aligned panel title, wrapped at ``width`` characters.
 
-    ``width`` defaults to what the panel's width holds at ``TITLE_SIZE``.
+    ``width`` defaults to the number of characters that fit across the panel at
+    ``TITLE_SIZE``.
     """
     if width is None:
         fraction = ax.get_position().width
@@ -86,7 +87,7 @@ def weighted_kendall_tau(scores: torch.Tensor, target: torch.Tensor, depth: int 
     """Weighted Kendall tau over the union of each ranking's top ``depth``, on ``[0, 1]``.
 
     A pair has Vigna's additive weight ``1/r_i + 1/r_j``. Tau is rescaled from
-    ``[-1, 1]``, so 0.5 is chance.
+    ``[-1, 1]``, and 0.5 is chance.
     """
     depth = min(depth, scores.numel())
     keep = torch.zeros_like(target, dtype=torch.bool)
@@ -103,8 +104,7 @@ def top_n_overlap(scores: torch.Tensor, target: torch.Tensor, n: int) -> float:
 
 
 def cumulative_objective(trace: JuntaTrace) -> torch.Tensor:
-    """Running per-candidate mean of the objective, over every subset the
-    candidate has appeared in so far.
+    """Running per-candidate mean of the objective over the subsets drawn so far that contain the candidate.
 
     Entries are nan until the candidate is first drawn.
     """
@@ -115,19 +115,17 @@ def cumulative_objective(trace: JuntaTrace) -> torch.Tensor:
 
 
 def deconfounded_effect(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tensor:
-    """Per-candidate effect ``beta`` from a ridge solve of ``score ~= mask @ beta``
-    over every subset drawn: the last row of :func:`cumulative_deconfounded`.
+    """Per-candidate effect ``beta`` from a ridge solve of ``score ~= mask @ beta`` over every subset drawn.
 
-    The solve assumes set NIE is additive over its members, which holds only
-    approximately: the exhaustive grid's 144 single-head effects sum to about
-    half the effect of patching all 144 together. Treat the result as a ranking.
+    Equals the last row of :func:`cumulative_deconfounded`. The solve assumes set
+    NIE is additive over its members. Additivity is only approximate, so treat
+    the result as a ranking.
     """
     return cumulative_deconfounded(trace, ridge)[-1]
 
 
 def cumulative_deconfounded(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tensor:
-    """``(n_steps, n_candidates)``: :func:`deconfounded_effect` solved on
-    everything drawn up to each step.
+    """:func:`deconfounded_effect` solved on everything drawn up to each step, as ``(n_steps, n_candidates)``.
 
     The mask and the scores are centered before the solve.
 
@@ -156,7 +154,7 @@ def cumulative_deconfounded(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tens
 
 
 def measured_effect(trace: JuntaTrace, ridge: float = 0.3) -> torch.Tensor:
-    """``(n_steps, n_candidates)``: what the run measured per candidate.
+    """Per-candidate effect measured up to each step, as ``(n_steps, n_candidates)``.
 
     :func:`cumulative_objective` if every step has ``k=1``, else
     :func:`cumulative_deconfounded`. The selection logits order candidates by
@@ -180,8 +178,8 @@ def measured_support(trace: JuntaTrace, k: int, ridge: float = 0.3) -> list[int]
 def _agreement(series: torch.Tensor, target: torch.Tensor, top_n: Sequence[int], label: str) -> dict[str, torch.Tensor]:
     """Per-step agreement of an ``(n_steps, n_candidates)`` quantity with ``target``.
 
-    Keys name the metric and both compared quantities. A nan entry is filled
-    with its step's mean, so every step scores the whole pool.
+    Keys name the metric and both compared quantities. A nan entry is replaced
+    by the mean of its step.
     """
     series = torch.where(series.isnan(), series.nanmean(dim=1, keepdim=True).nan_to_num(0.0), series)
     names = [f"Pearson({label}, |NIE|)", f"Spearman({label}, |NIE|)", f"weighted tau'({label}, top-20)"]
@@ -199,8 +197,7 @@ def _agreement(series: torch.Tensor, target: torch.Tensor, top_n: Sequence[int],
 def recovery_metrics(
     trace: JuntaTrace, ground_truth: torch.Tensor, top_k: Sequence[int] = (10,)
 ) -> dict[str, dict[str, torch.Tensor]]:
-    """Per-step agreement with ``ground_truth.abs()`` of the selection log prob
-    (the learner's belief) and of :func:`measured_effect` (what sampling observed).
+    """Per-step agreement of the selection log prob and of :func:`measured_effect` with ``ground_truth.abs()``.
 
     :returns: ``{"selection logit": ..., "measured effect": ...}``, each a
         mapping from metric name to an ``(n_steps,)`` tensor.
@@ -238,8 +235,8 @@ def plot_overlap_curves(
 ) -> Figure:
     """One overlap curve per method, over ``n = 1..max_n``.
 
-    Several score tensors under one name draw their mean and a min-to-max band.
-    The legend gives each curve's mean.
+    A name with several score tensors gets their mean curve and a min-to-max
+    band. The legend gives the mean of each curve.
     """
     fig = ax.figure if ax is not None else plt.figure(figsize=(8, 5), layout="constrained")
     ax = ax or fig.add_subplot()
@@ -278,10 +275,10 @@ def plot_estimate_vs_reference(
 ) -> Figure:
     """Compare a per-candidate estimate with a reference on the same scale.
 
-    The top panels map both as layer by head on ``grid_shape``. The bottom left
-    scatters estimate against reference. The bottom right shows
-    :func:`top_n_overlap` for each ``n`` in ``top_n``. A ``nan`` estimate marks
-    a candidate never drawn: grey in the map and absent from the scatter.
+    The top panels show both as layer-by-head maps of shape ``grid_shape``. The
+    bottom-left panel plots estimate against reference. The bottom-right panel
+    shows :func:`top_n_overlap` for each ``n`` in ``top_n``. A ``nan`` estimate
+    marks a candidate never drawn. It is grey in the map and absent from the scatter.
     """
     if grid_shape is None:
         side = int(round(reference.numel() ** 0.5))
@@ -340,7 +337,7 @@ def plot_estimate_vs_reference(
 
 
 def _boundaries(trace: JuntaTrace) -> list[tuple[int, str, int]]:
-    """Step, why the stage ended, and the ``k`` it ended on."""
+    """``(step, end reason, k)`` for each stage that ended."""
     return [
         (int(trace.step_index[i]), reason, int(trace.k[i]))
         for i, reason in enumerate(trace.stage_end_reason)

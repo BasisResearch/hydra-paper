@@ -1,11 +1,9 @@
 """Causal graph over a PyTorch model's named sites.
 
-Builds an ``nx.DiGraph`` over a model's leaf submodules by tracing the real
-autograd dataflow graph produced by one forward pass. Firing order cannot tell
-genuine sequential dependency from coincidental call order: Llama and Gemma2's
-gated MLP calls ``gate_proj`` before ``up_proj`` in source while neither
-depends on the other's output, and only the real ``grad_fn`` graph tells them
-apart.
+Builds an ``nx.DiGraph`` over a model's leaf submodules from the autograd graph
+of one forward pass. Call order does not show dependency. In the gated MLP of
+Llama and Gemma2, ``gate_proj`` runs before ``up_proj``, and neither reads the
+other's output.
 
 Quick start::
 
@@ -15,9 +13,8 @@ Quick start::
     graph = build_causal_graph(model, example_input=x)
     nx.ancestors(graph, "transformer.h.1.mlp.c_proj")
 
-The returned graph is a plain ``nx.DiGraph``, so it interoperates directly
-with NetworkX-native causal packages such as ``causalgraphicalmodels`` or
-``pgmpy``.
+The result is a plain ``nx.DiGraph`` and works with NetworkX-based causal
+packages such as ``causalgraphicalmodels`` or ``pgmpy``.
 """
 
 from __future__ import annotations
@@ -54,10 +51,9 @@ __all__ = [
 class AmbiguousModuleOrderError(RuntimeError):
     """Raised when a leaf module fires more than once in the example forward pass.
 
-    A module reused within a pass (a weight-tied *module* object, or recurrent
-    reuse of the same block) cannot be placed at a single point in the causal
-    order. Resolution: use a different ``example_input`` that doesn't trigger
-    the reuse, or exclude the model architecture from graph construction.
+    A module called more than once in a pass (a weight-tied module object, or a
+    block applied repeatedly) has no single place in the causal order. Pass an
+    ``example_input`` that avoids the reuse.
     """
 
 
@@ -67,16 +63,15 @@ def _is_leaf(module: nn.Module) -> bool:
 
 
 def _extract_primary_tensor(output: Any) -> torch.Tensor:
-    """Return the primary tensor from a leaf module's forward-pass output.
+    """Return the primary tensor of a leaf module's forward output.
 
-    Leaf modules, this function's only caller, never return a HuggingFace
-    ``ModelOutput``. Only a top-level model's own forward does, which
-    :func:`_extract_all_tensors` handles.
+    Does not handle a Hugging Face ``ModelOutput``. Only a top-level model
+    returns one (see :func:`_extract_all_tensors`).
 
-    :param output: A single forward-pass output of a leaf module.
-    :returns: ``output`` itself if it is a tensor, or its first element if it
-        is a non-empty tuple whose first element is a tensor (e.g. GPT-2/Llama
-        attention modules returning ``(hidden_state, present_kv)``).
+    :param output: A leaf module's forward output.
+    :returns: ``output`` if it is a tensor, or its first element if it is a
+        non-empty tuple starting with a tensor (as GPT-2 and Llama attention
+        modules return ``(hidden_state, present_kv)``).
     :raises TypeError: If neither case applies.
     """
     if isinstance(output, torch.Tensor):
@@ -90,18 +85,15 @@ def _extract_primary_tensor(output: Any) -> torch.Tensor:
 
 
 def _extract_all_tensors(output: Any) -> list[torch.Tensor]:
-    """Return every tensor in a model's forward-pass output.
+    """Return every tensor in a model's forward output.
 
-    :func:`_extract_primary_tensor` takes one leaf's own output per hook.
-    This walks a *model's* full return value instead, since a model can have
-    more than one genuine output: ``GPT2DoubleHeadsModel``'s ``logits`` and
-    ``mc_logits`` are siblings off the shared hidden states, neither reachable
-    from the other via autograd.
+    A model can have several outputs that do not reach each other through
+    autograd, such as ``logits`` and ``mc_logits`` of ``GPT2DoubleHeadsModel``.
 
-    :param output: A model's forward-pass return value.
-    :returns: Every tensor found, recursing through ``ModelOutput.to_tuple()``
-        and nested tuples. Fields that are neither a tensor, ``ModelOutput``,
-        nor tuple (e.g. a ``Cache`` object) are skipped, not raised on.
+    :param output: A model's forward return value.
+    :returns: Every tensor found, recursing into ``ModelOutput.to_tuple()`` and
+        nested tuples. Other values (e.g. a ``Cache`` object) are skipped
+        without error.
     """
     if isinstance(output, torch.Tensor):
         return [output]
@@ -116,23 +108,19 @@ def _extract_all_tensors(output: Any) -> list[torch.Tensor]:
 
 
 def _infer_example_input(model: nn.Module, seq_len: int = 4) -> torch.Tensor:
-    """Best-effort dummy input, inferred from the model's first leaf submodule.
+    """Make a dummy input from the model's first leaf submodule.
 
-    An ``nn.Embedding`` first leaf means the model consumes integer indices,
-    so this returns random indices in its valid range; an ``nn.Linear``,
-    ``Conv1D``, or ``nn.LayerNorm`` first leaf gives the expected last-dim
-    width directly, so this returns a random float tensor of that width.
-    This covers the leaf types this module's own target architectures
-    (GPT-2, Llama, :class:`~hydra.models.toy.ToyGPT`) actually start with.
-    It is not a general shape inference for arbitrary ``nn.Module``\\ s.
+    An ``nn.Embedding`` first leaf gives random token indices in its range. An
+    ``nn.Linear``, ``Conv1D`` or ``nn.LayerNorm`` first leaf gives a random
+    float tensor of its input width. These cover GPT-2, Llama and
+    :class:`~hydra.models.toy.ToyGPT`.
 
-    :param model: The model to infer a dummy input for.
+    :param model: The model to make an input for.
     :param seq_len: Sequence length of the returned ``(1, seq_len[, width])`` tensor.
-    :returns: A random tensor, shaped and typed to match the first leaf's
-        declared input. Deterministic: draws from its own ``torch.Generator``,
-        so it never perturbs the caller's own random state.
-    :raises ValueError: If the first leaf's expected input can't be
-        determined from its type.
+    :returns: A random tensor shaped and typed for the first leaf. Deterministic:
+        it uses its own seeded ``torch.Generator`` and leaves the global random
+        state untouched.
+    :raises ValueError: If the first leaf is none of the types above.
     """
     generator = torch.Generator().manual_seed(0)
 
@@ -167,51 +155,42 @@ def build_causal_graph(
 ) -> nx.DiGraph:
     """Build a causal DAG over ``model``'s leaf submodules.
 
-    Hooks every leaf submodule (no children), runs one forward pass with
-    gradients enabled, and walks the resulting autograd graph so edges
-    reflect true dataflow dependency, not hook-firing order.
+    Hooks every leaf submodule, runs one forward pass with gradients enabled,
+    and walks the autograd graph. Edges follow dataflow.
 
-    Leaves fall into three categories. Normally traced leaves have a real
-    ``grad_fn``. Fired-but-untraced leaves (e.g. ``@torch.no_grad()``-decorated
-    ones like Llama's ``rotary_emb``) get precise ancestors but only
-    approximate descendants: ``approximate=True`` edges, a coarse
-    over-approximation (safe for ancestor-pruning, filter out for precise
-    queries). Never-fired leaves (e.g. GPT-2's ``attn_dropout`` under ``sdpa``)
-    are omitted entirely. A leaf whose output is autograd-identical to its
-    predecessor's (``nn.Dropout`` in eval/``p=0``, ``nn.Identity``) is also
-    omitted.
+    A traced leaf has a ``grad_fn``. A leaf that fires without one (e.g.
+    Llama's ``@torch.no_grad()`` ``rotary_emb``) gets exact ancestors and an
+    ``approximate=True`` edge to every leaf that fires after it. These edges
+    over-approximate. They are safe for ancestor pruning, and precise queries
+    should filter them out. A leaf that never fires (e.g. GPT-2's
+    ``attn_dropout`` under ``sdpa``) is omitted. So is a leaf whose output is
+    autograd-identical to its predecessor's (``nn.Dropout`` in eval mode or
+    with ``p=0``, ``nn.Identity``).
 
-    Warns with ``RuntimeWarning`` if every leaf comes back untraced, which
-    almost always means ``model``'s parameters had ``requires_grad=False``
-    (frozen for inference, say) at trace time. Every edge in the graph then
-    degrades to the approximate, firing-order fallback.
+    Warns with ``RuntimeWarning`` if no leaf is traced. This usually means the
+    parameters had ``requires_grad=False`` at trace time, and then every edge
+    is approximate.
 
     :param model: The model to build a graph over.
-    :param example_input: A single positional argument passed to
-        ``model(example_input)``. Graph structure doesn't depend on weight
-        values, so an uninitialized/``from_config()`` model works fine.
-        If omitted, :func:`_infer_example_input` generates a best-effort
-        dummy from the model's first leaf submodule. That covers only the
-        leaf types this module's target architectures start with (see that
-        function), and the graph reflects whichever control-flow path the
-        dummy takes, as it would for any other input. Pass a real
-        ``example_input`` when that distinction matters.
-    :param expand_heads: If ``True``, passes the graph through
-        :func:`expand_heads` before returning it, for the common case of
-        always wanting head-level nodes. Equivalent to
+    :param example_input: The single positional argument of
+        ``model(example_input)``. Weight values do not affect the graph, so a
+        ``from_config()`` model works. If omitted,
+        :func:`_infer_example_input` makes a dummy from the first leaf
+        submodule. The graph follows the control-flow path the input takes;
+        pass a real input if that path matters.
+    :param expand_heads: If ``True``, return
         ``expand_heads(build_causal_graph(model, example_input), split_heads=split_heads)``.
-        ``False`` (the default) gives the base, module-level graph (e.g. for
-        architecture-level visualization, where head nodes are just noise).
-    :param split_heads: Forwarded to :func:`expand_heads` when
-        ``expand_heads=True``; otherwise must be left as ``None``.
-    :returns: An ``nx.DiGraph`` keyed by dotted leaf path, each node carrying
-        ``module_type``, ``width_in``, ``width_out`` (declared last-dim widths,
-        or ``None`` for an unrecognized module type, see :func:`_module_width`),
-        ``head_spec_in``, ``head_spec_out`` (the registry-resolved
-        :class:`~hydra.utils.heads.HeadSpec` per side, or ``None`` if not
-        head-separable there), and ``traced``. None of these hold a live
-        reference back to ``model`` or its parameters, so the returned graph
-        does not keep the model alive. Filter approximate edges via
+        ``False`` (the default) returns the module-level graph.
+    :param split_heads: Passed to :func:`expand_heads`. Must be ``None`` unless
+        ``expand_heads=True``.
+    :returns: An ``nx.DiGraph`` keyed by dotted leaf path. Each node has
+        ``module_type``; ``width_in`` and ``width_out`` (declared last-dim
+        widths, or ``None`` for an unrecognized module type; see
+        :func:`_module_width`); ``head_spec_in`` and ``head_spec_out`` (the
+        registry-resolved :class:`~hydra.utils.heads.HeadSpec` per side, or
+        ``None`` if that side is not head-separable); and ``traced``. The graph
+        keeps no reference to ``model`` or its parameters. To drop approximate
+        edges, use
         ``[(u, v) for u, v, d in graph.edges(data=True) if not d.get("approximate")]``.
     :raises AmbiguousModuleOrderError: If a leaf module fires more than once
         during the forward pass.
@@ -241,13 +220,9 @@ def build_causal_graph(
     handles = []
 
     def _first_grad_fn(args: tuple, kwargs: dict) -> Any:
-        """Return the grad_fn of the first tensor among positional and keyword args.
+        """Return the ``grad_fn`` of the first positional or keyword tensor that has one, else ``None``.
 
-        Scans every entry, since the real input to an untraced leaf can
-        arrive at any position or entirely by keyword, as HuggingFace
-        transformer blocks often pass it. Returns None if
-        no argument has a grad_fn, correctly giving zero ancestors for a leaf
-        disconnected from any traced computation.
+        Hugging Face blocks often pass the input by keyword.
         """
         for value in (*args, *kwargs.values()):
             if isinstance(value, torch.Tensor) and value.grad_fn is not None:
@@ -423,19 +398,14 @@ def build_causal_graph(
 
 
 def _module_width(module: nn.Module, side: Literal["in", "out"]) -> int | None:
-    """Return a leaf module's declared input or output width, if determinable.
+    """Return a leaf module's declared input or output width.
 
-    Used only to validate resolved head geometry against the module's real
-    shape; never blocks expansion on its own. An unrecognized module type
-    skips validation silently, since geometry itself always comes from
-    :func:`~hydra.utils.heads.resolve_head_spec` or an explicit caller-supplied
-    override, never from this function.
+    Used only to check resolved head geometry against the module's shape. For
+    an unrecognized module type the check is skipped.
 
-    :param module: The leaf module to inspect.
+    :param module: The leaf module.
     :param side: ``"in"`` for input width, ``"out"`` for output width.
-    :returns: The declared width, or ``None`` if ``module``'s type isn't
-        recognized (``nn.Linear`` and ``Conv1D`` are the only two the target
-        architectures use for attention projections).
+    :returns: The width for ``nn.Linear`` and ``Conv1D``, else ``None``.
     """
     if isinstance(module, nn.Linear):
         return module.in_features if side == "in" else module.out_features
@@ -451,28 +421,22 @@ def _wire_head_to_head(
     expanded: nx.DiGraph,
     head_anchors: Mapping[tuple[str, str], list[str]],
 ) -> None:
-    """Add the head-to-head edges the per-node pass cannot see, in place.
+    """Add edges between head nodes to ``expanded``, in place.
 
-    Each head node is wired against the *base* graph, whose nodes are all
-    regular modules, so two head nodes never become adjacent even when one
-    plainly feeds the other: within a block, ``c_attn``'s ``:out`` heads and
-    ``c_proj``'s ``:in`` heads both hang off the same regular neighbours and
-    end up siblings.  ``nx.descendants`` then reports a head as unreachable
-    from a head that measurably moves it, which is the unsafe direction: a
-    caller prunes interventions on exactly that answer.
+    :func:`expand_heads` wires each head node against the base graph, whose
+    nodes are all modules. Without this pass no two head nodes are adjacent,
+    even if one feeds the other, and ``nx.descendants`` misses the heads
+    downstream of a head.
 
-    A head node's position in the dataflow is its anchor ``(module, side)``:
-    an ``:in`` head comes immediately before its module, an ``:out`` head
-    immediately after.  Anchor ``(A, sa)`` precedes ``(B, sb)`` when ``B`` is
-    reachable from ``A`` (then all of ``A`` precedes all of ``B``), or when
-    they share a module and ``sa`` is ``"in"`` while ``sb`` is ``"out"``.
-    Sibling heads of one anchor stay unconnected, as they are parallel slices.
+    Each head node has an anchor ``(module, side)``. An ``:in`` head comes just
+    before its module and an ``:out`` head just after. Anchor ``(A, sa)``
+    precedes ``(B, sb)`` if ``B`` is reachable from ``A``, or if ``A == B``,
+    ``sa == "in"`` and ``sb == "out"``. Heads of one anchor are parallel slices
+    and stay unconnected.
 
-    The relation is over anchors, not individual heads, so an ``:out`` head
-    links to *every* ``:in`` head downstream, not only the one whose columns
-    it feeds.  That over-connects (head 1's query cannot really reach head 0's
-    slice) but never under-connects, keeping "not downstream" trustworthy at
-    the cost of some spurious "downstream" answers.
+    The relation is over anchors. An ``:out`` head links to every downstream
+    ``:in`` head, including heads whose columns it does not feed. The graph can
+    have spurious edges but never misses one.
     """
     reachable = {node: nx.descendants(graph, node) for node in graph.nodes}
     for (a_node, a_side), a_sites in head_anchors.items():
@@ -489,15 +453,15 @@ def expand_heads(
     graph: nx.DiGraph,
     split_heads: (Mapping[str, list[int] | HeadSpec | tuple[HeadSpec, list[int]] | None] | None) = None,
 ) -> nx.DiGraph:
-    """Add virtual per-head nodes for every head-separable site in ``graph``.
+    """Add a node per attention head for every head-separable site in ``graph``.
 
-    Every site whose attention-head geometry is known, from the architecture
-    registry (:func:`~hydra.utils.heads.resolve_head_spec`) or from an
-    explicit override, is expanded by default, matching
-    :class:`~hydra.utils.wrapper.HookedModel`'s own default behavior.
+    By default every site with known head geometry is expanded, as in
+    :class:`~hydra.utils.wrapper.HookedModel`. Geometry comes from the
+    architecture registry (:func:`~hydra.utils.heads.resolve_head_spec`) or an
+    explicit override.
 
-    ``split_heads`` overrides this per site (same forms as
-    ``as_pyro_model``'s parameter of the same name):
+    ``split_heads`` overrides this per site, with the same forms as the
+    ``as_pyro_model`` parameter of that name:
 
     - ``None`` disables expansion for that site.
     - A list of head indices subsets the registry's geometry.
@@ -505,17 +469,16 @@ def expand_heads(
       unregistered architecture.
     - A ``HeadSpec`` paired with indices does both.
 
-    Head node IDs are the exact pyro site name a wrapped model would expose
-    (e.g. ``"...c_proj:in:head3"``, ``"...c_attn:out:head1:q"``), so
-    :func:`node_to_site` needs no separate translation for them.
+    A head node ID is the pyro site name of that head in a wrapped model (e.g.
+    ``"...c_proj:in:head3"``, ``"...c_attn:out:head1:q"``).
 
-    :param graph: A graph produced by :func:`build_causal_graph`.
+    :param graph: A graph from :func:`build_causal_graph`.
     :param split_heads: Per-site override, keyed by full site name (e.g.
         ``"transformer.h.0.attn.c_proj:in"``).
-    :returns: A **new** graph (input not mutated). Each head node carries
-        ``kind="head"`` and ``slice_spec=(start, end)``, inherits its
-        parent site's predecessors/successors, and has no edge to sibling
-        head nodes of the same site.
+    :returns: A new graph; ``graph`` is not modified. Each head node has
+        ``kind="head"`` and ``slice_spec=(start, end)``, inherits the
+        predecessors and successors of its site, and has no edge to other
+        heads of the same site.
     :raises ValueError: If ``graph`` was already produced by an earlier call to
         :func:`expand_heads`, if ``split_heads`` contains a key matching no
         site in ``graph``, if an explicit override resolves to no
@@ -571,11 +534,11 @@ def expand_heads(
 
 
 def _anchor_of(graph: nx.DiGraph, node: str) -> tuple[str, str | None]:
-    """``node``'s place in the module dataflow, as ``(module_path, side)``.
+    """Return the place of ``node`` in the module dataflow, as ``(module_path, side)``.
 
-    A regular node occupies its whole module and gets side ``None``.  A head or
-    position node slices one side of a module, so it is anchored immediately
-    before it (``"in"``) or immediately after it (``"out"``).
+    A module node gets side ``None``. A head or position node gets the side of
+    the module it slices, ``"in"`` (just before the module) or ``"out"`` (just
+    after).
     """
     if graph.nodes[node].get("kind") not in ("head", "position"):
         return node, None
@@ -588,7 +551,7 @@ def _anchor_precedes(
     a: tuple[str, str | None],
     b: tuple[str, str | None],
 ) -> bool:
-    """Whether anchor ``a`` strictly precedes anchor ``b`` in the dataflow."""
+    """Return whether anchor ``a`` strictly precedes anchor ``b`` in the dataflow."""
     (a_module, a_side), (b_module, b_side) = a, b
     if b_module in reachable[a_module]:
         return True
@@ -604,8 +567,8 @@ def _resolve_positions(
 ) -> list[tuple[str, int]]:
     """Turn a ``split_positions`` entry into ``(name_tag, token_index)`` pairs.
 
-    :func:`~hydra.utils.heads.position_entries` reads the entry. A negative
-    index needs ``n_positions`` to become a token index.
+    Adds ``n_positions`` to a negative index. A negative index with
+    ``n_positions=None`` raises ``ValueError``.
     """
     resolved = []
     for tag, index in position_entries(site, spec):
@@ -627,32 +590,31 @@ def expand_positions(
     causal: bool = True,
     n_positions: int | None = None,
 ) -> nx.DiGraph:
-    """Add virtual per-token-position nodes, refining sites down to one token.
+    """Add a node per token position, refining sites down to one token.
 
-    Positions subdivide the finest granularity already present: a site that
-    went through :func:`expand_heads` gets ``<site>:head{h}:pos{tag}``, one that
-    did not gets ``<site>:pos{tag}``, the same names
-    :func:`~hydra.utils.wrapper.as_pyro_model` emits for the same
-    ``split_positions`` argument, so a node ID stays a valid ``do()`` target.
+    Positions subdivide the finest existing granularity. A head-expanded site
+    gets ``<site>:head{h}:pos{tag}`` and any other site ``<site>:pos{tag}``.
+    These are the site names of :func:`~hydra.utils.wrapper.as_pyro_model` for
+    the same ``split_positions``, and each node ID is a valid ``do()`` target.
+    Every node reachable from a requested site is also refined, with the
+    requested labels, and its coarse node is dropped.
 
-    ``causal`` is what makes these nodes worth adding.  Under a causal
-    (autoregressive) attention mask, information at token ``i`` can only reach
-    tokens ``j >= i``, so an edge between two position nodes needs both an
-    ordered pair of anchors *and* ``j >= i``.  Reachability then answers the
-    question the module-level graph cannot: patching one attention head at the
-    final token does not affect any earlier token's logits.  Set ``causal=False``
-    for a bidirectional model, which restricts position-to-position edges to
-    ``j == i`` and is correct only if no module mixes tokens.
+    Under a causal attention mask (``causal=True``), token ``i`` can reach only
+    tokens ``j >= i``. An edge between two position nodes then needs ordered
+    anchors and ``j >= i``. Reachability in the result shows, for example, that
+    patching a head at the last token leaves the logits at earlier tokens
+    unchanged. With ``causal=False``, position-to-position edges need
+    ``j == i``. This is correct only if no module mixes tokens.
 
-    Two position nodes on the same site stay unconnected, as do two heads of
-    one site: they are parallel slices of a single tensor, not a sequence.
+    Position nodes of one site are parallel slices of one tensor and stay
+    unconnected.
 
     :param graph: A graph from :func:`build_causal_graph`, normally already
         head-expanded.
     :param split_positions: Per-site token positions, keyed by full site name
         (e.g. ``"transformer.h.9.attn.c_proj:in"``).  A list of indices is
         named ``:pos{i}``; a ``{label: index}`` mapping is named ``:pos{label}``.
-    :param causal: Whether tokens may influence later tokens (default ``True``).
+    :param causal: Whether a token can affect later tokens (default ``True``).
     :param n_positions: Sequence length, needed only to resolve negative indices.
     :returns: A new graph; ``graph`` is not modified.
     :raises ValueError: If a key names no site in the graph, if the graph was
@@ -746,15 +708,13 @@ def expand_positions(
 
 
 def downstream_of(graph: nx.DiGraph, sources: str | Iterable[str]) -> set[str]:
-    """Every node an intervention on ``sources`` can reach, as a plain union.
+    """Return every node an intervention on ``sources`` can reach.
 
-    Thin wrapper over :func:`networkx.descendants`: the graph already encodes
-    token order, because :func:`expand_positions` refines each reachable node
-    and drops the coarse original, leaving no all-tokens stepping stone for a
-    path to launder the ordering through.
+    Unions :func:`networkx.descendants` over the sources. A graph from
+    :func:`expand_positions` already encodes token order.
 
     :param graph: A graph from :func:`build_causal_graph`, optionally expanded.
-    :param sources: One node ID, or several, whose reach is unioned.
+    :param sources: One node ID or several.
     :returns: Reachable node IDs. A source appears only when another source
         reaches it.
     :raises ValueError: If any source is not a node in ``graph``.
@@ -779,22 +739,19 @@ def validate_sites(graph: nx.DiGraph, names: Iterable[str]) -> None:
 
 
 def candidate_witnesses(graph: nx.DiGraph, candidate_names: Sequence[str]) -> dict[str, set[str]]:
-    """Each candidate's raw downstream set, keyed by candidate name.
+    """Return the downstream set of each candidate.
 
-    A pure graph query: candidate c's set is exactly downstream_of(graph, c).
-    It does not exclude other candidates: whether a node counts as a witness
-    depends on which candidates are *active* in a given world, a notion this
-    function has no access to. hydra.samplers.witnesses.WitnessSampler applies
-    that per-world filtering.
+    Candidate ``c`` maps to ``downstream_of(graph, c)``, other candidates
+    included. Which nodes count as witnesses depends on the candidates active
+    in a world. :class:`~hydra.samplers.witnesses.WitnessSampler` applies that
+    filter.
 
     :param graph: A causal graph from :func:`build_causal_graph`.
-    :param candidate_names: The candidate pool, as node IDs or as site names.
-        A head write's node ID already is its site name; a whole-module write's
-        is not, so each name is resolved through :func:`site_to_node`.
-    :returns: ``{candidate: downstream node set}``, keyed by the name as given
-        so the caller keeps its own vocabulary. One entry per candidate
-        (possibly empty, e.g. a leaf candidate).
-    :raises ValueError: if any name in ``candidate_names`` resolves to no node
+    :param candidate_names: Node IDs or site names, each resolved through
+        :func:`site_to_node`.
+    :returns: ``{candidate: downstream node set}``, keyed by the names as
+        given, with one entry per candidate (possibly empty).
+    :raises ValueError: If any name in ``candidate_names`` resolves to no node
         in ``graph``.
     """
     nodes = {c: site_to_node(graph, c) for c in candidate_names}
@@ -805,17 +762,14 @@ def candidate_witnesses(graph: nx.DiGraph, candidate_names: Sequence[str]) -> di
 
 
 def _severing_nodes(graph: nx.DiGraph, candidate_names: Sequence[str]) -> set[str]:
-    """Nodes on every path from every candidate to every sink.
+    """Return the nodes on every path from every candidate to every sink.
 
-    Pinning one of these holds the graph's whole output at its factual value
-    however the candidates are intervened on, so every candidate measures zero.
-    On a full-model graph the readout is such a node, which
-    :func:`drop_sink_nodes` removes. A graph pruned that way can still have
-    another: GPT-2's ``transformer.ln_f`` becomes one.
+    Pinning such a node fixes the graph output at its factual value whatever
+    the intervention on the candidates, and every candidate scores zero. On a
+    full-model graph the readout is one. After :func:`drop_sink_nodes` removes
+    the readout, GPT-2's ``transformer.ln_f`` becomes one.
 
-    One dominator pass answers this for the whole pool. A virtual source with
-    an edge to each candidate turns "on every path from every candidate" into
-    "dominates", since a path out of that source is a path out of one
+    Uses one dominator pass from a virtual source with an edge to each
     candidate.
     """
     source = "\x00witness_pool_source"
@@ -842,26 +796,21 @@ def witness_pool(
     *,
     exclude_severing: bool = True,
 ) -> list[str]:
-    """The candidates' downstream reach, minus the nodes whose pinning would
-    flatten every score.
+    """Return the downstream reach of the candidates, minus nodes whose pinning zeroes every score.
 
-    Feed the result to :class:`~hydra.pci.PCI`'s ``witnesses`` (after
-    :func:`node_to_site`) to spend the witness budget where a draw can change
-    an answer.
+    Pass the result, through :func:`node_to_site`, as the ``witnesses`` of
+    :class:`~hydra.pci.PCI`.
 
-    :param graph: A causal graph, already through :func:`drop_sink_nodes` if
-        the readout should not be a witness.
-    :param candidate_names: The candidate pool. Every name must be a node in
-        ``graph``.
+    :param graph: A causal graph. Run :func:`drop_sink_nodes` first to keep the
+        readout out of the pool.
+    :param candidate_names: The candidate pool, as in :func:`candidate_witnesses`.
     :param exclude_severing: Drop the nodes on every path from every candidate
-        to every sink. ``False`` returns the raw reach, which is what
-        :class:`~hydra.samplers.witnesses.WitnessSampler` builds by default. A
-        node severing only *some* candidates stays either way, being an
-        ordinary mediator: a draw pinning it measures those candidates at zero
-        and the rest at their own value.
+        to every sink. ``False`` returns the raw reach, the default pool of
+        :class:`~hydra.samplers.witnesses.WitnessSampler`. A node that severs
+        only some candidates is kept in both cases.
     :returns: Node IDs, sorted.
-    :raises ValueError: if any name in ``candidate_names`` is not a node in
-        ``graph``.
+    :raises ValueError: If any name in ``candidate_names`` resolves to no node
+        in ``graph``.
     """
     reach = candidate_witnesses(graph, candidate_names)
     pool = set().union(*reach.values()) if reach else set()
@@ -871,10 +820,9 @@ def witness_pool(
 
 
 def drop_sink_nodes(graph: nx.DiGraph) -> nx.DiGraph:
-    """A copy of ``graph`` with every sink (no outgoing edges) removed.
+    """Return a copy of ``graph`` without its sinks (nodes with no outgoing edges).
 
-    :param graph: A causal graph from :func:`build_causal_graph`.
-    :returns: A new graph with every sink removed; ``graph`` is unchanged.
+    ``graph`` is not modified.
     """
     pruned = graph.copy()
     sinks = [n for n in pruned.nodes if pruned.out_degree(n) == 0]
@@ -888,11 +836,11 @@ def node_to_site(graph: nx.DiGraph, node: str, hook: Literal["in", "out"] = "out
     :param graph: A graph from :func:`build_causal_graph`, optionally passed
         through :func:`expand_heads`.
     :param node: A node in ``graph``.
-    :param hook: For a regular node, whether to target the module's input
-        (``"in"``) or output (``"out"``); ignored for head nodes, whose ID
-        already is the full site name (see :func:`expand_heads`).
-    :returns: The site string for use with ``hydra.utils.wrapper.as_pyro_model``
-        / ``do(actions={...})``.
+    :param hook: For a module node, ``"in"`` for the module input or ``"out"``
+        for its output. Ignored for head and position nodes, whose ID is
+        already the site name.
+    :returns: The site name, for ``hydra.utils.wrapper.as_pyro_model`` and
+        ``do(actions={...})``.
     """
     data = graph.nodes[node]
     if data.get("kind") in ("head", "position"):
@@ -901,15 +849,10 @@ def node_to_site(graph: nx.DiGraph, node: str, hook: Literal["in", "out"] = "out
 
 
 def site_to_node(graph: nx.DiGraph, site: str) -> str | None:
-    """Translate a pyro site name back to the graph node it refers to.
+    """Translate a pyro site name back to its graph node; the inverse of :func:`node_to_site`.
 
-    The inverse of :func:`node_to_site`, and needed because the two vocabularies
-    coincide for some sites and not others. :func:`expand_heads` gives a head
-    write a node whose ID *is* its full site name, so a head candidate is
-    already a node. A whole-module write is not: the node is the bare module
-    path ``...mlp.c_proj`` while the site that patches it is
-    ``...mlp.c_proj:out``. Without this translation an MLP write can serve as a
-    witness (which PCI translates first) but not as a candidate.
+    A head or position node ID is already its site name. A module node is the
+    bare path (``...mlp.c_proj``), and its sites add ``:in`` or ``:out``.
 
     :param graph: A causal graph from :func:`build_causal_graph`.
     :param site: A site name, or a node ID.
@@ -924,14 +867,12 @@ def site_to_node(graph: nx.DiGraph, site: str) -> str | None:
 
 
 def _layer_of(node: str) -> int | None:
-    """The module path's first dotted numeral segment (e.g. ``h.9.`` -> 9), or None.
+    """Return the first numeric segment of a dotted module path (``9`` for ``h.9.``), or ``None``.
 
-    A path-shape convention, not something :data:`~hydra.utils.heads.ARCH_REGISTRY`
-    encodes: it holds for GPT-2 (``transformer.h.<N>``), Llama
-    (``model.layers.<N>``) and :class:`~hydra.models.toy.ToyGPT`
-    (``blocks.<N>``), which all name blocks with a ``ModuleList``-style numeric
-    path segment. An architecture that names them otherwise needs its own layer
-    filter.
+    GPT-2 (``transformer.h.<N>``), Llama (``model.layers.<N>``) and
+    :class:`~hydra.models.toy.ToyGPT` (``blocks.<N>``) name blocks this way.
+    :data:`~hydra.utils.heads.ARCH_REGISTRY` does not record the convention.
+    An architecture that names blocks otherwise needs its own layer filter.
     """
     match = re.search(r"\.(\d+)\.", node)
     return int(match.group(1)) if match else None
@@ -944,39 +885,31 @@ def select_sites(
     at: Iterable[int | tuple[int, int]] | None = None,
     positions: Iterable[str] | None = None,
 ) -> list[str]:
-    """Site names matching ``name``, optionally narrowed by layer/head coordinate or position.
+    """Return site names matching ``name``, optionally filtered by layer, head or position.
 
-    :param name: Literal substring(s) matched against a node's module path,
-        architecture-specific vocabulary the caller supplies (GPT-2/ToyGPT:
-        ``"c_attn"``/``"c_proj"``; Llama: ``"q_proj"``/``"k_proj"``/``"v_proj"``/
-        ``"o_proj"``). If ``name`` matches any head-separable site's path, only
-        head-separable sites (and their position-refined descendants) are
-        considered for it; only when it matches none does matching fall back to
-        whole-module sites. That is what keeps a bare ``"c_proj"`` resolving
-        to attention heads, leaving out an unrelated module that shares the
-        substring (a toy or GPT-2 MLP's own ``c_proj``, which is never
-        head-separable).
-    :param at: Layer numbers and/or exact ``(layer, head)`` coordinates, freely
-        mixed in one iterable. A bare ``int`` means "every head in this
-        layer", or the whole module for a non-head-separable ``name``. A
-        ``(layer, head)`` tuple means "exactly this head". A layer number with
-        no match contributes nothing. An explicit coordinate claims existence,
-        usually from a prior finding, so one that resolves to no real site
-        raises. Layer numbers come
-        from a node's module path's first dotted numeral segment (see
-        :func:`_layer_of`); coordinates require ``name`` to resolve to a
-        head-separable site.
-    :param positions: Restrict to position-refined nodes (``kind="position"``)
-        whose ``:pos<label>`` label is in this set. A requested label nothing
-        was refined to yields no matches for it and no error, since
-        ``positions`` reveals refinement :func:`expand_positions` already
-        produced and never calls it. Combined with a coordinate in ``at``, a
-        position that was never refined leaves that coordinate unmatched,
-        which raises.
-    :returns: Sorted, deduplicated pyro site-name strings, already translated
-        via :func:`node_to_site` for whole-module matches.
+    :param name: Substring or substrings matched against a node's module path.
+        The vocabulary is architecture-specific (GPT-2 and ToyGPT: ``"c_attn"``,
+        ``"c_proj"``; Llama: ``"q_proj"``, ``"k_proj"``, ``"v_proj"``,
+        ``"o_proj"``). A name that matches any head-separable site selects
+        only head-separable sites and their position nodes. Otherwise it
+        selects whole-module sites. A bare ``"c_proj"`` thus selects attention
+        heads and skips the MLP ``c_proj`` of GPT-2 or ToyGPT.
+    :param at: Layer numbers and ``(layer, head)`` coordinates, mixed in one
+        iterable. An ``int`` selects every head in that layer, or the whole
+        module if ``name`` is not head-separable. A layer with no match adds
+        nothing. A tuple selects one head and raises if no site matches it.
+        Layer numbers come from :func:`_layer_of`. Coordinates require
+        ``name`` to match a head-separable site.
+    :param positions: Keep only position nodes (``kind="position"``) whose
+        ``:pos<label>`` label is in this set. This never calls
+        :func:`expand_positions`. A label absent from the graph matches nothing
+        without error. If that leaves a coordinate in ``at`` unmatched, the
+        call raises.
+    :returns: Sorted, deduplicated site names. Whole-module matches go through
+        :func:`node_to_site`.
     :raises ValueError: If ``at`` contains a coordinate that resolves to no
-        real site.
+        site, or a coordinate is given for a name that matches no
+        head-separable site.
     """
     names = {name} if isinstance(name, str) else set(name)
     position_set = set(positions) if positions is not None else None

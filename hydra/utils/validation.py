@@ -10,14 +10,10 @@ __all__ = ["check_mask_coverage"]
 def check_mask_coverage(label: str, masks: Mapping[str, object], pool: Iterable[str]) -> None:
     """Raise if the keys of ``masks`` differ from ``pool``.
 
-    Shared by :meth:`~hydra.pci.PCI.sample`,
-    :meth:`~hydra.samplers.llm.LLMSampler.sample` and
-    :meth:`~hydra.samplers.witnesses.WitnessSampler.sample`.
-
-    :param label: Name of the mismatched argument, used verbatim in the
+    :param label: Name of the checked argument, used verbatim in the
         message (e.g. ``"candidate_masks"``).
-    :param masks: The mapping whose keys are checked.
-    :param pool: The exact set of keys ``masks`` must cover.
+    :param masks: Mapping whose keys are checked.
+    :param pool: The exact set of keys ``masks`` must have.
     :raises ValueError: if ``set(masks) != set(pool)``.
     """
     pool_set = set(pool)

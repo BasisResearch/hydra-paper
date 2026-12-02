@@ -2,9 +2,9 @@
 
 :class:`_WorldRunnerMixin` turns a list of candidate sets into ``PCI.sample``
 calls, chunked along the world axis and optionally the prompt-pair axis. It
-reduces each set to an objective score (:meth:`_WorldRunnerMixin._score`, read
-by the rankings) or to walk readings (:meth:`_WorldRunnerMixin._read`, read by
-the walk and the faithfulness curve).
+reduces each set to an objective score for the rankings
+(:meth:`_WorldRunnerMixin._score`) or to a walk row for the walk and the
+faithfulness curve (:meth:`_WorldRunnerMixin._read`).
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class _WorldRunnerMixin(_ExperimentState):
     def _witness_masks(self, pci: PCI, masks: Mapping[str, torch.Tensor], regime: str, n: int) -> dict:
         """Return per-world witness masks for ``regime``.
 
-        ``"free"`` holds nothing and ``"held"`` holds the whole witness pool.
+        ``"free"`` fixes no witnesses and ``"held"`` fixes the whole witness pool.
         ``"integrated"`` and ``"integrated full range"`` draw each world's
         witness count from ``config.witness_ladder`` or ``config.full_range_ladder``.
         """
@@ -84,8 +84,7 @@ class _WorldRunnerMixin(_ExperimentState):
         """Yield one ``SampleResult`` per chunk of ``config.score_chunk`` sets.
 
         Under ``base="both"`` each item is a ``(factual, alternative)`` pair.
-        Chunking bounds peak memory, since ``sample()`` keeps every world's
-        full-vocabulary logits.
+        Chunking bounds peak memory.
         """
         chunk = max(1, self.config.score_chunk)
         for start in range(0, len(sets), chunk):
@@ -106,8 +105,8 @@ class _WorldRunnerMixin(_ExperimentState):
     ) -> SampleResult | tuple[SampleResult, SampleResult]:
         """Run ``pci.sample()`` on one block, split into ``config.score_prompt_batch`` pairs if set.
 
-        :meth:`_concat_pairs` joins the chunks, so the result has the shape of
-        one unchunked call. ``None`` calls ``sample()`` once over the whole pool.
+        :meth:`_concat_pairs` joins the chunks into the shape of one unchunked
+        call. With ``score_prompt_batch=None``, ``sample()`` runs once over every pair.
         """
         pair_batch = self.config.score_prompt_batch
         n_pairs = pci.llm_sampler.n_pairs
@@ -156,8 +155,7 @@ class _WorldRunnerMixin(_ExperimentState):
     def _concat_pairs(results: Sequence[SampleResult]) -> SampleResult:
         """Concatenate ``SampleResult``s of the same worlds along the pair axis (dim=1).
 
-        ``SampleResult.concat`` joins along worlds (dim=0). The indicators come
-        from the first chunk, since the same masks drove every chunk.
+        The indicators come from the first chunk. Every chunk used the same masks.
         """
         first = results[0]
         return replace(
@@ -190,7 +188,8 @@ class _WorldRunnerMixin(_ExperimentState):
         """Return each set's AND objective, from one ``base="both"`` draw per chunk.
 
         :func:`~hydra.estimands.mediation.nie_pie_bottleneck` combines NIE and
-        PIE by a soft minimum, so a set scores high only when both effects are.
+        PIE by a soft minimum. A set scores high only if both effects are high.
+
         """
         clean_baseline = pci.clean_targets
         alternative_baseline = pci.llm_sampler.alternative()["target_logits"]

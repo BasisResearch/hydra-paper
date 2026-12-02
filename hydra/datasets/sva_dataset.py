@@ -6,8 +6,8 @@ in subject number::
     clean_prefix:   "The friends"  ->  clean_answer:   " have"
     patch_prefix:   "The friend"   ->  patch_answer:   " has"
 
-:func:`make_sva_dataset` returns ``(clean, alternative)``, which
-:class:`~hydra.pci.PCI` takes as ``i_s`` / ``i_n``.
+:func:`make_sva_dataset` returns ``(clean, alternative)``, to pass to
+:class:`~hydra.pci.PCI` as ``i_s`` / ``i_n``.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def _compute_word_idx(
     :param structure: Syntactic structure; selects the template.
     :param toks: Tokenized and padded sentences, shape ``[N, seq]``.
     :param prepend_bos: Whether a BOS token occupies position 0.
-    :returns: Role name to ``LongTensor`` of shape ``(N,)`` holding the
+    :returns: Role name to ``LongTensor`` of shape ``(N,)`` with the
         position of the last token of that role's word. Keys: ``"end"``
         (last real token) and ``"subj"`` always; ``"attractor"`` for
         nounpp/rc/within_rc; ``"verb_dist"`` for rc only.

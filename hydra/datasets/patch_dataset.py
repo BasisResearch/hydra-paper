@@ -24,10 +24,10 @@ class PatchDataset(ABC):
         each prompt.
     :ivar incorrect_tokenIDs: Vocabulary ID of the incorrect / counterfactual
         answer token for each prompt.
-    :ivar records: The list ``__len__`` and ``__getitem__`` slice over. A
-        subclass with its own name for it (``IOIDataset.prompts``) aliases it.
+    :ivar records: Records sliced by :meth:`__getitem__`. A subclass may alias
+        it under its own name, e.g. ``IOIDataset.prompts``.
     :ivar _ctor_kwargs: The ``__init__`` keyword arguments other than the
-        records, so :meth:`__getitem__` can rebuild the same class over a slice.
+        records. :meth:`__getitem__` uses them to rebuild the same class over a slice.
     """
 
     N: int
@@ -81,7 +81,7 @@ class PatchDataset(ABC):
 
     @staticmethod
     def _is_single_token(answers: tuple[str, str], tokenizer) -> bool:
-        """True if each answer string is one token, not counting the BOS that Llama-3 and Gemma-2 prepend."""
+        """True if each answer string encodes to one token without special tokens."""
         first, second = answers
         return (
             len(tokenizer.encode(first, add_special_tokens=False)) == 1
@@ -92,9 +92,8 @@ class PatchDataset(ABC):
     def _first_content_token(tokenizer, answer: str) -> int:
         """The id of ``answer``'s first token that is not whitespace.
 
-        GPT-2 encodes ``" 91"`` as one token; Qwen encodes it as
-        ``[" ", "9", "1"]``, where the first token is a space and the answer
-        starts at ``"9"``. If every token is whitespace, the first id.
+        Qwen encodes ``" 91"`` as ``[" ", "9", "1"]``, and this returns the id
+        of ``"9"``. If every token is whitespace, returns the first id.
         """
         ids = tokenizer.encode(answer, add_special_tokens=False)
         return next((i for i in ids if tokenizer.decode([i]).strip()), ids[0])

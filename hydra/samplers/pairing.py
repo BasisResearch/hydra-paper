@@ -1,48 +1,20 @@
-"""Pi, the partner-matching kernel, as a sampler wrapping one
-CausalCandidateSampler -- mirroring how WitnessSampler wraps one too.
+r"""Partner kernels :math:`\Pi` and a sampler of paired candidate draws.
 
-The general Pi(.|(C,T),i) kernel in the ICLR draft's Section 2: given a base
-draw that put candidate i on trial, produce a partner draw to compare it
-against. WISE's own rule (workshop paper, eq. 8) draws the partner from
-Gamma_k(.|i not in C u T) independently of the base draw -- "the match is on
-size alone: C2 need share no members with C1" -- implemented faithfully as
-IndependentPartner, the default and the kernel this codebase actually tests
-and builds against. SharedNoisePartner is a second PartnerKernel, not from
-the paper: the common-random-numbers variant this refactor's shared-noise
-design motivates, replaying the base draw's noise instead of drawing fresh --
-built and tested, but not wired in as the default while WISE is what's being
-proven out. Routing both through one PartnerKernel protocol is what makes
-picking between them, or adding a third (an Owen-sampling Pi, say, once
-Gamma's cardinality profile is made pluggable) a caller choice rather than a
-rewrite.
+For each candidate ``i``, :class:`PairedCandidateSampler` draws a base mask
+biased to include ``i`` and a partner mask biased to exclude it, both of size
+``k`` from one :class:`~hydra.samplers.candidates.CausalCandidateSampler`. A
+:class:`PartnerKernel` draws the partner. The default,
+:class:`IndependentPartner`, draws it independently of the base draw from
+:math:`\Gamma_k(\cdot \mid i \notin C \cup T)` (the WISE partner
+distribution). The two masks have the same size and need not share members.
+:class:`SharedNoisePartner` replays the Gumbel noise of the base draw (common
+random numbers).
 
-PairedCandidateSampler is built the way WitnessSampler is: against a fixed
-pool/cardinality (here, sharing an existing CausalCandidateSampler's logits
-directly, since both halves of every pair train the same parameter junta
-does) with its matching rule -- Pi -- pre-specified at construction, not
-re-chosen per call. Its methods decompose the way
-WitnessSampler.sample(candidate_mask) takes the candidate sampler's output as
-input: :meth:`~PairedCandidateSampler.sample_base` draws that output (a base
-mask, biased toward including each row's own candidate) and also returns the
-Gumbel noise that produced it, since Pi's common-random-numbers construction
-needs the noise itself to replay, not just the resulting mask (unlike a
-witness's reachability test, which only needs the mask values).
-:meth:`~PairedCandidateSampler.sample_from` is the counterpart step: given
-that output (mask and noise, from this sampler's own sample_base or reused
-from elsewhere), produce Pi's partner. :meth:`~PairedCandidateSampler.sample`
-just chains the two for the common case of drawing both halves fresh.
-
-Both concrete PartnerKernels replay soft_topk's own supported mechanism
-("Replay: poutine.condition(data={f'{name}_noise': g}) repeats one draw under
-different logits") or decline to, and both apply the bias additively on top
-of each row's own candidate's logit rather than replacing it, so gradient
-reaches that logit exactly as it does for every other site:
-d(logits[candidate] + noise + offset)/d(logits[candidate]) = 1 regardless of
-offset. What the offset buys is a strong skew toward the labeled outcome, not
-a guarantee -- an extreme draw of some other site's noise can still overturn
-it, exactly as soft_topk's own pinning guidance describes. Downstream code
-must read the realized mask, not assume the bias succeeded; a rare miss is
-ordinary sampling noise, not a correctness bug.
+Both halves shift the logit of ``i`` by an additive bias, up for the base and
+down for the partner. The bias does not change the gradient with respect to
+``logits[i]``. It makes the intended outcome likely, but an extreme noise draw
+at another site can override it, and code downstream must read the realized
+mask.
 """
 
 from __future__ import annotations
@@ -63,30 +35,19 @@ __all__ = ["PartnerKernel", "SharedNoisePartner", "IndependentPartner", "PairedC
 
 
 def _row_offsets(sampler: CausalCandidateSampler, candidates: Sequence[str], bias: float) -> torch.Tensor:
-    """``(len(candidates), C)``: row ``i`` is ``bias`` at ``candidates[i]``'s
-    column, zero elsewhere. One vectorized one-hot call, no loop over rows'
-    tensor data (building the small Python index list itself is not the kind
-    of per-element loop this avoids -- the loop that matters, over the
-    ``draws``/candidate batch, never happens)."""
+    """``(len(candidates), C)``: ``bias`` in row ``i`` at the column of ``candidates[i]``, zero elsewhere."""
     indices = torch.tensor([sampler.candidate_names.index(c) for c in candidates], device=sampler.logits.device)
     return bias * F.one_hot(indices, num_classes=len(sampler.candidate_names)).to(sampler.logits.dtype)
 
 
 class PartnerKernel(Protocol):
-    """Pi: produce the partner half of a batch of pairs, given the base
-    draw's output.
+    r"""Protocol for :math:`\Pi`: draw the partner half of a batch of pairs from the output of the base draw.
 
-    A kernel that wants the common-random-numbers variance reduction replays
-    ``base_noise`` (:class:`SharedNoisePartner` does); one that doesn't want
-    it, or is comparing against not wanting it, draws fresh noise instead
-    (:class:`IndependentPartner` does). Both are valid instances of the same
-    protocol, which is what makes the choice a caller-supplied argument
-    rather than a fork in :class:`PairedCandidateSampler`.
+    :class:`SharedNoisePartner` replays ``base_noise``, and
+    :class:`IndependentPartner` draws fresh noise.
 
-    Called from inside an active ``pyro.plate`` over ``draws``; an
-    implementation must not open a second plate of its own
-    (:class:`IndependentPartner` calls ``soft_topk`` directly for this
-    reason) or its batch dimension doubles up.
+    Callers invoke a kernel inside an active ``pyro.plate`` over ``draws``. A
+    kernel must not open a plate of its own, or the batch dimension doubles.
     """
 
     def __call__(
@@ -97,17 +58,17 @@ class PartnerKernel(Protocol):
         base_noise: torch.Tensor,
         draws: int,
     ) -> dict[str, torch.Tensor]:
-        """
-        :param sampler: Same pool/cardinality/logits the base draw used.
-        :param candidates: The sites the base draw included, one per row;
-            this kernel excludes each row's own candidate (or otherwise
-            treats it as the complementary case).
-        :param base_noise: The base draw's realized Gumbel noise, shape
-            ``(len(candidates), draws, len(sampler.candidate_names))``. A
-            kernel is free to ignore this.
-        :param draws: Pairs per candidate, matching the base draw's own.
-        :return: ``{candidate_name: (len(candidates), draws) tensor}``, the
-            same ``{0., 1.}``-valued, straight-through-gradient contract as
+        """Draw the partner masks.
+
+        :param sampler: The sampler of the base draw.
+        :param candidates: One site per row, included in the base draw. The kernel
+            biases it out of the partner draw.
+        :param base_noise: Gumbel noise of the base draw, shape
+            ``(len(candidates), draws, len(sampler.candidate_names))``. A kernel may
+            ignore it.
+        :param draws: Pairs per candidate, as in the base draw.
+        :return: ``{candidate_name: (len(candidates), draws) tensor}``, with
+            ``{0., 1.}`` values and straight-through gradients, as from
             :meth:`~hydra.samplers.candidates.CausalCandidateSampler.sample`.
         """
         ...
@@ -115,26 +76,17 @@ class PartnerKernel(Protocol):
 
 @dataclasses.dataclass(frozen=True)
 class SharedNoisePartner:
-    """The common-random-numbers variance-reduction kernel: replay the base
-    draw's exact Gumbel noise with each row's own candidate biased down
-    instead of up. Every other site's noise is identical to the base draw's,
-    so the two masks correlate on everything but that row's candidate, and
-    their difference carries less variance than an independent pair's would.
+    """Partner kernel that replays the Gumbel noise of the base draw, with each row's candidate biased down.
 
-    This is *not* the workshop paper's own Pi -- eq. 8 there draws the
-    partner from ``Gamma_k(. | i not in C u T)`` independently, stating
-    explicitly that "the match is on size alone: C2 need share no members
-    with C1." :class:`IndependentPartner` is that construction, faithfully.
-    This kernel is the natural extension the newer shared-noise math this
-    refactor is built around motivates, offered as an alternative Pi rather
-    than a replacement for the paper's own.
+    Every other site gets the same noise as in the base draw. The two masks are
+    correlated everywhere except at the row's candidate, and their difference has
+    lower variance than that of an independent pair. This is a common-random-numbers
+    variant; the WISE partner is :class:`IndependentPartner`.
 
-    :param bias: Additive score offset, subtracted from each row's own
-        candidate's logit. ``soft_topk``'s own guidance (roughly 4-15 for
-        unit-scale scores) applies here for the same reason it does to the
-        base draw's own bias: too small barely skews the draw, too large
-        saturates the softmax toward vanishing gradient for every *other*
-        site's competition.
+    :param bias: Amount subtracted from the logit of each row's candidate.
+        Roughly 4-15 suits unit-scale logits. A small bias barely changes the
+        draw; a large one saturates the softmax and shrinks the gradients of the
+        other sites.
     """
 
     bias: float = 8.0
@@ -157,18 +109,14 @@ class SharedNoisePartner:
 
 @dataclasses.dataclass(frozen=True)
 class IndependentPartner:
-    """The workshop paper's own Pi (eq. 8): draws
-    ``Gamma_k(. | i not in C u T)`` independently of the base draw -- each
-    row's own candidate biased down, everything else drawn fresh, with no
-    required overlap between the two halves ("C2 need share no members with
-    C1"). Ignores ``base_noise`` entirely.
+    r"""Partner kernel that draws fresh noise, with each row's candidate biased down.
 
-    Also serves as the no-sharing baseline against
-    :class:`SharedNoisePartner`: "does the shared draw actually reduce
-    variance" is a comparison between two :class:`PartnerKernel` instances
-    rather than a rewrite.
+    It draws the WISE partner :math:`\Gamma_k(\cdot \mid i \notin C \cup T)`
+    independently of the base draw. The two halves need not share members.
+    It ignores ``base_noise`` and serves as the baseline for
+    :class:`SharedNoisePartner`.
 
-    :param bias: Same role as :class:`SharedNoisePartner`'s.
+    :param bias: As for :class:`SharedNoisePartner`.
     """
 
     bias: float = 8.0
@@ -196,25 +144,17 @@ def _check_candidates(sampler: CausalCandidateSampler, candidates: Sequence[str]
 
 
 class PairedCandidateSampler(pyro.nn.PyroModule):
-    """Pi, pre-specified at construction, wrapping one
-    :class:`~hydra.samplers.candidates.CausalCandidateSampler`.
+    r"""Draw paired candidate masks from one :class:`~hydra.samplers.candidates.CausalCandidateSampler`.
 
-    Not a :class:`~pyro.nn.PyroModule` for its own parameters -- it holds
-    none, ``bias`` and ``partner`` are plain config -- but for the same
-    reason :class:`~hydra.samplers.witnesses.WitnessSampler` is: so that
-    ``cand_sampler``'s parameters stay reachable through whatever module tree
-    this gets attached to.
+    The partner kernel :math:`\Pi` is fixed at construction. The class has no
+    parameters of its own; it subclasses :class:`~pyro.nn.PyroModule` to keep the
+    parameters of ``cand_sampler`` reachable from any module tree it joins.
 
-    :param cand_sampler: The sampler this pairs against. ``cand_sampler.logits``
-        is what both halves of every pair train; this class never constructs
-        its own logits.
-    :param partner: The :class:`PartnerKernel` this instance always uses;
-        :class:`IndependentPartner` (the workshop paper's own WISE Pi, eq. 8)
-        by default. :class:`SharedNoisePartner` and any future kernel (an
-        Owen-sampling Pi, say) plug into the same slot with no change here.
-    :param bias: The base draw's own additive score offset (``+bias`` on
-        each row's own candidate). Independent of whatever bias ``partner``
-        applies to its own half.
+    :param cand_sampler: Sampler whose ``logits`` both halves of every pair use.
+    :param partner: :class:`PartnerKernel` for the partner half. Defaults to
+        :class:`IndependentPartner`.
+    :param bias: Amount added to the logit of each row's candidate in the base
+        draw. Independent of the bias of ``partner``.
     """
 
     def __init__(
@@ -230,10 +170,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         self.bias = bias
 
     def sample_base(self, draws: int, candidates: Sequence[str]) -> tuple[dict[str, torch.Tensor], torch.Tensor]:
-        r"""Draw the base half -- :math:`\Gamma_k(\cdot \mid i \in \mathbf C)`
-        per row -- and capture the Gumbel noise that produced it, for
-        :meth:`sample_from` (this instance's own, or a caller reusing it
-        directly) to replay.
+        r"""Draw the base half, :math:`\Gamma_k(\cdot \mid i \in \mathbf C)` per row, with its Gumbel noise.
 
         :param draws: Pairs per candidate, ``draws >= 1``.
         :param candidates: The sites to put on trial, one row each. Every
@@ -243,8 +180,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         :return: ``(base_masks, base_noise)``. ``base_masks`` is
             ``{candidate_name: (len(candidates), draws) tensor}``.
             ``base_noise`` has shape ``(len(candidates), draws,
-            len(cand_sampler.candidate_names))``, ready to pass to
-            :meth:`sample_from`.
+            len(cand_sampler.candidate_names))`` and goes to :meth:`sample_from`.
         """
         _check_candidates(self.cand_sampler, candidates)
         if draws < 1:
@@ -264,17 +200,12 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         return base_masks, base_noise
 
     def sample_from(self, base_noise: torch.Tensor, draws: int, candidates: Sequence[str]) -> dict[str, torch.Tensor]:
-        """Given a base draw's output -- specifically the noise
-        :meth:`sample_base` returns alongside its mask -- produce ``self.partner``'s
-        half. The base mask itself isn't needed here: everything ``partner``
-        needs to reconstruct or correlate against that draw is in the noise
-        plus ``candidates``.
+        """Draw the partner half with ``self.partner``, given the noise of a base draw.
 
-        :param base_noise: From :meth:`sample_base` (this instance's or
-            another draw using the same ``cand_sampler``/``candidates``/``draws``
-            shape).
-        :param draws: Must match the shape ``base_noise`` was drawn at.
-        :param candidates: Must match what produced ``base_noise``.
+        :param base_noise: From :meth:`sample_base`, with the same
+            ``cand_sampler``, ``candidates`` and ``draws``.
+        :param draws: As in the base draw.
+        :param candidates: As in the base draw.
         :raises ValueError: if ``candidates`` is empty, any entry is not in
             the pool, or ``draws < 1``.
         :return: ``{candidate_name: (len(candidates), draws) tensor}``.
@@ -286,8 +217,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
             return self.partner(self.cand_sampler, candidates=candidates, base_noise=base_noise, draws=draws)
 
     def sample(self, draws: int, candidates: Sequence[str]) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-        """Both halves, drawn fresh: :meth:`sample_base` then
-        :meth:`sample_from` on its own output, under one shared ``pyro.plate``.
+        """Draw a base half and its partner under one ``pyro.plate``, as :meth:`sample_base` and :meth:`sample_from` do.
 
         :param draws: Pairs per candidate, ``draws >= 1``.
         :param candidates: The sites to put on trial, one row each.
@@ -296,7 +226,7 @@ class PairedCandidateSampler(pyro.nn.PyroModule):
         :return: ``(included, excluded)``, each ``{candidate_name:
             (len(candidates), draws) tensor}`` in
             ``cand_sampler.candidate_names`` order. Row ``i`` of every
-            tensor is ``candidates[i]``'s pair.
+            tensor is the pair for ``candidates[i]``.
         """
         _check_candidates(self.cand_sampler, candidates)
         if draws < 1:

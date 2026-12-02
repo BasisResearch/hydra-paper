@@ -29,7 +29,7 @@ class _EvaluatorMixin(_WorldRunnerMixin):
         rankings: Mapping[str, Ranking],
         task: str,
     ) -> dict[str, WalkCurve]:
-        """Patch each ordering's first k sites, nothing held, for each k in ``config.walk_grid(task)``."""
+        """Patch each ordering's first k sites, with no witnesses fixed, for each k in ``config.walk_grid(task)``."""
         grid = self.config.walk_grid(task)
         cache_path = self.cache_dir / f"walk_{task}.pt"
         walks: dict[frozenset, tuple] = {}
@@ -71,7 +71,7 @@ class _EvaluatorMixin(_WorldRunnerMixin):
         return curves
 
     def _proportion_grid(self) -> list[tuple[float, int]]:
-        """Return the faithfulness grid for this pool; see :func:`~hydra.evaluation.nie_witness._proportion_grid_for`."""
+        """Return :func:`~hydra.evaluation.nie_witness._proportion_grid_for` for this pool and config."""
         return _proportion_grid_for(len(self.candidates), self.config.faithfulness_proportions)
 
     def _complement(self, circuit: Sequence[str]) -> list[str]:
@@ -89,8 +89,8 @@ class _EvaluatorMixin(_WorldRunnerMixin):
     ) -> dict[str, FaithfulnessCurve]:
         """Keep each ordering's top k and patch every other candidate, over the proportion grid.
 
-        Patching the complement removes a share ``1 - f`` of what patching the
-        whole pool removes, so ``f`` is one minus the complement's ``margin_removed``.
+        ``f`` is one minus the ``margin_removed`` of the complement.
+
         """
         grid = self._proportion_grid()
         cache_path = self.cache_dir / f"faithful_{task}.pt"

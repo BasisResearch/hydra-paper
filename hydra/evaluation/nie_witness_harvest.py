@@ -1,8 +1,8 @@
 """Prompts and PCI construction for :class:`~hydra.evaluation.nie_witness_experiment.NieWitnessExperiment`.
 
 :class:`_HarvestMixin` turns a task name into prompt pairs of one token length,
-splits them into ranking and evaluation pairs, and wraps either part in the
-:class:`~hydra.pci.PCI` every later stage patches through.
+splits them into ranking and evaluation pairs, and builds a
+:class:`~hydra.pci.PCI` over either part. Later stages patch through that PCI.
 """
 
 from __future__ import annotations
@@ -21,8 +21,7 @@ class _HarvestMixin(_ExperimentState):
     def _prompts(self, task: str) -> Prompts:
         """Return up to ``config.n_pairs`` of a task's pairs, all at the modal token length.
 
-        ``posEND`` reads the last column of the padded batch, so a shorter
-        prompt would be read at a pad position.
+        Logs a warning if fewer than ``config.n_pairs`` pairs have that length.
 
         :raises ValueError: If no pair's two sides tokenize to the same length.
         """
@@ -90,7 +89,8 @@ class _HarvestMixin(_ExperimentState):
     def _apply_mean_ablation(self, pci: PCI) -> None:
         """Replace each candidate's alternative activations with its per-position mean over clean prompts.
 
-        Patching then mean-ablates.
+        Patching a candidate then mean-ablates it.
+
         """
         clean, alternative = pci.llm_sampler.clean(), pci.llm_sampler.alternative()
         for site in pci.candidates:

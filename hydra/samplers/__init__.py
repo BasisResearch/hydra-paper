@@ -1,4 +1,4 @@
-"""Samplers over intervention structure: which sites to patch, and with what."""
+"""Samplers of the sites to patch and of the values patched in."""
 
 from hydra.samplers.candidates import CausalCandidateSampler, one_per_world_masks
 from hydra.samplers.configurations import ConfigurationDraw, ConfigurationSampler

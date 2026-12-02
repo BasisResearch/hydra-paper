@@ -1,18 +1,10 @@
-"""Exact, non-differentiable sampling of causal-candidate subsets.
+"""Exact, non-differentiable sampling of size-``k`` candidate subsets.
 
-Backs the Monte Carlo sweep
-(:meth:`~hydra.evaluation.nie_witness_scorer._ScorerMixin._sweep`), never the
-learned search. The candidate sampler used for gradient-carrying,
-temperature-relaxed selection trained by
-:class:`~hydra.learning.junta.JuntaLearner` lives in a separate module; the
-sweep has no gradient to carry (every one of its draws sits under
-``torch.no_grad()``) and wants the pool's uniform distribution over
-k-subsets directly, not something a straight-through estimator happens to
-sample exactly at zero logits. Routing the sweep through a plain generator
-instead keeps the two paths structurally separate: this module reaches into
-no probabilistic-programming or automatic-differentiation machinery at all,
-so a change here cannot reach the learned path's gradient, and a change to
-the learned sampler cannot perturb what the sweep measures.
+The Monte Carlo sweep
+(:meth:`~hydra.evaluation.nie_witness_scorer._ScorerMixin._sweep`) uses this
+module to draw uniformly over the size-``k`` subsets of a pool, without Pyro
+or autograd. The learned search of :class:`~hydra.learning.junta.JuntaLearner`
+uses a separate, differentiable sampler.
 """
 
 from __future__ import annotations
@@ -28,12 +20,11 @@ __all__ = ["ConfigurationDraw", "ConfigurationSampler"]
 
 @dataclasses.dataclass(frozen=True)
 class ConfigurationDraw:
-    """One Monte Carlo world's suspect set.
+    r"""The set of sites patched in one Monte Carlo world.
 
-    Urbaniak et al. (2026)'s :math:`\\mathbf C` at one cardinality: a label,
-    not a differentiable object, the same role
-    :class:`~hydra.estimands.mediation.EffectSample`'s ``active`` field plays
-    for an already-sampled result.
+    It is the set :math:`\mathbf C` of Urbaniak et al. (2026) at one
+    cardinality, a label with no gradient, like the ``active`` field of
+    :class:`~hydra.estimands.mediation.EffectSample`.
 
     :param active: The sites patched in this world.
     """
@@ -42,16 +33,13 @@ class ConfigurationDraw:
 
 
 class ConfigurationSampler:
-    r"""Draws exactly-:math:`k`-sized subsets of a pool, uniformly and
-    exactly, with optional conditioning on one candidate's membership.
+    r"""Draw size-:math:`k` subsets of a pool uniformly and exactly, optionally conditioned on one candidate.
 
-    In the workshop paper's WISE notation (eq. 8-9),
-    :math:`\Gamma_k(\cdot \mid i \in \mathbf C)` and
-    :math:`\Gamma_k(\cdot \mid i \notin \mathbf C)`: Urbaniak et al. (2026)'s
-    variable selection distribution :math:`\Gamma`, restricted to a single
-    suspect pool at fixed cardinality, with no witness component (candidate
-    witness selection stays on the existing regime machinery in
-    :mod:`hydra.evaluation.nie_witness_worldrunner`; nothing here draws one).
+    Conditioned draws follow :math:`\Gamma_k(\cdot \mid i \in \mathbf C)` or
+    :math:`\Gamma_k(\cdot \mid i \notin \mathbf C)`, the variable selection
+    distribution :math:`\Gamma` of Urbaniak et al. (2026) restricted to one pool
+    at fixed cardinality. The sampler draws no witnesses;
+    :mod:`hydra.evaluation.nie_witness_worldrunner` selects those.
 
     :param pool: The candidate pool to draw from. Non-empty, no duplicates.
     :param k: Subset size, ``0 < k <= len(pool)``.
@@ -82,21 +70,18 @@ class ConfigurationSampler:
 
         :param n: Number of draws, ``n >= 1``.
         :param condition: ``"none"`` draws uniformly over every size-``k``
-            subset of the pool. ``"include"``/``"exclude"`` restrict to
-            subsets that do/don't contain ``candidate``, uniform within that
-            restriction: :math:`\Gamma_k(\cdot \mid i \in \mathbf C)` and
+            subset of the pool. ``"include"`` and ``"exclude"`` draw uniformly over
+            the subsets that do or do not contain ``candidate``, following
+            :math:`\Gamma_k(\cdot \mid i \in \mathbf C)` and
             :math:`\Gamma_k(\cdot \mid i \notin \mathbf C)` respectively.
-        :param candidate: Required, and must be a member of ``pool``, when
-            ``condition`` is ``"include"`` or ``"exclude"``. Ignored
-            otherwise.
-        :param generator: Reused across calls for shared or reproducible
-            randomness; the default global generator otherwise, matching
-            ``torch.manual_seed``-based seeding elsewhere in this codebase.
+        :param candidate: A member of ``pool``. Required if ``condition`` is
+            ``"include"`` or ``"exclude"``, ignored otherwise.
+        :param generator: Source of randomness. Reuse one across calls for shared
+            or reproducible draws. ``None`` uses the global generator, seeded by
+            ``torch.manual_seed``.
         :raises ValueError: if ``n < 1``; if ``candidate`` is missing or not
-            in ``pool`` for a conditioned draw; if ``condition="exclude"``
-            and ``k`` already claims the whole pool once ``candidate`` is set
-            aside (``k > len(pool) - 1``, impossible to satisfy without
-            ``candidate``).
+            in ``pool`` for a conditioned draw; or if ``condition="exclude"``
+            and ``k > len(pool) - 1``.
         :return: ``n`` draws, each a subset of exactly ``k`` sites.
         """
         if n < 1:

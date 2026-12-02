@@ -22,11 +22,11 @@ class ToyAttention(nn.Module):
 
     ``c_attn`` fuses q/k/v (head-separable on ``:out``, ``qkv`` layout). The
     input to ``c_proj`` is the concatenated per-head context (head-separable on
-    ``:in``, contiguous). ``c_proj``'s output mixes heads and is not
+    ``:in``, contiguous). The output of ``c_proj`` mixes heads and is not
     head-separable.
 
-    Reshapes and transposes use negative dims only, so it accepts a ChiRho world
-    dim prepended mid-stack.
+    Reshapes and transposes use only negative dims, and the module accepts a
+    ChiRho world dim added mid-stack.
     """
 
     def __init__(self, embed_dim: int = 32, num_heads: int = 4) -> None:
@@ -53,8 +53,7 @@ class ToyAttention(nn.Module):
 
 
 class ToyMLP(nn.Module):
-    """A two-layer MLP. Its ``c_proj`` shares attention's name but is not
-    split into heads, since ``ToyMLP`` is absent from the registry."""
+    """Two-layer ReLU MLP. It is not in the head registry, and its ``c_proj`` is not split into heads."""
 
     def __init__(self, embed_dim: int = 32, hidden: int = 64) -> None:
         super().__init__()
@@ -165,14 +164,13 @@ class ToyTokenizer:
 
 
 class ToyLM(nn.Module):
-    """:class:`ToyGPT` with an embedding and an LM head, taking
-    ``(input_ids, attention_mask)`` like a HuggingFace causal LM.
+    """:class:`ToyGPT` with an embedding and an LM head, called with ``(input_ids, attention_mask)``.
 
-    Attention is bidirectional and ``attention_mask`` is ignored, so use it to
-    test plumbing only.
+    Attention is bidirectional and ``attention_mask`` is ignored. Use it only to
+    test plumbing.
 
-    Blocks are addressable as ``transformer.blocks.{i}.attn.c_proj`` and logits
-    as ``"lm_head:out"``, the same site names as ``GPT2LMHeadModel``.
+    Blocks are addressable as ``transformer.blocks.{i}.attn.c_proj``, and logits
+    as ``"lm_head:out"`` as in ``GPT2LMHeadModel``.
     """
 
     def __init__(

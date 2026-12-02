@@ -1,16 +1,17 @@
-"""Faithfulness of a circuit, and the two areas Mueller et al. (2025) read off it.
+"""Faithfulness of a circuit, and the two areas under the faithfulness curve from Mueller et al. (2025).
 
 For a circuit ``C`` drawn from a computation graph ``N``,
 
     f(C) = [m(C) - m(0)] / [m(N) - m(0)]
 
-where ``m(C)`` scores the model with every component outside ``C`` ablated,
-``m(0)`` ablates all of them and ``m(N)`` ablates none. The ratio is invariant
-to an affine rescaling of ``m``, so any consistent logit difference works.
+``m(C)`` is the score of the model with every component outside ``C``
+ablated, ``m(0)`` the score with all components ablated and ``m(N)`` the
+score with none ablated. The ratio is invariant to an affine rescaling of
+``m``, and any consistent logit difference can serve as ``m``.
 
-``f`` over a ladder of circuit sizes is a curve. The area under it is the
-circuit performance ratio (CPR, higher is better). The area between it and 1
-is the circuit-model distance (CMD, 0 is best).
+Evaluating ``f`` over a ladder of circuit sizes gives a curve. The area under
+the curve is the circuit performance ratio (CPR, higher is better), and the
+area between the curve and 1 is the circuit-model distance (CMD, 0 is best).
 """
 
 from collections.abc import Sequence
@@ -42,7 +43,7 @@ def circuit_performance_ratio(curve: torch.Tensor, k_proportions: Sequence[float
 def circuit_model_distance(curve: torch.Tensor, k_proportions: Sequence[float] = K_PROPORTIONS) -> float:
     """Area between the faithfulness curve and 1, by the trapezoidal rule.
 
-    Overshoot counts the same as shortfall.
+    Overshoot and shortfall count equally.
 
     :param curve: ``f`` at each proportion, in the same order.
     :param k_proportions: Shares of the graph the curve was measured at.

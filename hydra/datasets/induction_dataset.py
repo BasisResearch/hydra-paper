@@ -57,8 +57,8 @@ def _gen_records(n: int, seq_len: int, words: list[str], seed: int) -> list[dict
 class InductionDataset(PatchDataset):
     """One side, clean or alternative, of a paired induction dataset.
 
-    Sentences start with a space, so every word is one token and the two sides
-    are token-aligned.
+    Sentences start with a space. Every word is then one token, and the two
+    sides are token-aligned.
 
     :param records: Dicts with keys ``body`` (list of words), ``clean_answer``,
         ``patch_answer``.

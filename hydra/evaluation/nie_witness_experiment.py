@@ -1,7 +1,7 @@
-"""The NIE witness experiment: rank a model's heads on one task, then walk each ranking.
+"""The NIE witness experiment and its command-line entry point.
 
-:class:`NieWitnessExperiment` composes the harvest, scorer and evaluator mixins
-and draws figures through :mod:`~hydra.evaluation.nie_witness_figures`.
+:class:`NieWitnessExperiment` ranks a model's heads on one task and walks each
+ranking. Subclasses draw figures by overriding :meth:`NieWitnessExperiment._figures`.
 :func:`run_cli` runs one configuration from a command line.
 
 Example::
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -46,30 +45,25 @@ from hydra.evaluation.nie_witness import (
     resolve_sites,
 )
 from hydra.evaluation.nie_witness_evaluator import _EvaluatorMixin
-from hydra.evaluation.nie_witness_figures import FigureContext, draw_figures
 from hydra.evaluation.nie_witness_harvest import _HarvestMixin
 from hydra.evaluation.nie_witness_scorer import _ScorerMixin
 
 __all__ = ["NieWitnessExperiment", "run_cli"]
 
-# Short model names for figure filenames; other models use _squash.
-MODEL_SLUG = {"gpt2": "gpt2", "Qwen/Qwen3-1.7B-Base": "qwen17b"}
-
 
 class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
     """Rank heads on one task by every method, then walk each ordering on that task and the controls.
 
-    Each stage caches its artifact under ``<root>/<slug>/cache`` and loads it
-    when present, so a killed run resumes at the first missing stage.
+    Each stage caches its output under ``<root>/<slug>/cache`` and loads it if
+    present. An interrupted run resumes at the first missing stage. A run with
     ``config.smoke`` reads and writes no cache.
 
-    The stages come from mixins:
-    :mod:`~hydra.evaluation.nie_witness_harvest` (prompts and PCI),
-    :mod:`~hydra.evaluation.nie_witness_scorer` (rankings),
-    :mod:`~hydra.evaluation.nie_witness_evaluator` (walks and faithfulness),
-    both built on :mod:`~hydra.evaluation.nie_witness_worldrunner`. Every
-    stage method is on ``self``, so monkeypatching one on this class reaches
-    every caller. Figures are drawn by :meth:`_figures`.
+    The stages come from the mixins in :mod:`~hydra.evaluation.nie_witness_harvest`
+    (prompts and PCI), :mod:`~hydra.evaluation.nie_witness_scorer` (rankings) and
+    :mod:`~hydra.evaluation.nie_witness_evaluator` (walks and faithfulness). The
+    last two build on :mod:`~hydra.evaluation.nie_witness_worldrunner`. A stage
+    method monkeypatched on this class applies to every caller. A subclass
+    draws figures by overriding :meth:`_figures`.
     """
 
     def __init__(self, config: NieWitnessConfig) -> None:
@@ -77,10 +71,6 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
         self.sites = resolve_sites(config.model_name)
         self.run_dir = Path(config.root) / config.slug
         self.cache_dir = self.run_dir / "cache"
-        self.figure_dir = self.run_dir / "figures"
-        # "<root>-<model>-<task>_": everything before the first underscore names the run.
-        model = MODEL_SLUG.get(config.model_name, _squash(config.model_name))
-        self.figure_prefix = f"{_squash(Path(config.root).name)}-{model}-{_squash(config.task)}_"
         self.device = torch.device(config.device) if config.device else _default_device()
         self.tokenizer = AutoTokenizer.from_pretrained(config.model_name)
         self.tokenizer.pad_token = self.tokenizer.eos_token
@@ -106,8 +96,8 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
     def _cached(self, name: str, build: Callable[..., Any]) -> Any:
         """Load ``name`` from the cache, or build it and write it there.
 
-        The build time goes to ``cache/timings.json``, so a resumed run reports
-        each stage's original cost.
+        Records the build time in ``cache/timings.json``. With ``config.smoke``
+        it always builds and writes nothing.
         """
         if self.config.smoke:
             start = time.perf_counter()
@@ -153,7 +143,7 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
     # -- orchestration -----------------------------------------------------
 
     def run(self) -> NieWitnessResult:
-        """Rank, walk, draw figures and, outside smoke mode, save ``result.pt``."""
+        """Rank, walk, call :meth:`_figures` and, outside smoke mode, save ``result.pt``."""
         started = time.perf_counter()
         logger.info("run {} on {}", self.config.slug, self.device)
         prompts = self._prompts(self.config.task)
@@ -266,52 +256,58 @@ class NieWitnessExperiment(_HarvestMixin, _ScorerMixin, _EvaluatorMixin):
             )
         return result
 
-    # -- figures (see hydra.evaluation.nie_witness_figures) -----------------
+    # -- figures -----------------------------------------------------------
 
     def redraw(self) -> NieWitnessResult:
-        """Redraw every figure from the saved ``result.pt``, with no forward pass.
+        """Call :meth:`_figures` on the saved ``result.pt``, with no forward pass.
 
-        If the saved configuration differs from ``self.config``, the figures use
-        the saved one and a warning says so.
+        If the saved configuration differs from ``self.config``, it draws under
+        the saved one and logs a warning. It writes the figures and ``result.pt``
+        to ``self.run_dir``, even if the run moved after it was saved.
         """
         result = NieWitnessResult.load(self.run_dir)
+        result.run_dir = self.run_dir
+
+        def here(config: NieWitnessConfig) -> NieWitnessConfig:
+            return replace(config, root=self.run_dir.parent, name=self.run_dir.name)
+
         drawer = self
-        if result.config != self.config:
+        if here(result.config) != here(self.config):
             logger.warning(
                 "{}: the saved run used a different configuration, so the figures are drawn under it; "
                 "rerun to pick up the change",
                 self.config.slug,
             )
-            drawer = NieWitnessExperiment(result.config)
+            drawer = type(self)(here(result.config))
         result.figures = drawer._figures(result)
         result.save()
         return result
 
     def _figures(self, result: NieWitnessResult) -> dict[str, Path]:
-        """Draw every figure with :func:`~hydra.evaluation.nie_witness_figures.draw_figures`.
+        """Return no figures. Subclasses override this to draw figures under ``self.run_dir``.
 
         :returns: Figure name to file path.
         """
-        ctx = FigureContext(
-            config=self.config,
-            sites=self.sites,
-            figure_dir=self.figure_dir,
-            figure_prefix=self.figure_prefix,
-            device=self.device,
-        )
-        return draw_figures(ctx, result)
+        return {}
 
 
-def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, description: str | None = None) -> int:
+def run_cli(
+    config: NieWitnessConfig,
+    argv: Sequence[str] | None = None,
+    description: str | None = None,
+    experiment: type[NieWitnessExperiment] = NieWitnessExperiment,
+) -> int:
     """Run one configuration from a command line and print each ordering's scores and cost.
 
     Flags: ``--refresh PREFIX...``, ``--redraw``, ``--smoke``, ``--log-level``.
 
-    Example: a script ends with ``sys.exit(run_cli(CONFIG, description=__doc__))``.
+    Example: end a script with ``sys.exit(run_cli(CONFIG, description=__doc__))``.
+
 
     :param config: What to run. ``--refresh`` and ``--smoke`` override it.
     :param argv: Arguments to parse. ``None`` reads ``sys.argv``.
     :param description: Help text, usually the calling script's ``__doc__``.
+    :param experiment: The class to run, such as a subclass that draws figures.
     :returns: The exit code, 0.
     """
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -322,7 +318,7 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
         metavar="PREFIX",
         help="cache prefixes to recompute: sweep, grid, eap, wasserstein, junta, walk, faithful",
     )
-    parser.add_argument("--redraw", action="store_true", help="redraw figures from the saved result and exit")
+    parser.add_argument("--redraw", action="store_true", help="redraw figures from the saved result, then report")
     parser.add_argument(
         "--smoke",
         action="store_true",
@@ -334,8 +330,8 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
     configure_logging(args.log_level)
     if args.smoke:
         config = config.to_smoke()
-    experiment = NieWitnessExperiment(replace(config, refresh=tuple(args.refresh)))
-    result = experiment.redraw() if args.redraw else experiment.run()
+    runner = experiment(replace(config, refresh=tuple(args.refresh)))
+    result = runner.redraw() if args.redraw else runner.run()
 
     # every column reads CNR on margin_removed, which has headroom on every task
     def score(task: str, label: str) -> float:
@@ -376,8 +372,3 @@ def run_cli(config: NieWitnessConfig, argv: Sequence[str] | None = None, descrip
 def _default_device() -> torch.device:
     """Return CUDA if available, else CPU."""
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-
-def _squash(text: str) -> str:
-    """Return the lowercase alphanumerics of ``text`` run together, so it holds no separator."""
-    return "".join(re.findall(r"[a-z0-9]+", text.lower()))

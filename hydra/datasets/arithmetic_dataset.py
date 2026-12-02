@@ -10,14 +10,14 @@ Seven counterfactual types::
     ones_carry   : ones-place carry/borrow toggled
     tens_carry   : tens-place carry/borrow toggled
 
-Each record pairs a clean prompt with an alternative prompt changed as the
-counterfactual type says::
+Each record pairs a clean prompt with an alternative prompt changed by the
+counterfactual type::
 
     clean_prefix:  "Q: How much is 27 plus 64? A:"  ->  clean_answer:  " 91"
     patch_prefix:  "Q: How much is 72 plus 37? A:"  ->  patch_answer:  " 109"
 
-:func:`make_arithmetic_dataset` returns ``(clean, alternative)``, which
-:class:`~hydra.pci.PCI` takes as ``i_s`` / ``i_n``.
+:func:`make_arithmetic_dataset` returns ``(clean, alternative)``, to pass to
+:class:`~hydra.pci.PCI` as ``i_s`` / ``i_n``.
 """
 
 from __future__ import annotations
@@ -71,9 +71,8 @@ class ArithmeticDataset(PatchDataset):
         ``"alternative"`` selects ``patch_prefix`` / ``patch_answer``.
     :param tokenizer: HuggingFace tokenizer; fetches GPT-2 if ``None``.
     :param prepend_bos: Prepend the tokenizer's BOS token to every sentence.
-    :param space_in_prompt: Move the answer's leading whitespace onto the end of
-        the prefix, so the answer is bare digits. See
-        :func:`make_arithmetic_dataset` for which tokenizers want it.
+    :param space_in_prompt: Move the answer's leading whitespace to the end of
+        the prefix. See :func:`make_arithmetic_dataset`.
     """
 
     def __init__(
@@ -142,7 +141,7 @@ def make_arithmetic_dataset(
 ) -> tuple[ArithmeticDataset, ArithmeticDataset]:
     """A paired arithmetic dataset as ``(clean, alternative)``, matched by index.
 
-    Records whose two sides share an answer are dropped.
+    Drops records whose two sides share an answer.
 
     :param operation: ``"addition"`` or ``"subtraction"``.
     :param counterfactual: Counterfactual type: ``"random"``, ``"ones_op1"``,
@@ -158,9 +157,8 @@ def make_arithmetic_dataset(
     :param answer_digits: Keep only records where both answers have exactly
         this many digits; ``None`` keeps every width.
     :param space_in_prompt: Move the separating space from the answer to the end
-        of the prompt, so the answer is bare digits. ``False`` for GPT-2, which
-        encodes ``" 91"`` as one token; ``True`` for digit-splitting tokenizers
-        (Qwen, Gemma).
+        of the prompt. Use ``False`` for GPT-2 and ``True`` for tokenizers that
+        split digits (Qwen, Gemma).
     :param seed: Seed for the shuffle applied before subsampling with ``n``.
     :raises ValueError: if ``operation``, ``counterfactual``, or ``split``
         is not recognised, or if ``answer_digits`` or ``filter_single_token``

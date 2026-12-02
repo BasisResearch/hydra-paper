@@ -301,7 +301,7 @@ def _get_idx_dict(prompts, tokenizer, toks, prepend_bos=False, abc=False):
 class IOIDataset(PatchDataset):
     """Tokenized prompts plus ``word_idx``, the token position of each role.
 
-    ``word_idx`` holds ``end``, ``starts``, ``punct`` and one entry per name
+    ``word_idx`` has keys ``end``, ``starts``, ``punct`` and one per name
     role (``IO``, ``S``, and either ``S2`` or ``C``), each with ``-1``/``+1``
     neighbours. Slicing returns another ``IOIDataset`` over the sliced prompts.
     """
@@ -353,10 +353,11 @@ class IOIDataset(PatchDataset):
 
 
 def make_ioi_dataset(N=500, tokenizer=None, prepend_bos=False, template=None, seed=None):
-    """``(clean, alternative)``: IOI prompts over ``NAMES_STAR``, ABC prompts over ``NAMES_PRIME``.
+    """IOI prompts over ``NAMES_STAR`` and ABC prompts over ``NAMES_PRIME``, as ``(clean, alternative)``.
 
-    The name lists are disjoint. One random template fills every prompt in
-    both; pass ``template`` to fix it and ``seed`` to make the names reproducible.
+    The name lists are disjoint. Every prompt in both uses one template, chosen
+    at random if ``template`` is ``None``. ``seed`` seeds Python's global
+    ``random`` module, making the names reproducible.
     """
     if seed is not None:
         random.seed(seed)

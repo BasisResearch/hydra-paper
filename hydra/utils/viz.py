@@ -1,8 +1,8 @@
 """Plotting helpers for a :func:`~hydra.graph.build_causal_graph` graph.
 
-The graph is its own transitive closure. :func:`draw_graph` takes its
-:func:`networkx.transitive_reduction` for layout and edges, and the original
-for the node and edge metadata the reduction drops.
+The graph is its own transitive closure. :func:`draw_graph` draws its
+:func:`networkx.transitive_reduction`. The reduction drops node and edge
+metadata, so :func:`draw_graph` also takes the original graph.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def draw_graph(
     :param title: Axes title.
     :param figsize: Passed to ``plt.subplots`` when ``ax`` is not given.
     :param highlight: Node names to outline (e.g. a candidate pool).
-    :param ax: Draw onto this axes instead of creating a new figure.
+    :param ax: Axes to draw on. If ``None``, a new figure is created.
     :returns: The axes drawn on.
     """
     highlight = set(highlight)

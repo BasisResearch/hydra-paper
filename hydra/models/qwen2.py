@@ -1,7 +1,7 @@
 """Rank-agnostic Qwen2ForCausalLM for inputs with ChiRho world dimensions.
 
 Same three patches as :mod:`hydra.models.llama`. ``Qwen2Model.forward`` also
-calls ``create_sliding_window_causal_mask``, which is wrapped too.
+calls ``create_sliding_window_causal_mask``, and the backbone patch wraps it too.
 
 Usage::
 

@@ -1,4 +1,4 @@
-"""Tokenize paired prompts into the tensor inputs LLMSampler expects."""
+"""Tokenize paired prompts into tensor inputs for LLMSampler."""
 
 from __future__ import annotations
 
@@ -8,19 +8,20 @@ import torch
 
 
 class PromptEncoder:
-    """Tokenizes paired factual/alternative prompts into ``enc_s``,
-    ``enc_n``, and ``target_ids`` for
-    :class:`~hydra.samplers.llm.LLMSampler`.
+    """Tokenize paired factual and alternative prompts for :class:`~hydra.samplers.llm.LLMSampler`.
 
-    All input strings must already be stripped of the answer token.
+    The encoder produces ``enc_s``, ``enc_n`` and ``target_ids``. Prompts must
+    not include the answer token.
 
     :param i_s: Factual prompt strings.
     :param i_n: Alternative prompt strings, same length as ``i_s``.
     :param target_tokens: Token strings whose logits are tracked, one row
-        per ``i_s``/``i_n`` pair.
+        per ``i_s``/``i_n`` pair, all rows of equal length.
     :param tokenizer: HuggingFace tokenizer.
-    :param device: Where to put the encodings. Must match the model that
-        consumes them; ``None`` leaves them wherever the tokenizer built them.
+    :param device: Device for the encodings, matching the model that reads
+        them. ``None`` leaves them on the device the tokenizer used.
+    :raises ValueError: if ``target_tokens`` is a flat sequence of strings or
+        its rows differ in length.
     """
 
     def __init__(

@@ -1,4 +1,4 @@
-"""Causal estimands scored from PCI's sampling machinery."""
+"""Causal estimands computed from samples drawn by :class:`~hydra.pci.PCI`."""
 
 from hydra.estimands.mediation import (
     CausalImpact,

@@ -4,7 +4,7 @@ import torch
 
 
 def default_device() -> torch.device:
-    """cuda if available, then mps, then cpu."""
+    """Return cuda if available, else mps, else cpu."""
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():

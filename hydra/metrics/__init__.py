@@ -1,4 +1,4 @@
-"""Scores of a circuit's behaviour."""
+"""Circuit faithfulness metrics."""
 
 from hydra.metrics.faithfulness import K_PROPORTIONS, circuit_model_distance, circuit_performance_ratio
 

@@ -2,7 +2,7 @@
 
 Under a ChiRho counterfactual a site's value gains world dims on the left,
 e.g. ``[World, B, S, H]`` for a ``[B, S, H]`` activation. Stock attention,
-backbone and LM-head code index fixed axes and break on that. The Llama,
+backbone and LM-head code index fixed axes and fail on such inputs. The Llama,
 Qwen2, Qwen3 and Gemma-2 modules build their patches from
 :func:`make_llama_family_rank_agnostic`. GPT-2 uses the LM-head patch and the
 helpers at the end of this file.
@@ -20,11 +20,9 @@ from transformers.cache_utils import Cache
 
 
 def _repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
-    """GQA key/value expansion using negative-index axes for any-rank tensors.
+    """Repeat each key/value head for GQA, for tensors of any rank.
 
-    ``transformers``' ``repeat_kv`` unpacks exactly four axes; leading
-    world/plate dims break this assumption.  Negative-index reshape and expand
-    handle ``[..., kv_heads, S, head_dim]`` tensors of any rank.
+    ``repeat_kv`` in ``transformers`` accepts only rank 4.
 
     :param hidden_states: Key or value states, ``[..., kv_heads, S, head_dim]``.
     :param n_rep: Number of times to repeat each KV head.
@@ -48,15 +46,10 @@ def eager_attention_forward(
     dropout: float = 0.0,
     softcap: float | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Eager attention that broadcasts arbitrary leading (world) dimensions.
+    """Eager attention for inputs with any number of leading world/plate dims.
 
-    All axis operations use negative indices (``key.transpose(-1, -2)`` and
-    ``attn_output.transpose(-3, -2)``), so they are invariant to the number of
-    leading world/plate dims.  GQA expansion uses :func:`_repeat_kv`, which
-    reshapes via negative axes for any rank.
-
-    ``softcap`` is forwarded from Gemma2's ``attn_logit_softcapping`` config
-    value; ``None`` (Llama, Qwen2) skips the tanh gate entirely.
+    Every axis operation uses negative indices. GQA expansion uses
+    :func:`_repeat_kv`.
 
     :param module: The calling attention module (for ``num_key_value_groups``
         and training / dropout).
@@ -66,7 +59,8 @@ def eager_attention_forward(
     :param attention_mask: Additive bias mask or ``None``.
     :param scaling: Factor applied to the attention scores.
     :param dropout: Attention dropout probability (training only).
-    :param softcap: Gemma2 attention-logit soft-cap value, or ``None``.
+    :param softcap: Gemma2 ``attn_logit_softcapping``, or ``None`` (Llama,
+        Qwen2) to skip the tanh cap.
     :returns: ``(attn_output, attn_weights)`` with output transposed back to
         ``[..., S, n_heads, head_dim]``.
     """
@@ -91,10 +85,9 @@ def eager_attention_forward(
 
 
 class _RankAgnosticAttentionHost(Protocol):
-    """The attributes :class:`RankAgnosticAttentionMixin` reads from ``self``, for mypy.
+    """Attributes :class:`RankAgnosticAttentionMixin` reads from ``self``, declared for mypy.
 
-    At runtime they come from the stock attention class the mixin is combined
-    with. Declaring them on the mixin would clash with that class's own types.
+    At runtime the stock attention class combined with the mixin provides them.
     """
 
     head_dim: int
@@ -115,24 +108,19 @@ class _RankAgnosticAttentionHost(Protocol):
 
 
 class RankAgnosticAttentionMixin:
-    """Shared ``forward`` for rank-agnostic Llama-family attention variants.
+    """Shared ``forward`` for rank-agnostic Llama-family attention.
 
-    ``RankAgnosticLlamaAttention``, ``RankAgnosticQwen2Attention``,
-    ``RankAgnosticQwen3Attention`` and ``RankAgnosticGemma2Attention`` run the identical q/k/v-projection,
-    rotary-embedding, cache-update, and eager-attention sequence; they differ
-    only in which module's ``apply_rotary_pos_emb`` applies the rotary
-    embedding, and in whether ``q_norm``/``k_norm`` normalise the query/key
-    head views first (Qwen3 only). A concrete subclass mixes this in ahead of
-    the stock attention class it replaces and sets two class attributes:
+    The Llama, Qwen2, Qwen3 and Gemma-2 variants differ only in their rotary
+    function and in whether ``q_norm``/``k_norm`` normalize the query/key head
+    views (Qwen3 only). A subclass mixes this in ahead of the stock attention
+    class and sets two class attributes:
 
-    * ``_apply_rotary_pos_emb``: the architecture's rotary function,
-      wrapped in ``staticmethod`` so it isn't bound to ``self``.
+    * ``_apply_rotary_pos_emb``: the architecture's ``apply_rotary_pos_emb``,
+      wrapped in ``staticmethod``.
     * ``_qk_norm``: ``True`` to run ``self.q_norm``/``self.k_norm`` on the
-      query/key head views before the transpose (Qwen3); ``False`` (the
-      default) everywhere else.
+      query/key head views before the transpose (Qwen3). Defaults to ``False``.
 
-    Weight-compatible with the stock module it's mixed with: same
-    parameters, same ``state_dict``.
+    Parameters and ``state_dict`` match the stock module.
     """
 
     _qk_norm: ClassVar[bool] = False
@@ -191,18 +179,16 @@ class RankAgnosticAttentionMixin:
 
 
 def world_safe_causal_mask_wrapper(orig_fn: Callable) -> Callable:
-    """Wrap a ``create_causal_mask``-style function for rank-safety.
+    """Wrap a ``create_causal_mask``-style function to accept leading world dims.
 
-    Stock implementations read ``inputs_embeds.shape[0]`` (batch) and
-    ``inputs_embeds.shape[1]`` (seq) off fixed axes.  Under a ChiRho world
-    dim both are wrong.  When world dims are present this wrapper builds the
-    mask from a batch-1, rank-3 proxy so it comes out ``(1, 1, S, S)`` and
-    broadcasts cleanly over any leading dims.  Rank-3 inputs fall straight
-    through to the original, so ordinary padding masks are untouched.
+    Stock implementations read batch and sequence length from
+    ``inputs_embeds.shape[0]`` and ``shape[1]``. If ``inputs_embeds`` has world
+    dims, the wrapper builds the mask from a batch-1, rank-3 proxy. The mask
+    then has shape ``(1, 1, S, S)`` and broadcasts over any leading dims. Rank-3
+    inputs go to the original function unchanged.
 
-    Assumes identical ``attention_mask`` padding across all prompts in the
-    batch. A mismatched batch raises ``ValueError`` instead of silently
-    applying one prompt's mask to every other.
+    Under world dims every prompt in the batch must have the same
+    ``attention_mask`` padding.
 
     :param orig_fn: The original ``create_causal_mask`` (or
         ``create_sliding_window_causal_mask``) to wrap.
@@ -234,20 +220,19 @@ def world_safe_causal_mask_wrapper(orig_fn: Callable) -> Callable:
 
 
 def compute_world_safe_position_ids(args: tuple[object, ...], kwargs: dict[str, object]) -> torch.Tensor | None:
-    """Derive ``position_ids`` that stay correct under a leading world dim.
+    """Return ``position_ids`` that stay correct under a leading world dim.
 
-    Stock backbones compute ``position_ids = torch.arange(inputs_embeds.shape[1])``,
-    reading the sequence length off a fixed axis. Under a ChiRho world dim that
-    axis is a world or plate dim, not sequence, so every token would get
-    position 0's embedding. This derives the length from ``input_ids`` (always
-    world-free, shape ``[B, S]``) or, failing that, ``inputs_embeds``'s ``-2``
-    axis, and offsets by the KV cache's current length for incremental decoding.
+    Stock backbones use ``torch.arange(inputs_embeds.shape[1])``, and under a
+    world dim axis 1 is not the sequence axis. This takes the length from
+    ``input_ids`` (world-free, ``[B, S]``), or else from axis ``-2`` of
+    ``inputs_embeds``, and offsets it by the current KV cache length.
 
-    :param args: Positional arguments passed to the wrapped ``forward``
+    :param args: Positional arguments of the wrapped ``forward``
         (``input_ids`` may be ``args[0]``).
-    :param kwargs: Keyword arguments passed to the wrapped ``forward``.
-    :returns: A ``(1, S)`` position_ids tensor, or ``None`` if ``position_ids``
-        was already supplied by the caller, or no tensor source is available.
+    :param kwargs: Keyword arguments of the wrapped ``forward``.
+    :returns: A ``(1, S)`` tensor, or ``None`` if the caller passed
+        ``position_ids`` or neither ``input_ids`` nor ``inputs_embeds`` is a
+        tensor.
     """
     if kwargs.get("position_ids") is not None:
         return None
@@ -263,21 +248,16 @@ def compute_world_safe_position_ids(args: tuple[object, ...], kwargs: dict[str, 
 
 
 def install_world_safe_lm_head_forward(causal_lm: nn.Module, backbone_attr: str = "model") -> None:
-    """Patch a ``*ForCausalLM`` so its ``lm_head`` slice uses an ellipsis index.
+    """Patch a ``*ForCausalLM`` to slice ``hidden_states`` with an ellipsis before ``lm_head``. Idempotent.
 
-    Stock implementations slice ``hidden_states[:, slice_indices, :]`` before
-    ``self.lm_head``, an absolute axis-1 index that misfires under a ChiRho
-    world dim by landing on the batch axis.  This installs a forward-pre-hook
-    on ``lm_head`` that rewrites the incoming argument to
-    ``hidden_states[..., slice_indices, :]`` whenever world dims are detected.
+    Stock implementations slice ``hidden_states[:, slice_indices, :]``, and
+    under a world dim axis 1 is the batch axis. On each call the patched
+    ``forward`` hooks the backbone to capture ``last_hidden_state`` and hooks
+    ``lm_head`` to receive ``hidden_states[..., slice_indices, :]`` if world
+    dims are present. Both hooks are removed when the call returns.
 
-    A forward hook on ``getattr(causal_lm, backbone_attr)`` captures the
-    backbone's ``last_hidden_state`` so the pre-hook can access it; both hooks
-    are registered fresh on each call and removed in a ``finally`` block,
-    avoiding persistent shared state across unrelated calls.
-
-    Requires the backbone's own world-safe forward (position_ids, causal mask)
-    to already be installed.  Idempotent.
+    Requires the world-safe backbone forward (``position_ids``, causal mask)
+    to be installed already.
 
     :param causal_lm: A ``*ForCausalLM`` instance whose backbone is at
         ``getattr(causal_lm, backbone_attr)``.
@@ -330,18 +310,12 @@ def install_world_safe_lm_head_forward(causal_lm: nn.Module, backbone_attr: str 
 
 
 def _force_eager_attention(model: nn.Module) -> None:
-    """Force every reachable submodule's ``config._attn_implementation`` to eager.
+    """Set ``config._attn_implementation`` to ``"eager"`` on ``model`` and every submodule with a config.
 
-    ``from_pretrained`` defaults these architectures to SDPA, under which
-    ``create_causal_mask`` returns ``None`` (SDPA applies causality internally
-    through ``is_causal``). :func:`eager_attention_forward` has no such
-    fallback, so without this it would receive no mask and silently attend
-    across future tokens. Under eager the explicit additive mask is built and
-    the patched model matches the stock one to kernel noise.
-
-    Submodules commonly share one config object, and ``model.modules()``
-    yields the top-level model too, so this reaches every config reachable
-    from ``model``.
+    Under SDPA, the default of ``from_pretrained``, ``create_causal_mask``
+    returns ``None``, and :func:`eager_attention_forward` would then attend to
+    future tokens. Under eager the patched model matches the stock one to
+    kernel noise.
 
     :param model: A causal-LM model (or any module containing one).
     """
@@ -360,11 +334,10 @@ def _replace_attention_module(
 ) -> None:
     """Replace ``child`` with a ``new_cls`` built from its config and loaded with its weights.
 
-    The construction runs under ``fork_rng``, so the random init of the new
-    module, which ``load_state_dict`` then overwrites, does not advance the
-    caller's random number generator.
+    Construction runs under ``fork_rng`` and does not advance the caller's
+    random number generator.
 
-    :param module: Parent module whose child attribute is being replaced.
+    :param module: Parent of ``child``.
     :param name: Attribute name of ``child`` on ``module``.
     :param child: The stock attention module being replaced; must expose
         ``.config`` and be constructible as ``new_cls(child.config, **ctor_kwargs)``.
@@ -384,12 +357,10 @@ def _replace_attention_module(
 def install_world_safe_backbone_forward(backbone: nn.Module, hf_module: ModuleType, mask_fns: tuple[str, ...]) -> None:
     """Patch the ``forward`` of a backbone such as ``LlamaModel`` to accept leading world dims. Idempotent.
 
-    The stock forward reads two values off fixed axes. It computes
-    ``position_ids`` from ``inputs_embeds.shape[1]``; the patch passes
-    ``position_ids`` from :func:`compute_world_safe_position_ids`. It builds the
-    causal mask with functions such as ``create_causal_mask`` from
-    ``hf_module``; for each call the patch wraps every function named in
-    ``mask_fns`` with :func:`world_safe_causal_mask_wrapper`.
+    The patched forward passes ``position_ids`` from
+    :func:`compute_world_safe_position_ids`. For each call it wraps every
+    function in ``hf_module`` named in ``mask_fns`` with
+    :func:`world_safe_causal_mask_wrapper`.
 
     :param backbone: The backbone to patch in place.
     :param hf_module: The ``transformers`` module that defines the backbone,

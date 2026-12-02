@@ -12,8 +12,8 @@ whose start year is ``XX01``::
 The data is ``data/greater-than/gpt2.csv`` from ``hannamw/eap-ig-faithfulness``,
 filtered so every year is two GPT-2 tokens ``[XX][YY]``.
 
-:func:`make_greater_than_dataset` returns ``(clean, alternative)``, which
-:class:`~hydra.pci.PCI` takes as ``i_s`` / ``i_n``.
+:func:`make_greater_than_dataset` returns ``(clean, alternative)``, to pass to
+:class:`~hydra.pci.PCI` as ``i_s`` / ``i_n``.
 """
 
 from __future__ import annotations
