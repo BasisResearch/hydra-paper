@@ -77,6 +77,7 @@ def test_relaxed_mask_sums_to_k_and_is_not_binary() -> None:
     with poutine.trace() as tr:
         soft_topk("s", torch.randn(10), 3)
     relaxed = tr.trace.nodes["s_relaxed"]["value"]
+    assert relaxed is not None
     torch.testing.assert_close(relaxed.sum(-1), torch.tensor(3.0))
     assert not set(relaxed.unique().tolist()) <= {0.0, 1.0}
 
@@ -415,6 +416,7 @@ def test_varying_k_relaxed_rows_sum_to_their_own_k() -> None:
     with poutine.trace() as tr:
         soft_topk_varying("v", torch.randn(4, 9), k)
     relaxed = tr.trace.nodes["v_relaxed"]["value"]
+    assert relaxed is not None
     assert torch.allclose(relaxed.sum(-1), k.float(), atol=1e-4)
 
 

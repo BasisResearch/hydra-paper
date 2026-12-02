@@ -23,7 +23,7 @@ def one_per_world_masks(
         c: [0, 0, 1, 0, 0]
 
 
-    Use this function in runs to measure how much each site matters by itself. 
+    Use this function in runs to measure how much each site matters by itself.
     For example, to ask how much each of GPT-2's 144 heads changes the output,
     pass ``one_per_world_masks(heads)`` to :meth:`~hydra.pci.PCI.sample` as
     ``candidate_masks``. That runs 144 worlds, and world ``i`` swaps only
@@ -62,10 +62,10 @@ class CausalCandidateSampler(pyro.nn.PyroModule):
     """Learnable random choice of ``k`` candidate sites per world.
 
     Each candidate site, such as an attention
-    head, has one logit in ``self.logits``, all logits are initialized at 0. 
+    head, has one logit in ``self.logits``, all logits are initialized at 0.
     Each call to :meth:`sample` draws ``k`` sites per world with differentiable
     :func:`~hydra.samplers.soft.soft_topk`, so sites with larger logits are
-    sampled more often. The masks can pass a gradient to ``self.logits``. 
+    sampled more often. The masks can pass a gradient to ``self.logits``.
 
     Example with four heads and ``k = 2``, before training::
 

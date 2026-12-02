@@ -13,7 +13,7 @@ names, which catches off-by-one errors.
   coreference IOI turns on.
 * Index correctness, over all six templates, both modes, padded and unpadded
   batches, with and without a prepended BOS.
-* Contracts ``docs/source/pci_prototype.ipynb`` relies on: clean and alternative
+* Contracts :class:`~hydra.pci.PCI` relies on: clean and alternative
   share a sequence length, and ``toks`` excludes the answer token. Both hold
   only while every filler is one token.
 

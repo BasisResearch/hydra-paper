@@ -4,7 +4,7 @@
 by running the intervention on the rank-agnostic GPT-2. Positive entries may
 over-approximate; :func:`test_downstream_claims_are_conservative` pins one case.
 
-Sites follow ``docs/source/pci_prototype.ipynb``:
+Sites are named
 ``<attn>.c_proj:in:head{h}:posEND`` for a single head at the final token, and
 ``lm_head:out:pos{tag}`` for that token's logits.
 """

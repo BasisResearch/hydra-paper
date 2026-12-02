@@ -118,7 +118,7 @@ Main modules:
 - `hydra.estimands`: natural and pure indirect effects.
 - `hydra.learning.junta.JuntaLearner`: ranks components by their effect.
 
-The figures below come from [`docs/source/structure.ipynb`](docs/source/structure.ipynb).
+The figures below come from [`docs/structure.ipynb`](docs/structure.ipynb).
 
 <figure>
   <p align="center"><img src="docs/figures/build.png" alt="The lines that build PCI and JuntaLearner, and the objects each line creates" width="92%"></p>

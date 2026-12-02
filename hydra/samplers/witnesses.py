@@ -1,4 +1,4 @@
-# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 9ff6c716: future changes need to be made in small steps, and each needs to be approved by a human
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak ffb08968: future changes need to be made in small steps, and each needs to be approved by a human
 """Choose which witnesses each world holds at their unpatched values.
 
 A world patches some candidate sites: it gives them their activation from
@@ -71,13 +71,13 @@ class WitnessSampler(pyro.nn.PyroModule):
     its own eligible witnesses, rounded to the nearest count. A positive
     share holds at least one. The reason to work with shares is that
     what ``k`` should be depends on how deep the candidates are.
-    A fixed ``k`` treats candidates at different depths unequally. 
+    A fixed ``k`` treats candidates at different depths unequally.
     A candidate near the input reaches many witnesses, and
     ``k`` of them is a small share. A candidate near the output reaches few,
     and ``k`` may be all of them. A share holds the same proportion for both.
-    
+
     **Output sites.** The last node of a full-model graph is the model's
-    output. Remove it from the graph with :func:`~hydra.graph.drop_sink_nodes` 
+    output. Remove it from the graph with :func:`~hydra.graph.drop_sink_nodes`
     before building the sampler.
     ``block`` removes names from the pool only. ``drop_sink_nodes`` removes
     nodes from the graph, which also changes which sites the candidates
@@ -197,7 +197,7 @@ class WitnessSampler(pyro.nn.PyroModule):
         ``candidate_mask`` is typically the output of
         :meth:`~hydra.samplers.candidates.CausalCandidateSampler.sample`. For
         each world, the method finds the eligible witnesses and picks which of
-        them to hold. 
+        them to hold.
 
         The returned masks are exactly 0 and 1. They have a gradient with
         respect to ``self.logits``, through :func:`~hydra.samplers.soft.soft_topk`.
@@ -242,8 +242,8 @@ class WitnessSampler(pyro.nn.PyroModule):
         self_hard = (self_active.detach() > 0).float()
         eligible_hard = reachable_hard * (1.0 - self_hard)
 
-        reachable_soft = 1.0 - torch.exp(-raw) # differentiable raw>0
-        eligible_soft = reachable_soft * (1.0 - self_active) # soft conjunction
+        reachable_soft = 1.0 - torch.exp(-raw)  # differentiable raw>0
+        eligible_soft = reachable_soft * (1.0 - self_active)  # soft conjunction
 
         # straight-through, we block only one copy for the backward pass
         eligible = eligible_hard + (eligible_soft - eligible_soft.detach())
@@ -294,7 +294,7 @@ class WitnessSampler(pyro.nn.PyroModule):
                 )
                 share = self.fraction_values.to(eligible_count.dtype)[fraction_index]
                 # Round to the nearest count, but keep at least 1 when the fraction
-                # is positive. 
+                # is positive.
                 k_world = (share * eligible_count).round().long()
                 pins_something = (share > 0) & (eligible_count > 0)
                 k_world = torch.where(pins_something, k_world.clamp(min=1), k_world)

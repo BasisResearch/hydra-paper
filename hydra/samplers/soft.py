@@ -1,4 +1,4 @@
-# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 4f7a269d: future changes need to be made in small steps, and each needs to be approved by a human
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak e0a93aaf: future changes need to be made in small steps, and each needs to be approved by a human
 """Draw random ``k``-subsets of candidates as 0/1 masks that carry gradients.
 
 With these masks, the choice of which heads, positions or activations to
@@ -98,7 +98,7 @@ def _approx_topk_masks(scores: torch.Tensor, k: int, tau: float) -> Iterator[tor
     The method is the relaxed top-``k`` of Xie & Ermon (2019), *Reparameterizable Subset
     Sampling via Continuous Relaxations*, IJCAI. It takes ``k`` steps, one for
     each mask from top-1 to top-``k``. Each step takes a softmax of the scores and
-    adds it to ``approx_mask``, the current approximation. The softmax 
+    adds it to ``approx_mask``, the current approximation. The softmax
     puts most of its weight on the largest score, so it picks about one position.
     Repeating the same softmax would pick the same position every time.
 
@@ -107,8 +107,8 @@ def _approx_topk_masks(scores: torch.Tensor, k: int, tau: float) -> Iterator[tor
     position just got. A position with weight near 1 is lowered a lot. A
     position with weight near 0 is barely lowered. With ``scores = [3, 1, 0]``
     and ``tau = 0.5``, step 1 gives position 0 weight 0.98, which lowers its
-    score from 3 to -0.9. Position 1 now has the largest score, 0.98, 
-    so step 2 picks it. ``shift`` is the total amount each score 
+    score from 3 to -0.9. Position 1 now has the largest score, 0.98,
+    so step 2 picks it. ``shift`` is the total amount each score
     has been lowered so far, stored
     as a negative number.
 

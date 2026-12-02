@@ -591,9 +591,7 @@ def test_witnesses_override_all_unknown_names_raises(ingredients: Ingredients) -
 
 
 # ---------------------------------------------------------------------------
-# Promoted from docs/source/pci_prototype.ipynb's manual "sampling invariants"
-# check: both model configs now run it on every test pass, instead of only
-# when someone opens the notebook by hand.
+# Mask invariants over many sampled worlds, for both model configs.
 # ---------------------------------------------------------------------------
 
 

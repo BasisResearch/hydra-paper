@@ -1,4 +1,4 @@
-# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak ae51d52a: future changes need to be made in small steps, and each needs to be approved by a human
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 65250269: future changes need to be made in small steps, and each needs to be approved by a human
 """Pyro/ChiRho wrapper for PyTorch modules.
 
 The wrapper registers forward hooks on named submodules. Each hook emits a
@@ -729,7 +729,6 @@ def as_pyro_model(
 
     The first forward pass rejects keys that match no hooked site, out-of-range
     indices, and two indices that give the same token.
-    ``docs/source/sliced_interventions.ipynb`` walks through an example.
 
     Example::
 

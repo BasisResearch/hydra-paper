@@ -1,4 +1,4 @@
-# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 3cc629b5: future changes need to be made in small steps, and each needs to be approved by a human
+# HUMAN-REFACTORED-AND-APPROVED rfl-urbaniak 211de514: future changes need to be made in small steps, and each needs to be approved by a human
 """End-to-end orchestrator for Probabilistic Causal Impact.
 
 ``PCI`` wires together graph building, prompt encoding, harvesting, and
@@ -64,7 +64,7 @@ class PCI(pyro.nn.PyroModule):
     :meth:`sample` calls them in that order and returns the logits.
 
     :class:`~hydra.learning.junta.JuntaLearner` calls :meth:`sample` every step and
-    trains ``cand_sampler``'s logits. ``docs/source/structure.ipynb`` shows the loop.
+    trains ``cand_sampler``'s logits. ``docs/structure.ipynb`` shows the loop.
 
     It is a ``PyroModule`` so those logits appear in ``.parameters()``.
     """

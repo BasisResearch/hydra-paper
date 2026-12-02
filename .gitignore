@@ -33,7 +33,7 @@ memory/
 models/
 !hydra/models/
 plots/
-docs/source/*_cache*/
+docs/*_cache*/
 experiments/mn/nb_cache/
 
 # experiments/rafal's own logs are experiment records, not build noise --

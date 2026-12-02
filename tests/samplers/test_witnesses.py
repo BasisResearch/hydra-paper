@@ -834,4 +834,3 @@ def test_fractions_carry_gradient_to_the_witness_logits() -> None:
     mask = sampler.sample({c: torch.full((8,), float(c == "shallow")) for c in sampler.candidate_names})
     torch.stack(list(mask.values()), dim=-1).sum().backward()
     assert sampler.logits.grad is not None and torch.isfinite(sampler.logits.grad).all()
-
