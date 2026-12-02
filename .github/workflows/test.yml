@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main, staging, "staging-*", ru-open-source]
+    branches: [main, staging, "staging-*"]
     paths-ignore: &non_code_paths
       - "**/*.pt"
       - "**/*.png"
@@ -74,9 +74,28 @@ jobs:
           uv run pytest ${{ matrix.shard.paths }}
           -m "not llama and not gemma2 and not qwen2 and not qwen3 and not slow"
 
+  # The nightly run is skipped if the last nightly that passed tested the same commit.
+  changed:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow test.yml --event schedule --status success             --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then echo "run=false"; else echo "run=true"; fi >> "$GITHUB_OUTPUT"
+
   # Manual runs and nightly: the whole suite with coverage, slow pipeline tests included.
   full:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: changed
+    if: >-
+      always() && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'schedule' && needs.changed.outputs.run == 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

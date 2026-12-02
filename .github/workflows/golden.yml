@@ -2,18 +2,17 @@ name: Golden
 
 on:
   push:
-    branches: [main, staging, "staging-*", ru-open-source]
-    paths-ignore: &non_code_paths
-      - "**/*.pt"
-      - "**/*.png"
-      - "**/*.pdf"
-      - "**/*.csv"
-      - "**/*.xlsx"
-      - "**/*.log"
-      - "**/.~lock.*"
+    branches: [main, staging, "staging-*"]
+    paths: &code_paths
+      - "hydra/**"
+      - "tests/golden/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/golden.yml"
   pull_request:
     branches: [main, staging, "staging-*"]
-    paths-ignore: *non_code_paths
+    paths: *code_paths
   workflow_dispatch:
 
 concurrency:

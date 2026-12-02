@@ -3,22 +3,20 @@ name: Test notebooks
 on:
   push:
     branches: [main, staging, "staging-*"]
-    paths-ignore: &non_code_paths
-      - "**/*.pt"
-      - "**/*.png"
-      - "**/*.pdf"
-      - "**/*.csv"
-      - "**/*.xlsx"
-      - "**/*.log"
-      - "**/.~lock.*"
+    paths: &code_paths
+      - "docs/**"
+      - "hydra/**"
+      - "scripts/test_notebooks.sh"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/test_notebooks.yml"
   pull_request:
     branches: [main, staging, "staging-*"]
-    paths-ignore: *non_code_paths
+    paths: *code_paths
   workflow_dispatch:
 
-# A branch pushed again before its previous run finished (e.g. an automated
-# pod landing several experiment results in a row) cancels the stale run
-# rather than paying for both: only the latest push's result matters.
+# A new push to the same branch cancels the run still going for the old one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
